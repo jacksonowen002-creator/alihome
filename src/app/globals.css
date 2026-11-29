@@ -1,0 +1,62 @@
+@import "tailwindcss";
+@config "../../tailwind.config.ts";
+
+@theme {
+  --color-ink: #122033;
+  --color-ink-soft: #3d4d5c;
+  --color-ink-faint: #6b7c8a;
+  --color-teal-50: #e7f7f4;
+  --color-teal-100: #cff0ea;
+  --color-teal-200: #a4e2d6;
+  --color-teal-300: #5fcfbe;
+  --color-teal-400: #22b6a4;
+  --color-teal-500: #0e9f8e;
+  --color-teal-600: #0c8577;
+  --color-teal-700: #0a6b61;
+  --color-teal-800: #085249;
+  --color-teal-900: #063832;
+  --color-navy-700: #17324c;
+  --color-navy-800: #10263c;
+  --color-navy-900: #0b1c30;
+  --color-navy-950: #071422;
+  --color-amber-50: #fff8eb;
+  --color-amber-100: #fdecc8;
+  --color-amber-300: #f8d48a;
+  --color-amber-400: #f5b942;
+  --color-amber-500: #e89b12;
+  --color-amber-700: #b54708;
+  --color-sand: #f3f6f8;
+  --color-mist: #f7fafb;
+  --color-line: #e3ebee;
+  --color-danger-50: #fef3f2;
+  --color-danger-500: #f04438;
+  --color-danger-700: #b42318;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", ui-sans-serif, sans-serif;
+  --radius-card: 20px;
+  --radius-control: 14px;
+  --shadow-card: 0 10px 30px rgba(11, 28, 48, 0.06);
+  --shadow-pop: 0 24px 60px rgba(11, 28, 48, 0.16);
+  --shadow-header: 0 1px 0 rgba(11, 28, 48, 0.06);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-sand);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+::selection {
+  background: #c8f3ec;
+  color: #063832;
+}
+
+input,
+button,
+textarea,
+select {
+  font-family: inherit;
+}
