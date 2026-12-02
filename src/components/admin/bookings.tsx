@@ -1,0 +1,190 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Ic } from "@/components/design/ic";
+import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
+import { getProvider } from "@/lib/catalog";
+import type { Booking, BookingStatus } from "@/lib/data/types";
+import { CUSTOMER_STATUS, fmtClock, fmtDay, fmtShort, fmtTime, naira, threadId, timeline } from "@/lib/data/view";
+import { useActions, useStore } from "@/lib/store";
+
+const FILTERS: { id: "all" | BookingStatus | "dead"; label: string }[] = [
+  { id: "all", label: "All statuses" },
+  { id: "requested", label: "Quote pending" },
+  { id: "quoted", label: "Quote sent" },
+  { id: "scheduled", label: "Scheduled" },
+  { id: "in_progress", label: "In progress" },
+  { id: "awaiting_payment", label: "Awaiting payment" },
+  { id: "completed", label: "Completed" },
+  { id: "dead", label: "Cancelled / declined" },
+];
+
+const QUOTE_BADGE = { pending: ["Sent", "b-amber"], accepted: ["Accepted", "b-teal"], declined: ["Declined", "b-red"] } as const;
+
+/** Admin bookings & quotations (frame A03) on the shared bookings. */
+export function AdminBookings() {
+  const params = useSearchParams();
+  const q = useAdminSearch();
+  const { state } = useStore();
+  const { adminCancelBooking, toast } = useActions();
+  const db = state.db;
+  const quotesView = params.get("view") === "quotes";
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [sel, setSel] = useState<string | null>(params.get("id"));
+  const [chat, setChat] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState("");
+  useEffect(() => setChat(false), [sel]);
+
+  const cust = (b: Booking) => db.customers.find((c) => c.id === b.customerId)!;
+  const rows = [...db.bookings]
+    .filter((b) => (quotesView ? Boolean(b.quotation) : true))
+    .filter((b) => filter === "all" || (filter === "dead" ? b.status === "cancelled" || b.status === "declined" : b.status === filter))
+    .filter((b) => matches(q, b.id, b.quotation?.ref, cust(b).name, getProvider(b.providerId).name, b.title, b.area))
+    .sort((a, b) => (quotesView ? (b.quotation?.sentAt ?? "").localeCompare(a.quotation?.sentAt ?? "") : (b.events.at(-1)?.at ?? "").localeCompare(a.events.at(-1)?.at ?? "")));
+  const cur = rows.find((r) => r.id === sel) ?? rows[0];
+  const dead = cur ? cur.status === "cancelled" || cur.status === "declined" : false;
+  const messages = cur ? db.messages.filter((m) => m.threadId === threadId(cur.customerId, cur.providerId)) : [];
+
+  return (
+    <>
+      <AdminHead title={quotesView ? "Quotations" : "Bookings & quotations"} sub={quotesView ? "Every official quotation sent by providers, and what customers decided." : "Every request, official quotation and booking status in one place."}>
+        <button
+          type="button"
+          className="sbtn o"
+          style={{ height: 40, padding: "0 16px", fontSize: 13 }}
+          onClick={() => downloadCsv(quotesView ? "alihome-quotations.csv" : "alihome-bookings.csv", [["Booking", "Quote", "Customer", "Provider", "Service", "Area", "Date", "Amount", "Quote status", "Status"], ...rows.map((b) => [b.id, b.quotation?.ref ?? "", cust(b).name, getProvider(b.providerId).name, b.title, b.area, b.date.slice(0, 10), b.quotation?.amount ?? "", b.quotation?.status ?? "", CUSTOMER_STATUS[b.status].label])])}
+        >
+          <Ic n="download" s={16} c="#0B1F3A" />
+          Export CSV
+        </button>
+      </AdminHead>
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="tablist" aria-label="Filter by status">
+        {FILTERS.map((f) => {
+          const n = db.bookings.filter((b) => (quotesView ? Boolean(b.quotation) : true) && (f.id === "all" || (f.id === "dead" ? b.status === "cancelled" || b.status === "declined" : b.status === f.id))).length;
+          return (
+            <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={`fchip ${filter === f.id ? "a" : ""}`} style={{ height: 34 }} onClick={() => setFilter(f.id)}>
+              {f.label} <span style={{ opacity: 0.6 }}>{n}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div style={{ display: "flex", gap: 16, flex: 1, minHeight: 0 }}>
+        <section className="panel shadow" style={{ flex: 1, minWidth: 0 }} aria-label="Bookings">
+          <table className="tight">
+            <thead><tr><th>Booking / quote</th><th>Customer</th><th>Provider</th><th>Service</th><th>Quote</th><th>Status</th></tr></thead>
+            <tbody>
+              {rows.map((b) => {
+                const st = CUSTOMER_STATUS[b.status];
+                const qb = b.quotation ? QUOTE_BADGE[b.quotation.status] : null;
+                return (
+                  <tr key={b.id} style={{ background: b.id === cur?.id ? "#F2FBFA" : undefined, cursor: "pointer" }} onClick={() => setSel(b.id)} aria-selected={b.id === cur?.id}>
+                    <td><b>{b.id}</b><div className="small">{b.quotation?.ref ?? "—"}</div></td>
+                    <td><div className="who"><Who name={cust(b).name} src={cust(b).avatar} /><div><b>{cust(b).name}</b></div></div></td>
+                    <td>{getProvider(b.providerId).name}</td>
+                    <td>{b.title}<div className="small">{b.area} · {fmtShort(b.date)}</div></td>
+                    <td><b>{b.quotation ? naira(b.quotation.amount) : "—"}</b><div style={{ marginTop: 4 }}>{qb ? <span className={`badge ${qb[1]}`}>{qb[0]}</span> : <span className="small">—</span>}</div></td>
+                    <td><span className={`badge ${st.badge}`}><i />{b.status === "awaiting_payment" ? "Awaiting pay" : st.label}</span></td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 ? <tr><td colSpan={6} className="p">No bookings match.</td></tr> : null}
+            </tbody>
+          </table>
+        </section>
+        {cur ? (
+          <aside className="panel shadow" style={{ width: 304, flex: "none", display: "flex", flexDirection: "column", gap: 14 }} aria-labelledby="bk-h">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <h3 id="bk-h">{cur.id}</h3>
+              <span className={`badge ${CUSTOMER_STATUS[cur.status].badge}`}><i />{CUSTOMER_STATUS[cur.status].label}</span>
+            </div>
+            {cur.quotation ? (
+              <div className="qcard">
+                <div className="qh">
+                  <div className="ibox" style={{ width: 34, height: 34, borderRadius: 10, background: "rgba(255,255,255,.12)" }}><Ic n="quote" s={18} c="#FFFFFF" /></div>
+                  <div style={{ flex: 1 }}><b>Official quotation</b><br /><span>{cur.quotation.ref} · {QUOTE_BADGE[cur.quotation.status][0]}</span></div>
+                </div>
+                <div className="qb">
+                  <div className="amt">{naira(cur.quotation.amount)}</div>
+                  <div className="kv" style={{ fontSize: 12 }}><span>Commission 10%</span><b>{naira(cur.quotation.amount * 0.1)}</b></div>
+                  <div className="kv" style={{ fontSize: 12 }}><span>Provider 90%</span><b>{naira(cur.quotation.amount * 0.9)}</b></div>
+                  {cur.payment ? <div className="kv" style={{ fontSize: 12 }}><span>Paystack</span><b>{cur.payment.ref}</b></div> : null}
+                </div>
+              </div>
+            ) : null}
+            <div className="kv" style={{ fontSize: 13 }}><span>Customer</span><b>{cust(cur).name}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Provider</span><b>{getProvider(cur.providerId).name}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{fmtDay(cur.date)} · {fmtTime(cur.date)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Address</span><b style={{ textAlign: "right" }}>{cur.address.line}</b></div>
+            {dead ? (
+              <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{cur.status === "cancelled" ? `Cancelled: ${cur.cancelReason ?? "—"}` : "Declined"}</span></div>
+            ) : (
+              <>
+                <span className="lbl" style={{ margin: "2px 0 0" }}>Timeline</span>
+                <ol className="tline" style={{ listStyle: "none" }}>
+                  {timeline(cur).map((t) => (
+                    <li key={t.title} className={`ti ${t.done ? "d" : t.current ? "c" : ""}`}>
+                      <div className="dot">{t.done ? <Ic n="check" s={14} c="#FFFFFF" w={2.6} /> : t.current ? <i style={{ width: 10, height: 10, borderRadius: "50%", background: "#00A896" }} /> : null}</div>
+                      <div><b style={{ fontSize: 13, color: t.done || t.current ? undefined : "#98A4B5" }}>{t.title}</b><span>{t.sub}</span></div>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+            {chat ? (
+              <div style={{ background: "#F7F9FB", borderRadius: 14, padding: 12, maxHeight: 260, overflowY: "auto", display: "flex", flexDirection: "column", gap: 8 }} aria-label="Chat (read-only)">
+                {messages.length === 0 ? <span className="small">No messages yet.</span> : null}
+                {messages.map((m) => (
+                  <div key={m.id} style={{ alignSelf: m.from === "customer" ? "flex-end" : "flex-start", maxWidth: "88%" }}>
+                    <div className={`bub ${m.from === "customer" ? "out" : "in"}`} style={{ fontSize: 12, padding: "8px 10px" }}>
+                      {m.kind === "quote" ? "Official quotation sent" : m.kind === "image" ? "Photo" : m.text}
+                    </div>
+                    <div className="btime">{fmtClock(m.at)}</div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
+              <button type="button" className="btn o  " style={{ flex: 1, height: 42 }} onClick={() => setChat((v) => !v)}>
+                <Ic n="chat" s={18} c="#0B1F3A" />
+                {chat ? "Hide chat" : "View chat"}
+              </button>
+              <button type="button" className="btn d  " style={{ flex: 1, height: 42 }} disabled={!["requested", "quoted", "scheduled"].includes(cur.status)} title={["requested", "quoted", "scheduled"].includes(cur.status) ? undefined : "Only bookings that haven't started can be cancelled"} onClick={() => { setReason(""); setCancelling(true); }}>
+                Cancel booking
+              </button>
+            </div>
+          </aside>
+        ) : null}
+      </div>
+
+      {cancelling && cur ? (
+        <>
+          <div className="m-scrim" onClick={() => setCancelling(false)} aria-hidden="true" />
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cx-h"
+            className="wcard fade-in"
+            style={{ position: "fixed", left: "50%", top: "30%", transform: "translateX(-50%)", width: 440, padding: 28, zIndex: 41, display: "flex", flexDirection: "column", gap: 14 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (reason.trim().length < 5) return toast("Add a short reason for both parties");
+              adminCancelBooking(cur.id, reason.trim());
+              setCancelling(false);
+              toast(`${cur.id} cancelled. Customer and provider were notified.`);
+            }}
+          >
+            <h2 id="cx-h" className="h2">Cancel {cur.id}?</h2>
+            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. Nothing has been charged.</p>
+            <textarea className="ta" autoFocus aria-label="Reason" style={{ height: 80, width: "100%", resize: "none", outline: "none" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Provider unavailable on the booked date." />
+            <div style={{ display: "flex", gap: 10 }}>
+              <button type="button" className="btn o" style={{ flex: 1, height: 44 }} onClick={() => setCancelling(false)}>Keep booking</button>
+              <button type="submit" className="btn d" style={{ flex: 1, height: 44 }}>Cancel booking</button>
+            </div>
+          </form>
+        </>
+      ) : null}
+    </>
+  );
+}

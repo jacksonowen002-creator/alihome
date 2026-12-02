@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
-import { Screen } from "@/components/design/screen";
-import { html } from "@/design/a02";
+import { Suspense } from "react";
+import { AdminProviders } from "@/components/admin/providers";
 
 export const metadata: Metadata = { title: "Providers" };
 
 export default function Page() {
-  return <Screen html={html} />;
+  return (
+    <Suspense>
+      <AdminProviders />
+    </Suspense>
+  );
 }

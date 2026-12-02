@@ -1,0 +1,137 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Star } from "@/components/design/glyphs";
+import { Ic } from "@/components/design/ic";
+import { Photo } from "@/components/design/photo";
+import { useListingReviews, useUnavailableProviders } from "@/lib/live";
+import { useStore } from "@/lib/store";
+
+const MORE_REVIEWS = [
+  { name: "Tolu A.", avatar: "/design/av2.jpg", when: "3 weeks ago", text: "Quote came in within the hour and the price matched what we agreed. Will book again." },
+  { name: "Ngozi E.", avatar: "/design/av1.jpg", when: "1 month ago", text: "Brought her own supplies and left everything spotless. Very respectful in our home." },
+];
+
+/** 2:1 photo grid (340 tall) with a lightbox behind "All N photos". */
+export function Gallery({ images, total, title }: { images: [string, string, string]; total: number; title: string }) {
+  const [open, setOpen] = useState<number | null>(null);
+  const all = [...images, "/design/offer_kitchen.jpg", "/design/pop_sofa.jpg", "/design/offer_movein.jpg"];
+
+  useEffect(() => {
+    if (open === null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(null);
+      if (e.key === "ArrowRight") setOpen((i) => ((i ?? 0) + 1) % all.length);
+      if (e.key === "ArrowLeft") setOpen((i) => ((i ?? 0) - 1 + all.length) % all.length);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, all.length]);
+
+  return (
+    <>
+      <div style={{ display: "flex", gap: 12, height: 340 }}>
+        <button type="button" onClick={() => setOpen(0)} style={{ flex: 2, display: "flex" }} aria-label={`Open photos of ${title}`}>
+          <Photo src={images[0]} alt={title} className="ph" style={{ flex: 1, borderRadius: 24 }} sizes="790px" priority />
+        </button>
+        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
+          <button type="button" onClick={() => setOpen(1)} style={{ flex: 1, display: "flex" }} aria-label="Open photo 2">
+            <Photo src={images[1]} alt={`${title}, example 2`} className="ph" style={{ flex: 1, borderRadius: 20 }} sizes="394px" />
+          </button>
+          <Photo src={images[2]} alt={`${title}, example 3`} className="ph" style={{ flex: 1, borderRadius: 20, position: "relative" }} sizes="394px">
+            <button type="button" style={{ position: "absolute", right: 12, bottom: 12 }} className="fchip" onClick={() => setOpen(0)}>
+              <Ic n="image" s={14} c="#0B1F3A" />
+              All {total} photos
+            </button>
+          </Photo>
+        </div>
+      </div>
+      {open !== null ? (
+        <div role="dialog" aria-modal="true" aria-label={`${title} photos`} className="fade-in" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(11,31,58,.92)", display: "flex", alignItems: "center", justifyContent: "center", gap: 24 }} onClick={() => setOpen(null)}>
+          <button type="button" className="x" style={{ position: "absolute", right: 32, top: 32, background: "#fff" }} aria-label="Close" onClick={() => setOpen(null)}>
+            <Ic n="close" s={18} c="#0B1F3A" />
+          </button>
+          <button type="button" className="x" style={{ background: "#fff", width: 48, height: 48 }} aria-label="Previous photo" onClick={(e) => { e.stopPropagation(); setOpen((open - 1 + all.length) % all.length); }}>
+            <Ic n="arrowLeft" s={20} c="#0B1F3A" />
+          </button>
+          <div style={{ position: "relative", width: 960, height: 640, borderRadius: 24, overflow: "hidden" }} onClick={(e) => e.stopPropagation()}>
+            <Image src={all[open]} alt={`${title}, photo ${open + 1}`} fill sizes="960px" style={{ objectFit: "cover" }} />
+            <span className="tag" style={{ position: "absolute", left: 16, bottom: 16, background: "rgba(11,31,58,.7)", color: "#fff", padding: "6px 10px", fontSize: 12 }}>
+              {open + 1} / {all.length}
+            </span>
+          </div>
+          <button type="button" className="x" style={{ background: "#fff", width: 48, height: 48 }} aria-label="Next photo" onClick={(e) => { e.stopPropagation(); setOpen((open + 1) % all.length); }}>
+            <Ic n="arrowRight" s={20} c="#0B1F3A" />
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function ReviewList({ count, slug }: { count: number; slug: string }) {
+  const [all, setAll] = useState(false);
+  const reviews = useListingReviews(slug);
+  const shown = all ? [...reviews, ...MORE_REVIEWS.map((r) => ({ ...r, stars: 5 }))] : reviews.slice(0, 3);
+  return (
+    <section id="reviews" className="wcard shadow" style={{ padding: "20px 24px" }} aria-labelledby="rev-h">
+      <div className="sh">
+        <h2 id="rev-h" style={{ font: "600 18px/24px Plus Jakarta Sans", letterSpacing: "-.005em" }}>
+          Reviews <span style={{ color: "#6B7A90", fontWeight: 500 }}>({count + Math.max(0, reviews.length - 3)})</span>
+        </h2>
+        <button type="button" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }} onClick={() => setAll((v) => !v)} aria-expanded={all}>
+          {all ? "Show less" : "See all"}
+        </button>
+      </div>
+      <ul style={{ listStyle: "none" }}>
+        {shown.map((r) => (
+          <li key={r.name + r.text} style={{ display: "flex", gap: 12, padding: "16px 0", borderBottom: "1px solid #EEF2F6" }}>
+            {r.avatar ? <Photo src={r.avatar} alt="" className="avs" style={{ width: 40, height: 40 }} sizes="40px" /> : <span className="avs" aria-hidden="true" style={{ width: 40, height: 40, display: "grid", placeItems: "center", background: "#E6F6F4", color: "#00877A", font: "700 14px/1 Plus Jakarta Sans" }}>{r.name[0]}</span>}
+            <div style={{ flex: 1 }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <b style={{ font: "600 14px/20px Plus Jakarta Sans" }}>{r.name}</b>
+                <span className="small">{r.when}</span>
+              </div>
+              <div className="stars" role="img" aria-label={`Rated ${r.stars} out of 5`}>
+                {[1, 2, 3, 4, 5].map((i) => (i <= r.stars ? <Star key={i} s={13} /> : <Ic key={i} n="starO" s={13} c="#D5DCE4" w={1.6} />))}
+              </div>
+              <p className="p" style={{ fontSize: 14, marginTop: 6, color: "#3B4A60" }}>{r.text}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function DetailActions({ slug, providerId, first }: { slug: string; providerId: string; first: string }) {
+  const { toast } = useStore();
+  const paused = useUnavailableProviders().has(providerId);
+  return (
+    <>
+      {paused ? (
+        <>
+          <div className="note" role="status"><Ic n="info" s={18} c="#C98A00" /><span>{first} isn&apos;t taking new requests right now. Browse other verified providers.</span></div>
+          <Link href="/services" className="btn o l pbtn">See other providers</Link>
+        </>
+      ) : (
+        <Link href={`/quote?service=${slug}`} className="btn p l pbtn">
+          <Ic n="send" s={18} c="#FFFFFF" />
+          Request a quote
+        </Link>
+      )}
+      <div style={{ display: "flex", gap: 10 }}>
+        <Link href={`/messages?with=${providerId}`} className="btn o  " style={{ flex: 1, height: 46 }}>
+          <Ic n="chat" s={18} c="#0B1F3A" />
+          Chat
+        </Link>
+        <button type="button" className="btn o  " style={{ flex: 1, height: 46 }} onClick={() => toast(`Calls connect through Alihome once ${first} accepts your request`)}>
+          <Ic n="phone" s={18} c="#0B1F3A" />
+          Call
+        </button>
+      </div>
+    </>
+  );
+}

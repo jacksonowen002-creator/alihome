@@ -1,0 +1,134 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { Ic, type IconName } from "@/components/design/ic";
+import { getProvider } from "@/lib/catalog";
+import { eventAt, fmtShort, fmtTime, naira } from "@/lib/data/view";
+import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
+
+const METHODS: { id: "card" | "transfer" | "ussd"; label: string; icon: IconName }[] = [
+  { id: "card", label: "Card", icon: "card" },
+  { id: "transfer", label: "Transfer", icon: "building" },
+  { id: "ussd", label: "USSD", icon: "phone" },
+];
+
+/** Desktop frame 09 — pay the approved quotation with Paystack. */
+export function Checkout() {
+  const me = useRequireUser();
+  const { state } = useStore();
+  const { pay, toast } = useActions();
+  const params = useSearchParams();
+  const [method, setMethod] = useState<"card" | "transfer" | "ussd">("card");
+  const [busy, setBusy] = useState(false);
+  if (!state.hydrated || !me) return <div style={{ height: 700 }} />;
+
+  const mine = state.db.bookings.filter((b) => b.customerId === ME);
+  const b = mine.find((x) => x.id === params.get("booking")) ?? mine.find((x) => x.status === "awaiting_payment");
+  if (!b || !b.quotation || !["awaiting_payment", "completed"].includes(b.status)) {
+    return (
+      <div style={{ display: "flex", justifyContent: "center", paddingTop: 96, paddingBottom: 96 }}>
+        <div className="wcard shadow" style={{ width: 560, padding: 40, display: "flex", flexDirection: "column", alignItems: "center", gap: 14, textAlign: "center" }}>
+          <div className="ibox" style={{ width: 60, height: 60, borderRadius: "50%" }}><Ic n="shieldClock" s={26} c="#00A896" /></div>
+          <h1 className="h2" style={{ fontSize: 24 }}>Nothing to pay yet</h1>
+          <p className="p">You pay only after the job is done. Accept the quotation, let the provider finish, then confirm completion from My bookings.</p>
+          <Link href="/bookings" className="btn p l pbtn" style={{ padding: "0 28px", marginTop: 6 }}>Go to My bookings</Link>
+        </div>
+      </div>
+    );
+  }
+  const p = getProvider(b.providerId);
+  const paid = b.status === "completed";
+  const amount = b.quotation.amount;
+  const confirmed = eventAt(b, "confirmed");
+
+  return (
+    <div style={{ display: "flex", justifyContent: "center", paddingTop: 96, paddingBottom: 96 }}>
+      <div style={{ width: 960, display: "flex", flexDirection: "column", gap: 24 }}>
+        <nav className="crumb" aria-label="Breadcrumb">
+          <Link href="/bookings">My bookings</Link>
+          <Ic n="chevronRight" s={14} c="#98A4B5" />
+          <Link href={`/bookings/${b.id}`}>{b.id}</Link>
+          <Ic n="chevronRight" s={14} c="#98A4B5" />
+          <b aria-current="page">Payment</b>
+        </nav>
+        <div style={{ display: "flex", gap: 28, alignItems: "flex-start" }}>
+          <section className="wcard shadow" style={{ flex: 1, padding: 32, display: "flex", flexDirection: "column", gap: 18 }} aria-labelledby="co-h">
+            <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+              <div style={{ width: 60, height: 60, flex: "none", borderRadius: "50%", background: "#E6F6F4", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 8px rgba(0,168,150,.08)" }}>
+                <Ic n="check" s={28} c="#00A896" w={2.6} />
+              </div>
+              <div>
+                <h1 id="co-h" className="h2" style={{ fontSize: 24 }}>{paid ? "Payment received" : "Job completed"}</h1>
+                <p className="p" style={{ fontSize: 14 }}>
+                  {paid ? `Paid ${naira(amount)} via Paystack. Reference ${b.payment?.ref}. Your booking is closed.` : `You confirmed the work on ${confirmed ? `${fmtShort(confirmed)}, ${fmtTime(confirmed)}` : "today"}. Pay the approved quotation to close the booking.`}
+                </p>
+              </div>
+            </div>
+            <div className="hr" />
+            <div className="kv"><span>Service</span><b>{b.title}</b></div>
+            <div className="kv"><span>Provider</span><b>{p.name}</b></div>
+            <div className="kv"><span>Quotation</span><b>{b.quotation.ref}</b></div>
+            <div className="kv"><span>Booking</span><b>{b.id}</b></div>
+            <div className="kv"><span>Address</span><b>{b.address.line}</b></div>
+            <div className="hr" />
+            <div className="kv">
+              <span style={{ color: "#0B1F3A", fontWeight: 700, fontSize: 16 }}>{paid ? "Total paid" : "Total to pay"}</span>
+              <b style={{ font: "800 30px/36px Plus Jakarta Sans" }}>{naira(amount)}</b>
+            </div>
+          </section>
+          <section className="wcard shadow" style={{ width: 380, flex: "none", padding: 28, display: "flex", flexDirection: "column", gap: 16 }} aria-label="Payment method">
+            {paid ? (
+              <>
+                <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Receipt</b>
+                <div className="kv" style={{ fontSize: 13 }}><span>Reference</span><b>{b.payment?.ref}</b></div>
+                <div className="kv" style={{ fontSize: 13 }}><span>Method</span><b style={{ textTransform: "capitalize" }}>Paystack · {b.payment?.method}</b></div>
+                <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{b.payment ? `${fmtShort(b.payment.at)}, ${fmtTime(b.payment.at)}` : ""}</b></div>
+                <button type="button" className="btn o l" onClick={() => window.print()}><Ic n="download" s={18} c="#0B1F3A" />Download receipt</button>
+                <Link href={`/bookings/${b.id}`} className="btn p l pbtn">{b.review ? "View booking" : `Rate ${p.name.split(" ")[0]}`}</Link>
+              </>
+            ) : (
+              <>
+                <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Pay with</b>
+                <div className="inp f" style={{ height: 68 }}>
+                  <div style={{ width: 42, height: 42, borderRadius: 12, background: "#0BA4DB", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", font: "800 13px/16px Plus Jakarta Sans" }} aria-hidden="true">ps</div>
+                  <div style={{ flex: 1, lineHeight: "18px" }}><b style={{ fontWeight: 700 }}>Paystack</b><div className="small">Card, bank transfer or USSD</div></div>
+                  <div className="radio2 a" aria-hidden="true" />
+                </div>
+                <div style={{ display: "flex", gap: 8 }} role="radiogroup" aria-label="Paystack channel">
+                  {METHODS.map((m) => (
+                    <button key={m.id} type="button" role="radio" aria-checked={method === m.id} className={`fchip${method === m.id ? " t" : ""}`} style={{ flex: 1, justifyContent: "center", height: 40 }} onClick={() => setMethod(m.id)}>
+                      <Ic n={m.icon} s={16} c={method === m.id ? "#00877A" : "#0B1F3A"} />
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Payments are processed securely by Paystack. Alihome never stores your card details.</span></div>
+                <button
+                  type="button"
+                  className="btn p l pbtn"
+                  disabled={busy}
+                  aria-busy={busy}
+                  onClick={() => {
+                    setBusy(true);
+                    // Paystack inline checkout opens here once the API issues an access code.
+                    setTimeout(() => {
+                      pay(b.id, method);
+                      setBusy(false);
+                      toast("Payment successful. Receipt sent to your email.");
+                    }, 1500);
+                  }}
+                >
+                  <Ic n={busy ? "refresh" : "lock"} s={18} c="#FFFFFF" />
+                  {busy ? "Processing…" : `Pay ${naira(amount)} with Paystack`}
+                </button>
+                <div className="small" style={{ textAlign: "center" }}>Secured by <b style={{ color: "#0B1F3A" }}>paystack</b> · A receipt is sent to your email</div>
+              </>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

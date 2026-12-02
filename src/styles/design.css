@@ -421,3 +421,52 @@ h1, h2, h3, h4, h5, h6, p, ul, ol, figure, blockquote { margin: 0; padding: 0; }
 svg:not(.ic) { display: inline; vertical-align: baseline; }
 img { max-width: none; height: auto; }
 a { color: inherit; text-decoration: none; }
+
+/* ---- Interactive elements carrying the design classes ---- */
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: inherit; }
+button:disabled { cursor: not-allowed; }
+a, button, [role="button"], label[for] { -webkit-tap-highlight-color: transparent; }
+.btn, .sbtn, .chip, .bell, .cbtn, .x, .seg div, .tab, .fchip, .row, .nav, .pnav { cursor: pointer; user-select: none; transition: filter .15s ease, background-color .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.btn:hover, .sbtn:hover { filter: brightness(.96); }
+.btn.p:hover, .sbtn.p:hover { filter: brightness(1.05); }
+.btn.dis, .btn:disabled { cursor: not-allowed; filter: none; }
+.pnav:not(.a):hover { background: #F4F7FA; }
+.nav:not(.a):hover { background: rgba(255,255,255,.06); color: #fff; }
+.wnav .links a:hover, .foot2 a:hover { color: #00A896; }
+.foot2 a:hover { color: #fff; }
+:where(a, button, input, textarea, select, [tabindex]):focus-visible { outline: 2px solid #00A896; outline-offset: 2px; }
+.inp input, .inp textarea, .inp select, .sf input, .wsearch input, .tsearch input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; font: inherit; color: inherit; padding: 0; }
+.inp textarea { resize: none; height: auto; }
+.inp select { appearance: none; cursor: pointer; }
+.inp input::placeholder, .inp textarea::placeholder, .sf input::placeholder, .wsearch input::placeholder, .tsearch input::placeholder { color: #98A4B5; opacity: 1; font-weight: 400; }
+.wsearch input { color: #0B1F3A; }
+.inp:focus-within { border: 1.5px solid #00A896; box-shadow: 0 0 0 4px rgba(0,168,150,.12); }
+.inp.err:focus-within { border-color: #E5484D; box-shadow: 0 0 0 4px rgba(229,72,77,.10); }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.web, .adm { margin: 0 auto; }
+.web { min-height: 100vh; }
+.toast { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 50; background: #0B1F3A; color: #fff; border-radius: 999px; padding: 12px 20px; font: 600 13px/18px 'Plus Jakarta Sans'; box-shadow: 0 16px 40px rgba(11,31,58,.3); display: flex; align-items: center; gap: 8px; animation: toast-in .2s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } }
+.fade-in { animation: fade-in .15s ease-out; }
+@keyframes fade-in { from { opacity: 0; } }
+.err-text { font: 500 12px/16px 'Plus Jakarta Sans'; color: #D13438; margin-top: 6px; }
+:where(.photo) { position: relative; } .photo { isolation: isolate; overflow: hidden; }
+.wnav .chip { flex: none; }
+.wnav .wsearch { flex: 0 1 340px; min-width: 328px; }
+.inp:has(input[type="date"], input[type="time"]) { position: relative; }
+.inp input[type="date"], .inp input[type="time"] { cursor: pointer; }
+.inp input[type="date"]::-webkit-calendar-picker-indicator, .inp input[type="time"]::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: auto; height: auto; opacity: 0; cursor: pointer; }
+.web, .adm { zoom: var(--dz, 1); }
+.ckl .radio2, .ckl .cbox { margin-left: 0; }
+
+/* ---- Wide screens: full-bleed bars, dashboards fill the width ---- */
+.web-page { min-height: 100vh; background: #F7F9FB; }
+.web-page > .web { min-height: 0; }
+.bleed-nav { background: #fff; border-bottom: 1px solid #E6EBF1; position: relative; z-index: 3; }
+.bleed-nav .wnav { border-bottom: 0; height: 75px; } /* 76px frame = 75 + the 1px border on the bleed bar */
+.bleed-foot { background: #0B1F3A; }
+.web.web-bar { min-height: 0; background: transparent; overflow: visible; }
+.adm, .web.pshell { width: max(1440px, 100%); }
+
+/* Admin tables that share the row with a side panel */
+table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }

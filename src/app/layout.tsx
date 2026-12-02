@@ -1,21 +1,38 @@
-import type { Metadata } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { DeviceProvider } from "@/components/device";
+import { ServiceWorkerRegister } from "@/components/sw-register";
 import "./globals.css";
 import "@/styles/design.css";
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  variable: "--font-jakarta",
-  weight: ["400", "500", "600", "700", "800"],
-});
+import "@/styles/mobile.css";
+import { StoreProvider } from "@/lib/store";
+import { SITE } from "@/lib/catalog";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE.url),
   title: {
-    default: "Alihome",
+    default: "Alihome · Trusted home cleaners in Lagos",
     template: "%s · Alihome",
   },
-  description: "Trusted home services across Nigeria. Launching with cleaning in Lagos.",
-  applicationName: "Alihome",
+  description: SITE.description,
+  applicationName: SITE.name,
+  keywords: ["home cleaning Lagos", "cleaners in Lekki", "deep cleaning Lagos", "office cleaning Victoria Island", "verified cleaners Nigeria", "Alihome"],
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    siteName: SITE.name,
+    locale: "en_NG",
+    url: "/",
+    title: "Alihome · Trusted home cleaners in Lagos",
+    description: SITE.description,
+    images: [{ url: "/design/banner_couple.jpg", width: 1200, height: 630, alt: "A couple relaxing in a freshly cleaned Lagos home" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Alihome · Trusted home cleaners in Lagos",
+    description: SITE.description,
+    images: ["/design/banner_couple.jpg"],
+  },
   icons: {
     icon: [
       { url: "/brand/favicon.svg", type: "image/svg+xml" },
@@ -23,12 +40,32 @@ export const metadata: Metadata = {
     ],
     apple: "/brand/apple-icon.png",
   },
+  formatDetection: { telephone: false },
+  appleWebApp: { capable: true, title: "Alihome", statusBarStyle: "default" },
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+/** Phones get the 390-wide PWA frames; desktops get the 1440 frames (scaled down below 1440). */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#F7F9FB",
+};
+
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const ua = (await headers()).get("user-agent") ?? "";
+  const isMobile = /Mobi|Android|iPhone|iPod|Opera Mini|IEMobile/i.test(ua) && !/iPad|Tablet/i.test(ua);
   return (
-    <html lang="en">
-      <body className={`${jakarta.variable} antialiased`}>{children}</body>
+    <html lang="en-NG">
+      <head>
+        <link rel="preload" href="/fonts/pjs-3.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+      </head>
+      <body>
+        <StoreProvider>
+          <DeviceProvider initialMobile={isMobile}>{children}</DeviceProvider>
+          <ServiceWorkerRegister />
+        </StoreProvider>
+      </body>
     </html>
   );
 }

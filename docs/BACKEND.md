@@ -1,0 +1,94 @@
+# Alihome backend handoff
+
+The frontend milestone is complete and runs entirely on mock data in the browser. This document
+tells the backend team exactly what to build so the frontend can switch over with small, local changes.
+
+## 1. Where things live in the frontend
+
+| File | What it is | What the backend replaces it with |
+| --- | --- | --- |
+| `src/lib/data/types.ts` | Domain model: Customer, Address, Booking (+ Quotation, events, Payment, Review), Thread, Message, Notification, Complaint, ProviderAccount, ProviderService, WalletTx, ProviderApplication | Database schema and API response shapes. Keep the field names. |
+| `src/lib/data/seed.ts` | Realistic Lagos seed data, dates relative to today | Database seed script for staging/demo. |
+| `src/lib/data/rules.ts` | Booking state machine, who may trigger each transition, commission (10%), minimums | Server-side validation. The server is the source of truth. |
+| `src/lib/store.tsx` | Client store; one action per operation (`requestQuote`, `sendQuotation`, `respondQuote`, `startJob`, `markDone`, `confirmCompletion`, `pay`, `review`, `cancel`, `complain`, `withdraw`, `reviewApplication`, …) | Each action becomes an API call (see section 4). |
+| `src/lib/api/contract.ts` | Typed list of every endpoint: method, path, role, request and response, and the store action it replaces | The API to implement. |
+| `src/lib/catalog.ts` | Public catalog (listings, providers, categories, areas) used for SEO pages | `GET /services`, `/services/:slug`, `/categories`, `/locations`. |
+
+## 2. Recommended stack
+
+Anything that serves JSON over HTTPS works. A combination that fits the product:
+
+- **API:** Node (NestJS or Express) or Laravel; PostgreSQL; Prisma/TypeORM or Eloquent.
+- **Auth:** phone OTP (Termii is the common Nigerian SMS gateway; Twilio as fallback), JWT access token (15 min) and refresh token (30 days). Google sign-in for customers.
+- **Payments:** Paystack (initialize, inline popup, webhook, verify). Store amounts as integers in naira.
+- **Realtime chat and notifications:** Pusher, Ably or Socket.IO; channels per thread and per user.
+- **Files:** S3-compatible storage (Cloudflare R2 or AWS S3) with pre-signed uploads; KYC documents in a private bucket.
+- **Push and email:** Firebase Cloud Messaging for the PWA, and Resend, Mailgun or SES for email receipts.
+
+## 3. Business rules the server must enforce
+
+1. **No fixed prices.** Listings have no price; the only amount is the provider's quotation.
+2. **Booking state machine** (`rules.ts`):
+   `requested → quoted → scheduled → in_progress → awaiting_payment → completed`, plus `cancelled` (customer: requested, quoted or scheduled only) and `declined` (provider declines a request, or the customer declines a quotation).
+   Reject any other transition with `409 Conflict`.
+3. **Actors:** the provider sends the quotation, starts the job and marks it done. The customer accepts or declines, confirms completion, cancels and pays. The system (Paystack webhook) marks it completed.
+4. **Quotation validity:** 24, 48 or 168 hours from `sentAt`. Accepting an expired quotation returns `410`.
+5. **Payment amount** always comes from the accepted quotation on the server, never from the client.
+6. **Commission** is 10%, computed at payment: `commission = round(amount × 0.10)`. The provider wallet is credited `amount − commission` with status `credited`.
+7. **Withdrawals:** minimum ₦5,000 and no more than the available balance. Status goes from `pending` to `paid` or `rejected`, decided by an admin. Rejected amounts return to the wallet.
+8. **Reviews:** only on `completed` bookings, one per booking; they update the provider's rating and count.
+9. **Provider onboarding:** application (`draft → submitted`) → admin review → `approved` (profile live) or `rejected` (with a note; the applicant can resubmit). Only approved providers appear in search and can receive requests.
+10. **Availability:** providers that are offline (`available=false`) don't receive new requests.
+11. **Suspensions and blocks:** a suspended or rejected provider is excluded from search and can't receive requests. A blocked customer can't create requests. Existing bookings continue in both cases. Enforce this on the server.
+12. **Refunds:** only for paid bookings, and never more than the amount paid.
+13. **Admin sign-in is a mock:** the frontend accepts any `@alihome.ng` email. Replace it with real authentication and check the admin role on every admin endpoint.
+
+## 4. Switching the frontend to the API
+
+All screens read state through `useStore()` and change it through `useActions()`. The switch is done in `store.tsx` only:
+
+1. Add `src/lib/api/http.ts`: a `fetch` wrapper with the base URL from `NEXT_PUBLIC_API_URL`, the bearer token and token refresh.
+2. On sign-in, load `me`, bookings, threads, notifications and (for providers) the provider account and wallet into the store instead of `createSeed()`.
+3. Change each action body from "mutate the draft" to "call the endpoint, then put the returned entity in the store". The endpoint for each action is the `storeAction` field in `contract.ts`. Example:
+
+   ```ts
+   respondQuote: async (id, accept) => {
+     const booking = await http.post(`/bookings/${id}/quotation/respond`, { accept });
+     run((db) => { db.bookings = db.bookings.map((b) => (b.id === id ? booking : b)); });
+   }
+   ```
+4. Subscribe to the realtime channel and push incoming messages and notifications into the store; this replaces `useProviderSimulation`.
+5. Replace the simulated payment in `MPayment` and `Checkout` with `initPayment`, then open the Paystack inline popup with the returned access code, then call `verifyPayment`.
+6. Delete `seed.ts` usage and the localStorage persistence (keep only the session tokens).
+
+The screens and components don't need to change, because the entity shapes stay the same.
+
+## 5. Notifications to send
+
+| Event | Customer | Provider |
+| --- | --- | --- |
+| Request created | — | in-app, push, SMS |
+| Quotation sent | in-app, push | — |
+| Quotation accepted or declined | in-app (confirmation) | in-app, push |
+| Job started / marked done | in-app, push | — |
+| Payment succeeded | in-app, email receipt | in-app, push (wallet credited) |
+| New chat message | push (if offline) | push (if offline) |
+| Application approved or rejected | — | in-app, email, SMS |
+| Withdrawal paid or rejected | — | in-app, email |
+
+## 6. Environment
+
+```
+NEXT_PUBLIC_SITE_URL=https://alihome.ng
+NEXT_PUBLIC_API_URL=https://api.alihome.ng
+NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY=pk_live_xxx
+NEXT_PUBLIC_REALTIME_KEY=xxx
+```
+
+## 7. Acceptance checklist for the integration
+
+- [ ] Customer: OTP sign-in → request a quote with photos → receives the quotation in chat → accepts → provider starts and marks done → customer confirms → pays with Paystack (test mode) → review appears on the provider.
+- [ ] Provider: apply with documents → admin approves → receives a request → sends a quotation → wallet credited 90% after payment → withdrawal requested → admin marks it paid.
+- [ ] Every invalid transition returns 409, and amounts can't be changed by the client.
+- [ ] Webhook is idempotent (same Paystack reference processed once).
+- [ ] The automated browser tests used for the frontend milestone pass against staging.

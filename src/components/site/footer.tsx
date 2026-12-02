@@ -1,66 +1,40 @@
-import { Logo } from "@/components/site/logo";
 import Link from "next/link";
+import { Logo } from "@/components/brand/logo";
 
-const columns = [
-  {
-    title: "Services",
-    links: [
-      ["/services", "Cleaning in Lagos"],
-      ["/services/deep-home-cleaning", "Deep home cleaning"],
-      ["/services/office-cleaning", "Office cleaning"],
-      ["/services/ac-service", "AC service"],
-    ],
-  },
-  {
-    title: "Company",
-    links: [
-      ["/provider", "Work as a pro"],
-      ["/#steps", "How Alihome works"],
-      ["/welcome", "Log in"],
-      ["/account", "Your account"],
-    ],
-  },
-  {
-    title: "Support",
-    links: [
-      ["/messages", "Message a pro"],
-      ["/bookings", "Track a booking"],
-      ["/admin", "Admin desk"],
-      ["/account", "Account help"],
-    ],
-  },
-] as const;
+const COLS: { title: string; links: [string, string][] }[] = [
+  { title: "Customers", links: [["Browse services", "/services"], ["How it works", "/#how-it-works"], ["Pay after the job", "/#how-it-works"], ["Help centre", "/messages"]] },
+  { title: "Providers", links: [["Become a provider", "/become-a-provider"], ["Provider log in", "/provider/login"], ["Verification", "/become-a-provider#bp-req"], ["Earnings", "/become-a-provider#bp-earn"]] },
+  { title: "Company", links: [["About Alihome", "/#how-it-works"], ["Careers", "/"], ["Contact", "/messages"], ["Press", "/"]] },
+  { title: "Legal", links: [["Terms", "/welcome"], ["Privacy", "/welcome"], ["Cookies", "/welcome"]] },
+];
 
-export function Footer() {
+export function SiteFooter() {
   return (
-    <footer className="mt-16 bg-navy-900 text-white">
-      <div className="mx-auto grid max-w-[1180px] gap-10 px-6 py-12 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
-        <div>
-          <Logo tone="white" />
-          <p className="mt-4 max-w-xs text-sm leading-6 text-white/70">
-            Vetted home pros across Lagos. The price is agreed before anyone arrives, and you pay when the work is done.
+    <footer className="foot2">
+      <div style={{ display: "flex", justifyContent: "space-between" }}>
+        <div style={{ width: 340 }}>
+          <Logo scale={1.3} word="#FFFFFF" accent="#2DD4BF" />
+          <p style={{ font: "400 14px/22px Plus Jakarta Sans", color: "rgba(255,255,255,.65)", marginTop: 16 }}>
+            Trusted home services across Nigeria. Launching with cleaning in Lagos.
           </p>
         </div>
-        {columns.map((column) => (
-          <div key={column.title}>
-            <p className="text-sm font-bold">{column.title}</p>
-            <ul className="mt-3 space-y-2">
-              {column.links.map(([href, label]) => (
-                <li key={label}>
-                  <Link href={href} className="text-sm text-white/70 hover:text-white">
-                    {label}
-                  </Link>
-                </li>
+        <nav className="cols" aria-label="Footer">
+          {COLS.map((c) => (
+            <div key={c.title}>
+              <h5>{c.title}</h5>
+              {c.links.map(([label, href]) => (
+                <div key={label}>
+                  <Link href={href}>{label}</Link>
+                </div>
               ))}
-            </ul>
-          </div>
-        ))}
+            </div>
+          ))}
+        </nav>
       </div>
-      <div className="border-t border-white/10">
-        <div className="mx-auto flex max-w-[1180px] flex-col gap-2 px-6 py-4 text-xs text-white/50 sm:flex-row sm:justify-between">
-          <p>© 2026 Alihome. Lagos, Nigeria.</p>
-          <p>Prices in naira. Commission on settled jobs is 10%.</p>
-        </div>
+      <div style={{ height: 1, background: "rgba(255,255,255,.12)" }} />
+      <div style={{ display: "flex", justifyContent: "space-between", font: "400 13px/18px Plus Jakarta Sans", color: "rgba(255,255,255,.5)" }}>
+        <span>© 2026 Alihome. All rights reserved.</span>
+        <span>Lagos, Nigeria · Payments secured by Paystack</span>
       </div>
     </footer>
   );

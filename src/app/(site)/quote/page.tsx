@@ -1,9 +1,30 @@
 import type { Metadata } from "next";
-import { Screen } from "@/components/design/screen";
-import { html } from "@/design/dc06";
+import { Suspense } from "react";
+import { Adaptive } from "@/components/device";
+import { MQuote } from "@/components/mobile/customer/private";
+import { QuoteForm } from "@/components/site/quote-form";
+import { WebPage } from "@/components/site/web-page";
 
-export const metadata: Metadata = { title: "Request a quote" };
+export const metadata: Metadata = {
+  title: "Request a quote",
+  description: "Describe your cleaning job, add photos and pick a date. Requests are free and you get an official quotation in chat.",
+  robots: { index: false, follow: true },
+  alternates: { canonical: "/quote" },
+};
+
+export const dynamic = "force-dynamic";
 
 export default function Page() {
-  return <Screen html={html} />;
+  return (
+    <Suspense>
+      <Adaptive
+        mobile={<MQuote />}
+        desktop={
+          <WebPage>
+            <QuoteForm />
+          </WebPage>
+        }
+      />
+    </Suspense>
+  );
 }

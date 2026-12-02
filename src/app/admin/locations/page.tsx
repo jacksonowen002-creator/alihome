@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { Screen } from "@/components/design/screen";
-import { html } from "@/design/a05";
+import { AdminLocations } from "@/components/admin/locations";
 
-export const metadata: Metadata = { title: "Locations" };
+export const metadata: Metadata = { title: "Locations, categories & banners" };
 
 export default function Page() {
-  return <Screen html={html} />;
+  return <AdminLocations />;
 }

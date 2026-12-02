@@ -1,0 +1,255 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { GoogleMark } from "@/components/design/glyphs";
+import { Ic } from "@/components/design/ic";
+import { useActions, useStore } from "@/lib/store";
+
+type Mode = "phone" | "email";
+
+/** Only internal paths are allowed as a post-login destination. */
+function safeNext(next: string | null) {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/services";
+}
+
+export function AuthForm({ mobile = false }: { mobile?: boolean }) {
+  const { state } = useStore();
+  const { signIn, toast } = useActions();
+  const W = mobile ? "100%" : 440;
+  const router = useRouter();
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
+
+  const [mode, setMode] = useState<Mode>("phone");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [name, setName] = useState("");
+  const [agree, setAgree] = useState(true);
+  const [step, setStep] = useState<"details" | "code">("details");
+  const [code, setCode] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [seconds, setSeconds] = useState(0);
+  const codeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (state.hydrated && state.signedIn) router.replace(next);
+  }, [state.hydrated, state.signedIn, router, next]);
+
+  useEffect(() => {
+    if (seconds <= 0) return;
+    const t = setTimeout(() => setSeconds((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [seconds]);
+
+  const digits = phone.replace(/\D/g, "");
+
+  function validate() {
+    const e: Record<string, string> = {};
+    if (mode === "phone" && !/^[789][01]\d{8}$/.test(digits)) e.contact = "Enter a valid Nigerian mobile number, like 803 412 7790.";
+    if (mode === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) e.contact = "Enter a valid email address.";
+    if (name.trim() && name.trim().length < 2) e.name = "Enter your full name.";
+    if (!agree) e.agree = "Please accept the Terms and Privacy Policy to continue.";
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  }
+
+  function finish(user: { name?: string; phone?: string; email?: string } = { name: name.trim() || undefined, phone: digits ? `+234 ${phone}` : undefined, email: email.trim() || undefined }) {
+    signIn(user);
+    toast(`Welcome${user.name ? `, ${user.name.split(" ")[0]}` : " back"}`);
+    router.push(next);
+  }
+
+  if (step === "code") {
+    const target = mode === "phone" ? `+234 ${phone}` : email;
+    return (
+      <form
+        style={{ width: W, display: "flex", flexDirection: "column", gap: 22 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!/^\d{6}$/.test(code)) {
+            setErrors({ code: "Enter the 6-digit code." });
+            return;
+          }
+          finish();
+        }}
+      >
+        <button type="button" className="btn g" style={{ alignSelf: "flex-start", padding: 0, height: 24 }} onClick={() => setStep("details")}>
+          <Ic n="arrowLeft" s={18} c="#00A896" />
+          Back
+        </button>
+        <div>
+          <h1 className="wh2" style={{ fontSize: 32, lineHeight: "40px" }}>Enter your code</h1>
+          <p className="p" style={{ marginTop: 8, fontSize: 15 }}>
+            We sent a 6-digit code to <b style={{ color: "#0B1F3A" }}>{target}</b>.
+          </p>
+        </div>
+        <div>
+          <label className="lbl" htmlFor="otp">Verification code</label>
+          <div className={`inp${errors.code ? " err" : ""}`}>
+            <input
+              ref={codeRef}
+              id="otp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              autoFocus
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="••••••"
+              style={{ letterSpacing: ".5em", font: "700 18px/24px Plus Jakarta Sans" }}
+              aria-invalid={Boolean(errors.code)}
+              aria-describedby={errors.code ? "otp-err" : undefined}
+            />
+          </div>
+          {errors.code ? <p id="otp-err" className="err-text">{errors.code}</p> : null}
+          <p className="small" style={{ marginTop: 8 }}>
+            {seconds > 0 ? (
+              <>Resend code in 0:{String(seconds).padStart(2, "0")}</>
+            ) : (
+              <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => { setSeconds(30); toast("A new code is on its way"); }}>
+                Resend code
+              </button>
+            )}
+          </p>
+        </div>
+        <button type="submit" className="btn p l pbtn">
+          <Ic n="check" s={18} c="#FFFFFF" />
+          Verify and continue
+        </button>
+      </form>
+    );
+  }
+
+  return (
+    <form
+      noValidate
+      style={{ width: W, display: "flex", flexDirection: "column", gap: mobile ? 18 : 22 }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!validate()) return;
+        setStep("code");
+        setSeconds(30);
+        setCode("");
+        setErrors({});
+      }}
+    >
+      <div>
+        <h1 className="wh2" style={mobile ? { fontSize: 26, lineHeight: "34px" } : { fontSize: 32, lineHeight: "40px" }}>
+          {params.get("mode") === "signup" ? "Create your Alihome account" : "Welcome to Alihome"}
+        </h1>
+        <p className="p" style={{ marginTop: 8, fontSize: 15 }}>Log in or create an account to request services.</p>
+      </div>
+      <div className="seg" role="tablist" aria-label="Sign in with">
+        {(["phone", "email"] as const).map((m) => (
+          <div
+            key={m}
+            role="tab"
+            tabIndex={0}
+            aria-selected={mode === m}
+            className={mode === m ? "a" : ""}
+            onClick={() => { setMode(m); setErrors({}); }}
+            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setMode(m))}
+          >
+            {m === "phone" ? "Phone number" : "Email"}
+          </div>
+        ))}
+      </div>
+      <div>
+        <label className="lbl" htmlFor="contact">{mode === "phone" ? "Phone number" : "Email address"}</label>
+        <div className={`inp${errors.contact ? " err" : ""}`}>
+          {mode === "phone" ? (
+            <span style={{ display: "flex", alignItems: "center", gap: 6, paddingRight: 10, borderRight: "1px solid #E6EBF1" }} aria-label="Nigeria, +234">
+              🇳🇬 +234
+              <Ic n="chevronDown" s={14} c="#6B7A90" />
+            </span>
+          ) : (
+            <Ic n="mail" s={18} c="#6B7A90" />
+          )}
+          {mode === "phone" ? (
+            <input
+              id="contact"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel-national"
+              autoFocus
+              value={phone}
+              onChange={(e) => {
+                const d = e.target.value.replace(/\D/g, "").replace(/^0/, "").slice(0, 10);
+                setPhone([d.slice(0, 3), d.slice(3, 6), d.slice(6)].filter(Boolean).join(" "));
+              }}
+              placeholder="803 412 7790"
+              aria-invalid={Boolean(errors.contact)}
+              aria-describedby="contact-help"
+            />
+          ) : (
+            <input
+              id="contact"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              aria-invalid={Boolean(errors.contact)}
+              aria-describedby="contact-help"
+            />
+          )}
+        </div>
+        {errors.contact ? (
+          <p id="contact-help" className="err-text">{errors.contact}</p>
+        ) : (
+          <p id="contact-help" className="small" style={{ marginTop: 8 }}>
+            {mode === "phone" ? "We'll send a 6-digit code by SMS to verify your number." : "We'll email you a 6-digit code to verify your address."}
+          </p>
+        )}
+      </div>
+      <div>
+        <label className="lbl" htmlFor="fullname">
+          Full name <span style={{ color: "#98A4B5", fontWeight: 400 }}>(new accounts)</span>
+        </label>
+        <div className={`inp${errors.name ? " err" : ""}`}>
+          <input id="fullname" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Okafor" />
+        </div>
+        {errors.name ? <p className="err-text">{errors.name}</p> : null}
+      </div>
+      <div>
+        <label style={{ display: "flex", gap: 10, alignItems: "center", cursor: "pointer" }}>
+          <input type="checkbox" className="sr-only" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+          <span className={`cbox${agree ? " a" : ""}`} aria-hidden="true">
+            {agree ? <Ic n="check" s={14} c="#FFFFFF" w={2.4} /> : null}
+          </span>
+          <span className="small" style={{ fontSize: 13 }}>
+            I agree to Alihome&apos;s <b style={{ color: "#00A896" }}>Terms</b> and <b style={{ color: "#00A896" }}>Privacy Policy</b>
+          </span>
+        </label>
+        {errors.agree ? <p className="err-text">{errors.agree}</p> : null}
+      </div>
+      <button type="submit" className="btn p l pbtn">
+        <Ic n="arrowRight" s={18} c="#FFFFFF" />
+        Continue
+      </button>
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }} className="small">
+        <div className="hr" style={{ flex: 1 }} />
+        or continue with
+        <div className="hr" style={{ flex: 1 }} />
+      </div>
+      <div style={{ display: "flex", gap: 12 }}>
+        <button type="button" className="btn o l " style={{ flex: 1 }} onClick={() => finish({ name: "Ada Okafor", phone: "+234 803 412 7790", email: "ada.okafor@gmail.com" })}>
+          <GoogleMark />
+          Google
+        </button>
+        <button type="button" className="btn o l " style={{ flex: 1 }} onClick={() => { setMode("email"); setErrors({}); }}>
+          <Ic n="mail" s={18} c="#0B1F3A" />
+          Email
+        </button>
+      </div>
+      <p className="small" style={{ textAlign: "center", fontSize: 13 }}>
+        Are you a cleaner?{" "}
+        <Link href="/become-a-provider" style={{ color: "#00A896", fontWeight: 700 }}>
+          Join as a provider
+        </Link>
+      </p>
+    </form>
+  );
+}

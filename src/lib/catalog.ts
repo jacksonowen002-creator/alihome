@@ -1,0 +1,254 @@
+import type { IconName } from "@/components/design/ic";
+
+/** Public catalog content, taken from the Phase 1 design frames. Replace with API reads later. */
+
+export const SITE = {
+  name: "Alihome",
+  url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://alihome.ng",
+  description:
+    "Book trusted, ID-verified home cleaners in Lagos. Request a free official quotation, approve it, and pay through Paystack only after the job is done.",
+};
+
+export const STATES = [
+  { name: "Lagos", live: true },
+  { name: "Abuja (FCT)", live: false },
+  { name: "Rivers", live: false },
+  { name: "Oyo", live: false },
+  { name: "Ogun", live: false },
+];
+export const LAGOS_AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ikeja", "Yaba", "Surulere"];
+
+export type ServiceType = "home" | "deep" | "office";
+export type Area = "Lekki" | "Ikoyi" | "Victoria Island" | "Ikeja" | "Yaba" | "Surulere" | "Ajah";
+
+export type Provider = {
+  id: string;
+  name: string;
+  short: string;
+  avatar: string;
+  rating: number;
+  since: number;
+  replies: string;
+  jobs: number;
+};
+
+export type Listing = {
+  slug: string;
+  title: string;
+  type: ServiceType;
+  providerId: string;
+  rating: number;
+  reviews: number;
+  areas: Area[];
+  areaLabel: string;
+  image: string;
+  gallery: [string, string, string];
+  photos: number;
+  availableThisWeek: boolean;
+  about: string;
+  includes: string[];
+};
+
+export const providers: Provider[] = [
+  { id: "adaeze-okonkwo", name: "Adaeze Okonkwo", short: "Adaeze O.", avatar: "/design/av1.jpg", rating: 4.9, since: 2024, replies: "Replies in about 1 hr", jobs: 310 },
+  { id: "tunde-bakare", name: "Tunde Bakare", short: "Tunde B.", avatar: "/design/av2.jpg", rating: 4.8, since: 2024, replies: "Replies in about 2 hrs", jobs: 204 },
+  { id: "funmi-adeyemi", name: "Funmi Adeyemi", short: "Funmi A.", avatar: "/design/av3.jpg", rating: 4.9, since: 2025, replies: "Replies in about 1 hr", jobs: 158 },
+  { id: "chinedu-eze", name: "Chinedu Eze", short: "Chinedu E.", avatar: "/design/av4.jpg", rating: 4.7, since: 2024, replies: "Replies in about 3 hrs", jobs: 121 },
+  { id: "zainab-bello", name: "Zainab Bello", short: "Zainab B.", avatar: "/design/av5.jpg", rating: 4.8, since: 2025, replies: "Replies in about 1 hr", jobs: 176 },
+  { id: "emeka-nwosu", name: "Emeka Nwosu", short: "Emeka N.", avatar: "/design/av4.jpg", rating: 4.9, since: 2024, replies: "Replies in about 1 hr", jobs: 214 },
+];
+
+const STANDARD_INCLUDES = [
+  "Dusting and surface wiping",
+  "Kitchen counters and appliances (outside)",
+  "Bathroom and toilet cleaning",
+  "Mopping and vacuuming",
+  "Bed making and trash removal",
+];
+
+export const listings: Listing[] = [
+  {
+    slug: "standard-home-cleaning",
+    title: "Standard home cleaning",
+    type: "home",
+    providerId: "adaeze-okonkwo",
+    rating: 4.9,
+    reviews: 128,
+    areas: ["Lekki", "Ikoyi", "Victoria Island", "Ajah"],
+    areaLabel: "Lekki, Ikoyi",
+    image: "/design/banner_cleaner.jpg",
+    gallery: ["/design/banner_cleaner.jpg", "/design/offer_living.jpg", "/design/pop_bathroom.jpg"],
+    photos: 12,
+    availableThisWeek: true,
+    about:
+      "Dusting, mopping, kitchen and bathroom surfaces, bed making and trash removal. Bring-your-own supplies or I can bring mine. Tell me the size of your home for an official quote.",
+    includes: STANDARD_INCLUDES,
+  },
+  {
+    slug: "kitchen-deep-clean",
+    title: "Kitchen deep clean",
+    type: "deep",
+    providerId: "tunde-bakare",
+    rating: 4.8,
+    reviews: 96,
+    areas: ["Ikeja", "Yaba"],
+    areaLabel: "Ikeja, Yaba",
+    image: "/design/offer_kitchen.jpg",
+    gallery: ["/design/offer_kitchen.jpg", "/design/offer_living.jpg", "/design/pop_bathroom.jpg"],
+    photos: 9,
+    availableThisWeek: true,
+    about:
+      "Degreasing of cabinets, hob, extractor hood and tiles, inside-the-fridge clean on request and floor scrubbing. Send photos of your kitchen and I will quote you officially.",
+    includes: ["Degreasing hob, hood and splashback", "Cabinet fronts and handles", "Inside fridge and microwave (on request)", "Sink and tap descaling", "Floor scrub and mop"],
+  },
+  {
+    slug: "office-workspace-cleaning",
+    title: "Office & workspace cleaning",
+    type: "office",
+    providerId: "chinedu-eze",
+    rating: 4.7,
+    reviews: 64,
+    areas: ["Victoria Island"],
+    areaLabel: "Victoria Island",
+    image: "/design/office_clean.jpg",
+    gallery: ["/design/office_clean.jpg", "/design/offer_living.jpg", "/design/banner_cleaner.jpg"],
+    photos: 8,
+    availableThisWeek: true,
+    about:
+      "After-hours or weekend cleaning for offices and co-working spaces: desks, meeting rooms, kitchenette and washrooms. Tell me the floor area and number of desks for an official quote.",
+    includes: ["Desks, screens and phones wiped", "Meeting rooms and reception", "Kitchenette and washrooms", "Vacuuming and mopping", "Bins emptied and relined"],
+  },
+  {
+    slug: "bathroom-tiles",
+    title: "Bathroom & tiles",
+    type: "deep",
+    providerId: "zainab-bello",
+    rating: 4.9,
+    reviews: 86,
+    areas: ["Surulere", "Yaba"],
+    areaLabel: "Surulere, Yaba",
+    image: "/design/pop_bathroom.jpg",
+    gallery: ["/design/pop_bathroom.jpg", "/design/offer_kitchen.jpg", "/design/banner_cleaner.jpg"],
+    photos: 10,
+    availableThisWeek: true,
+    about:
+      "Limescale and mould removal, grout scrubbing, glass and chrome polishing and toilet sanitising. Tell me how many bathrooms you have for an official quote.",
+    includes: ["Tile and grout scrub", "Limescale and mould treatment", "Shower glass and chrome polish", "Toilet and sink sanitising", "Floor and drain clean"],
+  },
+  {
+    slug: "deep-home-cleaning",
+    title: "Deep home cleaning",
+    type: "deep",
+    providerId: "emeka-nwosu",
+    rating: 4.9,
+    reviews: 128,
+    areas: ["Lekki", "Ikoyi", "Victoria Island", "Ajah"],
+    areaLabel: "Lekki, Ikoyi, V.I.",
+    image: "/design/banner_cleaner.jpg",
+    gallery: ["/design/banner_cleaner.jpg", "/design/pop_bathroom.jpg", "/design/offer_kitchen.jpg"],
+    photos: 9,
+    availableThisWeek: true,
+    about:
+      "Top-to-bottom clean of every room: kitchen degreasing, bathroom descaling, floors, windows and inside cabinets. I bring eco-friendly supplies and equipment. Tell me the size of your home for an official quote.",
+    includes: ["Kitchen degreasing", "Bathroom descaling", "Inside cabinets and wardrobes", "Windows and frames", "Floors scrubbed and mopped"],
+  },
+  {
+    slug: "sofa-upholstery-clean",
+    title: "Sofa & upholstery clean",
+    type: "deep",
+    providerId: "emeka-nwosu",
+    rating: 4.8,
+    reviews: 52,
+    areas: ["Lekki", "Ajah"],
+    areaLabel: "Lekki, Ajah",
+    image: "/design/pop_sofa.jpg",
+    gallery: ["/design/pop_sofa.jpg", "/design/offer_living.jpg", "/design/banner_couple.jpg"],
+    photos: 7,
+    availableThisWeek: true,
+    about:
+      "Fabric and leather sofa cleaning with stain treatment, cushions, rugs and mattresses. Send a photo and the number of seats for an official quote.",
+    includes: ["Vacuum and pre-treat stains", "Hot-water extraction (fabric)", "Leather clean and condition", "Cushions and throw pillows", "Quick-dry finish"],
+  },
+  {
+    slug: "move-in-move-out-clean",
+    title: "Move-in / move-out clean",
+    type: "deep",
+    providerId: "funmi-adeyemi",
+    rating: 4.9,
+    reviews: 73,
+    areas: ["Ikoyi", "Victoria Island"],
+    areaLabel: "Ikoyi, V.I.",
+    image: "/design/offer_movein.jpg",
+    gallery: ["/design/offer_movein.jpg", "/design/offer_living.jpg", "/design/pop_bathroom.jpg"],
+    photos: 11,
+    availableThisWeek: true,
+    about:
+      "A top-to-bottom clean of an empty home before you unpack or hand back the keys: inside cupboards, windows, fittings and floors. Tell me the number of rooms for an official quote.",
+    includes: ["Inside cupboards and wardrobes", "Windows, frames and sills", "Light fittings and switches", "Full kitchen and bathroom clean", "Floors scrubbed and mopped"],
+  },
+];
+
+export const getListing = (slug: string) => listings.find((l) => l.slug === slug) ?? null;
+export const getProvider = (id: string) => providers.find((p) => p.id === id)!;
+
+export const SERVICE_TYPES: { id: "all" | ServiceType; label: string }[] = [
+  { id: "all", label: "All cleaning" },
+  { id: "home", label: "Home cleaning" },
+  { id: "deep", label: "Deep clean" },
+  { id: "office", label: "Office cleaning" },
+];
+
+/** Provider counts per area shown in the filter (design frame 04). */
+export const AREA_COUNTS: [Area, number][] = [
+  ["Lekki", 14],
+  ["Ikoyi", 9],
+  ["Victoria Island", 11],
+  ["Ikeja", 8],
+  ["Yaba", 6],
+  ["Surulere", 5],
+];
+
+export const categories: { name: string; icon: IconName; live: boolean }[] = [
+  { name: "Cleaning", icon: "sparkles", live: true },
+  { name: "Plumbing", icon: "wrench", live: false },
+  { name: "Electrical", icon: "zap", live: false },
+  { name: "AC Repair", icon: "snowflake", live: false },
+  { name: "Painting", icon: "roller", live: false },
+  { name: "Pest Control", icon: "bug", live: false },
+  { name: "Laundry", icon: "shirt", live: false },
+  { name: "More", icon: "grid", live: false },
+];
+
+export const offers = [
+  { title: "Deep home clean", sub: "15% off your first booking", image: "/design/offer_living.jpg", slug: "standard-home-cleaning" },
+  { title: "Move-in / move-out clean", sub: "Spotless before you unpack", image: "/design/offer_movein.jpg", slug: "move-in-move-out-clean" },
+  { title: "Weekly home care plan", sub: "10% off recurring cleans", image: "/design/banner_couple.jpg", slug: "standard-home-cleaning" },
+];
+
+export const popular = [
+  { title: "Home cleaning", rating: 4.8, reviews: 120, areas: "Lekki, Ikoyi", image: "/design/banner_cleaner.jpg", slug: "standard-home-cleaning" },
+  { title: "Bathroom clean", rating: 4.9, reviews: 86, areas: "Victoria Island", image: "/design/pop_bathroom.jpg", slug: "bathroom-tiles" },
+  { title: "Sofa cleaning", rating: 4.7, reviews: 64, areas: "Ikeja, Yaba", image: "/design/pop_sofa.jpg", slug: "sofa-upholstery-clean" },
+  { title: "Kitchen clean", rating: 4.8, reviews: 152, areas: "Surulere, Yaba", image: "/design/offer_kitchen.jpg", slug: "kitchen-deep-clean" },
+];
+
+export const topProviders = [
+  { name: "Adaeze O.", avatar: "/design/av1.jpg", rating: 4.9, area: "Lekki", slug: "standard-home-cleaning" },
+  { name: "Tunde B.", avatar: "/design/av2.jpg", rating: 4.8, area: "Ikeja", slug: "kitchen-deep-clean" },
+  { name: "Funmi A.", avatar: "/design/av3.jpg", rating: 4.9, area: "Yaba", slug: "move-in-move-out-clean" },
+  { name: "Chinedu E.", avatar: "/design/av4.jpg", rating: 4.7, area: "Surulere", slug: "office-workspace-cleaning" },
+  { name: "Zainab B.", avatar: "/design/av5.jpg", rating: 4.8, area: "V.I.", slug: "bathroom-tiles" },
+];
+
+export const steps: { title: string; body: string; icon: IconName }[] = [
+  { title: "Request", body: "Describe the job, add photos and pick a date.", icon: "send" },
+  { title: "Chat", body: "Talk to verified providers in the app or call them.", icon: "chat" },
+  { title: "Get a quotation", body: "Get an official quotation and approve it. No fixed prices.", icon: "quote" },
+  { title: "Pay after the job", body: "Confirm the job is done, then pay securely via Paystack.", icon: "wallet" },
+];
+
+export const reviews = [
+  { name: "Ada O.", avatar: "/design/cust_ada.jpg", when: "2 days ago", text: "Very thorough and polite. My kitchen has never looked this good!" },
+  { name: "Funmi A.", avatar: "/design/av3.jpg", when: "1 week ago", text: "Came on time, sent a clear quote and finished in one visit." },
+  { name: "Zainab B.", avatar: "/design/av5.jpg", when: "2 weeks ago", text: "Professional and friendly. The bathroom tiles look brand new." },
+];

@@ -1,0 +1,1028 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Logo } from "@/components/brand/logo";
+import { Star } from "@/components/design/glyphs";
+import { Ic } from "@/components/design/ic";
+import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
+import { NotificationList } from "@/components/mobile/customer/private";
+import { useCategories } from "@/lib/live";
+import type { Booking, ProviderService } from "@/lib/data/types";
+import { COMMISSION, PROVIDER_STATUS, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId } from "@/lib/data/view";
+import { readFiles } from "@/lib/files";
+import { PRO, uid, useActions, useStore, walletSummary } from "@/lib/store";
+
+const AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ajah", "Ikeja", "Yaba", "Surulere"];
+
+function useProviderData() {
+  const { state } = useStore();
+  const db = state.db;
+  const jobs = db.bookings.filter((b) => b.providerId === PRO);
+  return { db, ready: state.hydrated, jobs, p: db.provider };
+}
+
+
+function Toggle({ on, onChange, label, dark }: { on: boolean; onChange: (v: boolean) => void; label: string; dark?: boolean }) {
+  return (
+    <label style={{ cursor: "pointer", display: "flex" }}>
+      <input type="checkbox" role="switch" className="sr-only" checked={on} onChange={(e) => onChange(e.target.checked)} aria-label={label} />
+      <span className={`sw-t ${on ? "" : "off"}`} style={dark && !on ? { background: "rgba(255,255,255,.25)" } : undefined} aria-hidden="true" />
+    </label>
+  );
+}
+
+/* ================= P03 Home ================= */
+
+export function PHome() {
+  const { db, ready, jobs, p } = useProviderData();
+  const { setProvider, declineRequest, toast } = useActions();
+  const router = useRouter();
+  const [greet, setGreet] = useState("Good morning");
+  useEffect(() => {
+    const h = new Date().getHours();
+    setGreet(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening");
+  }, []);
+  useEffect(() => {
+    if (ready && p.verification !== "approved") router.replace(p.verification === "submitted" ? "/provider/verification" : "/provider/join");
+  }, [ready, p.verification, router]);
+  if (!ready || p.verification !== "approved") return <MLoading tabs="provider" />;
+  const requests = jobs.filter((b) => b.status === "requested" || b.status === "quoted").sort((a, b) => b.events[0].at.localeCompare(a.events[0].at));
+  const active = jobs.filter((b) => b.status === "scheduled" || b.status === "in_progress");
+  const unread = db.notifications.filter((n) => n.audience === "provider" && !n.read).length;
+
+  return (
+    <MScreen tabs="provider" wash label="Provider home">
+      <div className="hdr" style={{ padding: "8px 24px 0" }}>
+        <div className="top">
+          <Logo scale={1.1} href="/provider" />
+          <div className="acts">
+            <span className="chip" style={{ background: "#fff" }}><span className="badge b-navy">Provider</span></span>
+            <Link href="/provider/notifications" className="bell" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
+              <Ic n="bell" s={20} c="#0B1F3A" />
+              {unread ? <i /> : null}
+            </Link>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+          <Avatar src={p.avatar} name={p.name} size={48} />
+          <div>
+            <h1 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{greet}, {p.name.split(" ")[0]}</h1>
+            <p className="small" style={{ fontSize: 13 }}>{p.business} · {p.areas[0]}</p>
+          </div>
+        </div>
+      </div>
+      <div className="m-body" style={{ paddingTop: 18 }}>
+        <div style={{ borderRadius: 20, padding: "16px 18px", background: "linear-gradient(135deg,#0B1F3A,#13406A)", color: "#fff", display: "flex", alignItems: "center", gap: 12 }}>
+          <div style={{ flex: 1 }}>
+            <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{p.available ? "You're available" : "You're offline"}</b>
+            <div style={{ font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.7)" }}>{p.available ? `Customers in ${p.areas.length} areas can send you requests` : "New requests are paused until you're back"}</div>
+          </div>
+          <Toggle dark on={p.available} label="Available for requests" onChange={(v) => { setProvider({ available: v }); toast(v ? "You're available for new requests" : "New requests paused"); }} />
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+          {[
+            [String(requests.filter((b) => b.status === "requested").length), "New requests", "/provider/jobs?tab=requests"],
+            [String(active.length), "Active jobs", "/provider/jobs"],
+            [String(p.rating), "Rating", "/provider/profile"],
+          ].map(([v, l, href]) => (
+            <Link key={l} href={href} className="m-card" style={{ padding: "12px 14px" }}>
+              <b style={{ display: "block", font: "800 22px/28px Plus Jakarta Sans" }}>{v}</b>
+              <span className="small">{l}</span>
+            </Link>
+          ))}
+        </div>
+        <section>
+          <div className="sh" style={{ marginBottom: 12 }}>
+            <h2 className="m-sec-t">Job requests</h2>
+            <Link href="/provider/jobs?tab=requests" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>See all</Link>
+          </div>
+          {requests.length === 0 ? <Empty icon="briefcase" title="No new requests" body={p.available ? "New requests from customers in your areas show up here." : "Turn on availability to receive requests."} /> : null}
+          <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
+            {requests.slice(0, 4).map((b) => <RequestCard key={b.id} b={b} onDecline={() => { declineRequest(b.id); toast(`Declined ${b.title}`); }} />)}
+          </ul>
+        </section>
+        {active.length ? (
+          <section>
+            <div className="sh" style={{ marginBottom: 12 }}>
+              <h2 className="m-sec-t">Upcoming jobs</h2>
+              <Link href="/provider/jobs" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>My jobs</Link>
+            </div>
+            <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
+              {active.slice(0, 3).map((b) => <JobCard key={b.id} b={b} />)}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </MScreen>
+  );
+}
+
+function RequestCard({ b, onDecline }: { b: Booking; onDecline: () => void }) {
+  const db = useStore().state.db;
+  const c = customerOf(db, b);
+  const st = b.status === "quoted" ? { label: "Quote sent", badge: "b-blue" } : db.messages.some((m) => m.threadId === threadId(c.id, PRO) && m.from === "provider" && m.at > b.events[0].at) ? { label: "Chatting", badge: "b-blue" } : { label: "New", badge: "b-amber" };
+  return (
+    <li className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <Avatar src={c.avatar} name={c.name} size={42} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{b.title}</b>
+          <div className="small">{c.name} · {b.address.short}</div>
+        </div>
+        <Badge label={st.label} cls={st.badge} />
+      </div>
+      <div style={{ display: "flex", gap: 16 }}>
+        <span className="r"><Ic n="calendar" s={14} c="#6B7A90" />{fmtDay(b.date)}</span>
+        {b.photos.length ? <span className="r"><Ic n="image" s={14} c="#6B7A90" />{b.photos.length} photo{b.photos.length > 1 ? "s" : ""}</span> : null}
+        {b.quotation ? <span className="r"><b style={{ fontSize: 12 }}>{naira(b.quotation.amount)}</b></span> : null}
+      </div>
+      <div style={{ display: "flex", gap: 10 }}>
+        {b.status === "requested" ? <button type="button" className="btn o" style={{ flex: 1, height: 42 }} onClick={onDecline}>Decline</button> : <Link href={`/provider/messages?with=${c.id}`} className="btn o" style={{ flex: 1, height: 42 }}>Chat</Link>}
+        <Link href={`/provider/requests?id=${b.id}`} className="btn p" style={{ flex: 1.2, height: 42 }}>{b.status === "requested" ? "View & quote" : "View quote"}</Link>
+      </div>
+    </li>
+  );
+}
+
+function JobCard({ b }: { b: Booking }) {
+  const db = useStore().state.db;
+  const { startJob, markDone, toast } = useActions();
+  const c = customerOf(db, b);
+  const st = PROVIDER_STATUS[b.status];
+  const today = new Date(b.date).toDateString() === new Date().toDateString();
+  let action: React.ReactNode = null;
+  if (b.status === "scheduled") action = <button type="button" className={`btn ${today ? "p" : "o"}`} style={{ height: 38 }} onClick={() => { startJob(b.id); toast(`Started ${b.title}. ${c.name.split(" ")[0]} has been notified.`); }}>Start job</button>;
+  else if (b.status === "in_progress" && !b.providerDoneAt) action = <button type="button" className="btn p" style={{ height: 38 }} onClick={() => { markDone(b.id); toast(`Marked done. ${c.name.split(" ")[0]} will confirm and pay.`); }}>Mark as done</button>;
+  else if (b.status === "in_progress") action = <span className="small" style={{ fontSize: 13 }}>Waiting for customer</span>;
+  else if (b.status === "awaiting_payment") action = <span className="small" style={{ fontSize: 13 }}>Customer to pay</span>;
+  else if (b.status === "completed") action = <b style={{ font: "700 13px/18px Plus Jakarta Sans", color: "#00877A" }}>+{naira(b.payment!.amount - b.payment!.commission)}</b>;
+  return (
+    <li className="m-card" style={{ padding: 16 }}>
+      <Link href={`/provider/requests?id=${b.id}`} style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <Avatar src={c.avatar} name={c.name} size={42} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", gap: 8, justifyContent: "space-between", alignItems: "flex-start" }}>
+            <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{b.title}</b>
+            <Badge label={b.status === "in_progress" && b.providerDoneAt ? "Done · awaiting confirm" : st.label} cls={st.badge} />
+          </div>
+          <div className="small">{c.name} · {b.address.short}{b.quotation ? ` · ${naira(b.quotation.amount)}` : ""}</div>
+        </div>
+      </Link>
+      <div className="hr" style={{ margin: "12px 0" }} />
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 38 }}>
+        <span className="r" style={{ fontSize: 12 }}><Ic n="calendar" s={14} c="#6B7A90" />{b.status === "completed" || b.status === "awaiting_payment" ? fmtShort(b.date) : fmtWhen(b.date)}</span>
+        {action}
+      </div>
+    </li>
+  );
+}
+
+/* ================= P06 My jobs ================= */
+
+export function PJobs() {
+  const { ready, jobs } = useProviderData();
+  const params = useSearchParams();
+  const { declineRequest, toast } = useActions();
+  const [tab, setTab] = useState<"requests" | "upcoming" | "pay" | "done">((params.get("tab") as "pay") || "upcoming");
+  if (!ready) return <MLoading tabs="provider" />;
+  const lists = {
+    requests: jobs.filter((b) => b.status === "requested" || b.status === "quoted"),
+    upcoming: jobs.filter((b) => b.status === "scheduled" || b.status === "in_progress").sort((a, b) => a.date.localeCompare(b.date)),
+    pay: jobs.filter((b) => b.status === "awaiting_payment"),
+    done: jobs.filter((b) => b.status === "completed").sort((a, b) => b.date.localeCompare(a.date)),
+  };
+  const shown = lists[tab];
+  return (
+    <MScreen tabs="provider" label="My jobs">
+      <AppBar title="My jobs" back={false} end={<IconBtn icon="calendar" label="Calendar" onClick={() => toast("Calendar sync arrives with the backend")} />} />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        {tab === "requests" ? (
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 className="m-sec-t" style={{ fontSize: 16 }}>Job requests ({lists.requests.length})</h2>
+            <button type="button" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }} onClick={() => setTab("upcoming")}>Upcoming jobs</button>
+          </div>
+        ) : (
+          <div className="m-seg" role="tablist">
+            {([["upcoming", `Upcoming (${lists.upcoming.length})`], ["pay", "Awaiting pay"], ["done", "Completed"]] as const).map(([k, l]) => (
+              <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "a" : ""} onClick={() => setTab(k)}>{l}</button>
+            ))}
+          </div>
+        )}
+        {shown.length === 0 ? <Empty icon="briefcase" title="Nothing here yet" body={tab === "requests" ? "New requests show up here." : "Jobs move here as they progress."} /> : null}
+        <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
+          {shown.map((b) => (tab === "requests" ? <RequestCard key={b.id} b={b} onDecline={() => { declineRequest(b.id); toast(`Declined ${b.title}`); }} /> : <JobCard key={b.id} b={b} />))}
+        </ul>
+      </div>
+    </MScreen>
+  );
+}
+
+/* ================= P05 Job request + quotation ================= */
+
+export function PRequest() {
+  const { db, ready, jobs } = useProviderData();
+  const { sendQuotation, declineRequest, startJob, markDone, toast } = useActions();
+  const params = useSearchParams();
+  const router = useRouter();
+  const b = jobs.find((x) => x.id === params.get("id")) ?? jobs.find((x) => x.status === "requested");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState("");
+  const [time, setTime] = useState("09:00");
+  const [notes, setNotes] = useState("");
+  const [valid, setValid] = useState(48);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    if (b) setDate(new Date(b.date).toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10) ? new Date(b.date).toLocaleDateString("en-CA") : new Date(Date.now() + 864e5).toLocaleDateString("en-CA"));
+  }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ready) return <MLoading />;
+  if (!b) return (
+    <MScreen tabs="provider">
+      <AppBar title="Job request" back="/provider" />
+      <Empty icon="briefcase" title="No request selected" body="Open a request from your Jobs tab." />
+    </MScreen>
+  );
+  const c = customerOf(db, b);
+  const value = Number(amount.replace(/\D/g, "")) || 0;
+  const fee = Math.round(value * COMMISSION);
+  const canQuote = b.status === "requested";
+
+  const submit = () => {
+    if (value < 1000) return setErr("Enter the job amount (at least ₦1,000).");
+    if (!date) return setErr("Pick the job date.");
+    const [h, m] = time.split(":").map(Number);
+    const ap = h >= 12 ? "PM" : "AM";
+    sendQuotation(b.id, { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${ap}`), notes: notes.trim(), validHours: valid });
+    toast(`Quotation of ${naira(value)} sent to ${c.name}`);
+    router.push("/provider");
+  };
+
+  const bottom = canQuote ? (
+    <button type="button" className="btn p l pbtn" onClick={submit}><Ic n="send" s={18} c="#FFFFFF" />Send quotation</button>
+  ) : b.status === "scheduled" ? (
+    <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started"); }}>Start job</button>
+  ) : b.status === "in_progress" && !b.providerDoneAt ? (
+    <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done"); }}>Mark as done</button>
+  ) : (
+    <Link href={`/provider/messages?with=${c.id}`} className="btn o l">Message {c.name.split(" ")[0]}</Link>
+  );
+
+  return (
+    <MScreen label="Job request" bottom={bottom}>
+      <AppBar title={canQuote ? "Job request" : b.id} back="/provider" end={<IconBtn icon="phone" teal label={`Call ${c.name}`} onClick={() => toast(`Calling ${c.name} through Alihome…`)} />} />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <Avatar src={c.avatar} name={c.name} size={44} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{c.name}</b>
+              <div className="small">{b.address.short} · {fmtDay(b.date)}</div>
+            </div>
+            <IconBtn icon="chat" label={`Chat with ${c.name}`} href={`/provider/messages?with=${c.id}`} />
+          </div>
+          <p style={{ font: "400 14px/21px Plus Jakarta Sans", color: "#3B4A60" }}>{b.description}</p>
+          {b.photos.length ? <div className="m-scroll-x" style={{ gap: 10, margin: 0, padding: 0 }}>{b.photos.map((src, i) => <div key={i} className="thumb" style={{ width: 64, height: 64, borderRadius: 12, backgroundImage: `url(${src})` }} />)}</div> : null}
+          <div className="small">{b.address.line}</div>
+        </div>
+        {canQuote ? (
+          <>
+            <h2 className="m-sec-t" style={{ fontSize: 17 }}>Send official quotation</h2>
+            <div>
+              <label className="m-label" htmlFor="pq-amt">Amount</label>
+              <div className={`inp ${err && value < 1000 ? "err" : ""}`} style={{ height: 58, font: "800 22px/28px Plus Jakarta Sans" }}>
+                <span style={{ color: "#6B7A90" }}>₦</span>
+                <input id="pq-amt" inputMode="numeric" autoFocus value={amount} placeholder="45,000" style={{ fontSize: 22, fontWeight: 800 }} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 8); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
+              </div>
+              {err ? <p className="err-text">{err}</p> : null}
+            </div>
+            <div style={{ display: "flex", gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label className="m-label" htmlFor="pq-date">Date</label>
+                <div className="inp" style={{ position: "relative" }}>
+                  <Ic n="calendar" s={18} c="#6B7A90" />
+                  <span aria-hidden="true">{date ? fmtShort(`${date}T12:00:00`) : "Pick a date"}</span>
+                  <input id="pq-date" type="date" value={date} min={new Date().toLocaleDateString("en-CA")} onChange={(e) => setDate(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} />
+                </div>
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label className="m-label" htmlFor="pq-time">Start time</label>
+                <div className="inp" style={{ position: "relative" }}>
+                  <Ic n="clock" s={18} c="#6B7A90" />
+                  <span aria-hidden="true">{(() => { const [h, m] = time.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; })()}</span>
+                  <input id="pq-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} />
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="m-label" htmlFor="pq-notes">Scope &amp; notes</label>
+              <textarea id="pq-notes" className="ta" style={{ width: "100%", height: 84, resize: "none", outline: "none", display: "block" }} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Includes inside of fridge and oven. Balcony not included." maxLength={400} />
+            </div>
+            <div>
+              <span className="m-label">Quote valid for</span>
+              <div className="m-seg">{[24, 48, 168].map((h) => <button key={h} type="button" className={valid === h ? "a" : ""} onClick={() => setValid(h)}>{h === 168 ? "7 days" : `${h} hrs`}</button>)}</div>
+            </div>
+            <div className="card" style={{ background: "#F1F4F8", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission (10%)</span><b style={{ color: "#D13438" }}>−{naira(fee)}</b></div>
+              <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(value - fee)}</b></div>
+            </div>
+            <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline this request</button>
+          </>
+        ) : b.quotation ? (
+          <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="kv"><b>Quotation {b.quotation.ref}</b><Badge label={PROVIDER_STATUS[b.status].label} cls={PROVIDER_STATUS[b.status].badge} /></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Customer pays</span><b>{naira(b.quotation.amount)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(b.quotation.amount * 0.9)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(b.quotation.date)} · {fmtTime(b.quotation.date)}</b></div>
+            {b.quotation.notes ? <p className="small" style={{ fontSize: 13 }}>{b.quotation.notes}</p> : null}
+          </div>
+        ) : (
+          <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>This request was {b.status}.</span></div>
+        )}
+      </div>
+    </MScreen>
+  );
+}
+
+/* ================= Services tab + P04 Add a service ================= */
+
+export function PServices() {
+  const { ready, p } = useProviderData();
+  if (!ready) return <MLoading tabs="provider" />;
+  return (
+    <MScreen tabs="provider" label="My services">
+      <AppBar title="My services" back={false} end={<IconBtn icon="plus" teal label="Add a service" href="/provider/services/new" />} />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>No fixed prices on Alihome. Customers request a quote and you send an official quotation per job.</span></div>
+        <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
+          {p.services.map((s) => (
+            <li key={s.id}>
+              <Link href={`/provider/services/new?id=${s.id}`} className="m-card" style={{ padding: 12, display: "flex", gap: 12, alignItems: "center" }}>
+                <div className="ph" style={{ width: 72, height: 72, borderRadius: 14, backgroundImage: `url(${s.photos[0] ?? "/design/banner_cleaner.jpg"})`, flex: "none" }} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{s.title}</b>
+                    <Badge label={s.status === "live" ? "Live" : s.status === "review" ? "In review" : "Draft"} cls={s.status === "live" ? "b-teal" : s.status === "review" ? "b-amber" : "b-gray"} />
+                  </div>
+                  <div className="small">{s.category} · {s.areas.length} areas</div>
+                  <div className="small" style={{ marginTop: 2 }}>Updated {fmtAgo(s.updatedAt)}</div>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link href="/provider/services/new" className="btn s l"><Ic n="plus" s={18} c="#00A896" />Add a service</Link>
+      </div>
+    </MScreen>
+  );
+}
+
+export function PAddService() {
+  const categories = useCategories();
+  const { ready, p } = useProviderData();
+  const { saveService, toast } = useActions();
+  const params = useSearchParams();
+  const router = useRouter();
+  const existing = p.services.find((s) => s.id === params.get("id"));
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("Cleaning");
+  const [desc, setDesc] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const file = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (existing) {
+      setTitle(existing.title);
+      setCategory(existing.category);
+      setDesc(existing.description);
+      setPhotos(existing.photos);
+      setAreas(existing.areas);
+    }
+  }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ready) return <MLoading />;
+
+  const save = (status: ProviderService["status"]) => {
+    const e: Record<string, string> = {};
+    if (title.trim().length < 4) e.title = "Give your service a clear title.";
+    if (status === "live" && desc.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
+    if (status === "live" && !areas.length) e.areas = "Pick at least one area.";
+    setErrors(e);
+    if (Object.keys(e).length) return;
+    saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: desc.trim(), photos, areas, status, updatedAt: new Date().toISOString() });
+    toast(status === "live" ? "Service published. Customers can now request quotes." : "Draft saved");
+    router.push("/provider/services");
+  };
+
+  return (
+    <MScreen
+      label="Add a service"
+      bottom={
+        <div className="row2">
+          <button type="button" className="btn o l" style={{ flex: 1 }} onClick={() => save("draft")}>Save draft</button>
+          <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => save("live")}>Publish service</button>
+        </div>
+      }
+    >
+      <AppBar title={existing ? "Edit service" : "Add a service"} back="/provider/services" />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <div>
+          <label className="m-label" htmlFor="ps-title">Service title</label>
+          <div className={`inp ${errors.title ? "err" : ""}`}><input id="ps-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Deep home cleaning" maxLength={60} /></div>
+          {errors.title ? <p className="err-text">{errors.title}</p> : null}
+        </div>
+        <div>
+          <label className="m-label" htmlFor="ps-cat">Category</label>
+          <div className="inp" style={{ position: "relative" }}>
+            <Ic n={categories.find((c) => c.name === category)?.icon ?? "sparkles"} s={18} c="#00A896" />
+            <select id="ps-cat" value={category} onChange={(e) => (categories.find((c) => c.name === e.target.value)?.live ? setCategory(e.target.value) : toast(`${e.target.value} opens soon`))}>
+              {categories.filter((c) => c.name !== "More").map((c) => <option key={c.name} value={c.name}>{c.name}{c.live ? "" : " (coming soon)"}</option>)}
+            </select>
+            <span style={{ position: "absolute", right: 16, display: "flex", gap: 8, alignItems: "center", pointerEvents: "none" }}><span className="badge b-teal">Live</span><Ic n="chevronDown" s={16} c="#6B7A90" /></span>
+          </div>
+        </div>
+        <div>
+          <label className="m-label" htmlFor="ps-desc">Description</label>
+          <textarea id="ps-desc" className="ta" style={{ width: "100%", height: 104, resize: "none", outline: "none", display: "block", borderColor: errors.description ? "#E5484D" : undefined }} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Top-to-bottom clean of every room: kitchen degreasing, bathroom descaling, floors, windows and inside cabinets." maxLength={1000} />
+          {errors.description ? <p className="err-text">{errors.description}</p> : null}
+        </div>
+        <div>
+          <span className="m-label">Photos</span>
+          <input ref={file} type="file" accept="image/*" multiple className="sr-only" aria-label="Add photos" onChange={(e) => { readFiles(e.target.files, 8 - photos.length, (u) => setPhotos((x) => [...x, ...u])); e.target.value = ""; }} />
+          <div className="m-scroll-x" style={{ gap: 10 }}>
+            {photos.map((src, i) => (
+              <div key={i} className="thumb" style={{ width: 84, height: 84, backgroundImage: `url(${src})` }}>
+                <button type="button" className="x2" aria-label="Remove photo" onClick={() => setPhotos((x) => x.filter((_, j) => j !== i))}><Ic n="close" s={12} c="#FFFFFF" w={2.4} /></button>
+              </div>
+            ))}
+            {photos.length < 8 ? <button type="button" className="upl" style={{ width: 84, height: 84 }} onClick={() => file.current?.click()}><Ic n="camera" s={20} c="#00A896" />Add</button> : null}
+          </div>
+        </div>
+        <div>
+          <span className="m-label">Areas for this service</span>
+          <div className="chips">
+            {AREAS.map((a) => {
+              const on = areas.includes(a);
+              return <button key={a} type="button" aria-pressed={on} className={`fchip ${on ? "t" : ""}`} onClick={() => setAreas((x) => (on ? x.filter((y) => y !== a) : [...x, a]))}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>;
+            })}
+          </div>
+          {errors.areas ? <p className="err-text">{errors.areas}</p> : null}
+        </div>
+        <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Alihome has no fixed prices. You&apos;ll send an official quotation for each job after chatting with the customer.</span></div>
+      </div>
+    </MScreen>
+  );
+}
+
+/* ================= P07 Wallet ================= */
+
+export function PWallet() {
+  const { db, ready, p, jobs } = useProviderData();
+  const { withdraw, toast } = useActions();
+  const [sheet, setSheet] = useState(false);
+  const [all, setAll] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [bank, setBank] = useState(p.bank[0].id);
+  const [err, setErr] = useState("");
+  if (!ready) return <MLoading tabs="provider" />;
+  const w = walletSummary(db);
+  const latest = jobs.filter((b) => b.payment).sort((a, b) => b.payment!.at.localeCompare(a.payment!.at))[0];
+  const tx = p.wallet.filter((t) => t.ref !== "OPENING");
+  const value = Number(amount.replace(/\D/g, "")) || 0;
+
+  const statement = () => {
+    const rows = [["Date", "Description", "Reference", "Gross", "Commission", "Wallet", "Status"], ...p.wallet.map((t) => [t.at.slice(0, 10), t.title, t.ref, t.gross ?? "", t.commission ?? "", t.amount, t.status])];
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n")], { type: "text/csv" }));
+    a.download = "alihome-statement.csv";
+    a.click();
+    toast("Statement downloaded");
+  };
+
+  return (
+    <MScreen tabs="provider" label="Wallet">
+      <AppBar title="Wallet" back={false} end={<IconBtn icon="file" label="Download statement" onClick={statement} />} />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <div style={{ borderRadius: 24, padding: 20, color: "#fff", position: "relative", overflow: "hidden", background: "linear-gradient(135deg,#00A896 0%,#0B4A5A 55%,#0B1F3A 100%)", boxShadow: "0 16px 32px rgba(11,31,58,.18)" }}>
+          <div style={{ position: "absolute", right: -50, top: -50, width: 180, height: 180, borderRadius: "50%", background: "rgba(255,255,255,.08)" }} />
+          <div style={{ font: "500 13px/18px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>Available balance</div>
+          <div style={{ font: "800 34px/42px Plus Jakarta Sans", letterSpacing: "-.02em" }}>{naira(w.available)}</div>
+          <div style={{ display: "flex", gap: 24, marginTop: 8, font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>
+            <div>Pending withdrawal<br /><b style={{ font: "700 14px/20px Plus Jakarta Sans", color: "#fff" }}>{naira(w.pending)}</b></div>
+            <div>Earned this month<br /><b style={{ font: "700 14px/20px Plus Jakarta Sans", color: "#fff" }}>{naira(w.month)}</b></div>
+          </div>
+          <button type="button" className="btn l" style={{ background: "#fff", color: "#0B1F3A", width: "100%", marginTop: 16, position: "relative" }} onClick={() => { setAmount(""); setErr(""); setSheet(true); }}>
+            <Ic n="upload" s={18} c="#0B1F3A" />
+            Request withdrawal
+          </button>
+        </div>
+        {latest ? (
+          <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
+            <b style={{ font: "700 13px/18px Plus Jakarta Sans" }}>Latest job · How your payout works</b>
+            <div className="kv" style={{ fontSize: 13 }}><span>Customer paid (via Paystack)</span><b>{naira(latest.payment!.amount)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission 10%</span><b style={{ color: "#D13438" }}>−{naira(latest.payment!.commission)}</b></div>
+            <div className="hr" />
+            <div className="kv" style={{ fontSize: 13 }}><span>Credited to wallet 90%</span><b style={{ color: "#00877A" }}>{naira(latest.payment!.amount - latest.payment!.commission)}</b></div>
+          </div>
+        ) : null}
+        <section>
+          <div className="sh" style={{ marginBottom: 10 }}>
+            <h2 className="m-sec-t">Activity</h2>
+            <button type="button" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }} onClick={() => setAll((v) => !v)}>{all ? "Show less" : "See all"}</button>
+          </div>
+          <ul className="m-card m-list" style={{ listStyle: "none" }}>
+            {(all ? tx : tx.slice(0, 5)).map((t) => (
+              <li key={t.id} style={{ display: "flex", gap: 12, alignItems: "center", padding: "14px 16px" }}>
+                <span className="ibox" style={{ width: 40, height: 40, borderRadius: 12, background: t.kind === "earning" ? "#E6F6F4" : "#FFF4D6" }}>
+                  <Ic n={t.kind === "earning" ? "download" : "upload"} s={18} c={t.kind === "earning" ? "#00A896" : "#C98A00"} />
+                </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <b style={{ font: "600 14px/20px Plus Jakarta Sans", display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.title}</b>
+                  <span className="small">{fmtShort(t.at)}</span>
+                </div>
+                <div style={{ textAlign: "right" }}>
+                  <b style={{ font: "700 14px/20px Plus Jakarta Sans", color: t.amount > 0 ? "#00877A" : "#0B1F3A" }}>{t.amount > 0 ? "+" : "−"}{naira(Math.abs(t.amount))}</b>
+                  <div><span className={`badge ${t.status === "credited" ? "b-teal" : t.status === "pending" ? "b-amber" : "b-gray"}`} style={{ height: 22 }}>{t.status === "credited" ? "Credited" : t.status === "pending" ? "Pending approval" : t.status === "paid" ? "Paid" : "Rejected"}</span></div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+      <Sheet open={sheet} onClose={() => setSheet(false)} title="Request withdrawal">
+        <form
+          style={{ display: "flex", flexDirection: "column", gap: 14 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (value < 5000) return setErr("The minimum withdrawal is ₦5,000.");
+            if (value > w.available) return setErr(`You can withdraw up to ${naira(w.available)}.`);
+            withdraw(value, bank);
+            setSheet(false);
+            toast(`Withdrawal of ${naira(value)} sent for admin approval`);
+          }}
+        >
+          <div>
+            <label className="m-label" htmlFor="pw-amt">Amount</label>
+            <div className={`inp ${err ? "err" : ""}`} style={{ height: 58, font: "800 22px/28px Plus Jakarta Sans" }}>
+              <span style={{ color: "#6B7A90" }}>₦</span>
+              <input id="pw-amt" inputMode="numeric" autoFocus value={amount} placeholder="100,000" style={{ fontSize: 22, fontWeight: 800 }} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 9); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
+            </div>
+            {err ? <p className="err-text">{err}</p> : <p className="small" style={{ marginTop: 6 }}>Available: {naira(w.available)} · <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => setAmount(w.available.toLocaleString("en-NG"))}>Withdraw all</button></p>}
+          </div>
+          <div>
+            <span className="m-label">To bank account</span>
+            <div className="list">
+              {p.bank.map((x) => (
+                <button key={x.id} type="button" className={`row ${bank === x.id ? "sel" : ""}`} onClick={() => setBank(x.id)}>
+                  <div className="rp"><Ic n="building" s={18} c="#00A896" /></div>
+                  <div className="rt" style={{ textAlign: "left" }}><b>{x.name}</b><span>{x.holder}</span></div>
+                  <div className="radio">{bank === x.id ? <Ic n="check" s={14} c="#FFFFFF" w={2.4} /> : null}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="note"><Ic n="clock" s={18} c="#C98A00" /><span>Requests are reviewed by the admin before payout. You&apos;ll be notified in-app and by email.</span></div>
+          <button type="submit" className="btn p l pbtn"><Ic n="upload" s={18} c="#FFFFFF" />Request withdrawal</button>
+        </form>
+      </Sheet>
+    </MScreen>
+  );
+}
+
+/* ================= Provider chat ================= */
+
+export function PChatList() {
+  const { db, ready } = useProviderData();
+  if (!ready) return <MLoading tabs="provider" />;
+  const threads = db.threads
+    .filter((t) => t.providerId === PRO)
+    .map((t) => ({ t, last: db.messages.filter((m) => m.threadId === t.id).at(-1), c: db.customers.find((c) => c.id === t.customerId)! }))
+    .sort((a, b) => (b.last?.at ?? "").localeCompare(a.last?.at ?? ""));
+  return (
+    <MScreen tabs="provider" label="Chat">
+      <AppBar title="Chat" back={false} />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <ul className="m-card m-list" style={{ listStyle: "none", overflow: "hidden" }}>
+          {threads.map(({ t, last, c }) => (
+            <li key={t.id}>
+              <Link href={`/provider/messages?with=${c.id}`} style={{ display: "flex", gap: 12, alignItems: "center", padding: "14px 16px" }}>
+                <Avatar src={c.avatar} name={c.name} size={46} />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}><b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{c.name}</b><span className="small">{last ? fmtAgo(last.at) : ""}</span></div>
+                  <div className="small" style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: t.unread.provider ? 600 : 400, color: t.unread.provider ? "#0B1F3A" : undefined }}>
+                    {!last ? "No messages yet" : last.kind === "quote" ? "You sent an official quotation" : last.kind === "image" ? "Photo" : `${last.from === "provider" ? "You: " : ""}${last.text}`}
+                  </div>
+                </div>
+                {t.unread.provider ? <span className="m-dot" /> : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </MScreen>
+  );
+}
+
+export function PChat({ customerId }: { customerId: string }) {
+  const { db, ready, jobs } = useProviderData();
+  const { sendMessage, readThread, toast } = useActions();
+  const tId = threadId(customerId, PRO);
+  const [draft, setDraft] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  const msgs = useMemo(() => db.messages.filter((m) => m.threadId === tId), [db.messages, tId]);
+  const t = db.threads.find((x) => x.id === tId);
+  useEffect(() => {
+    if (ready && t?.unread.provider) readThread(tId, "provider");
+  }, [ready, t?.unread.provider, tId, readThread]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [msgs.length]);
+  if (!ready) return <MLoading />;
+  const c = db.customers.find((x) => x.id === customerId);
+  if (!c) return <MScreen><AppBar title="Chat" back="/provider/messages" /><Empty icon="chat" title="Conversation not found" body="" /></MScreen>;
+  const open = jobs.find((b) => b.customerId === customerId && b.status === "requested");
+  return (
+    <div className="m" style={{ paddingBottom: "calc(86px + env(safe-area-inset-bottom))" }}>
+      <header className="m-chat-top" style={{ marginTop: "calc(-1 * max(env(safe-area-inset-top), 12px))", paddingTop: "max(env(safe-area-inset-top), 12px)" }}>
+        <Link href="/provider/messages" className="cbtn" aria-label="Back"><Ic n="arrowLeft" s={20} c="#0B1F3A" /></Link>
+        <Avatar src={c.avatar} name={c.name} size={42} online />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h1 style={{ font: "700 16px/22px Plus Jakarta Sans" }}>{c.name}</h1>
+          <span className="small" style={{ color: "#00A896" }}>Customer · {c.area}</span>
+        </div>
+        <IconBtn icon="phone" teal label={`Call ${c.name}`} onClick={() => toast(`Calling ${c.name} through Alihome…`)} />
+      </header>
+      {open ? (
+        <Link href={`/provider/requests?id=${open.id}`} className="note t" style={{ margin: "12px 20px 0", alignItems: "center" }}>
+          <Ic n="receipt" s={18} c="#00A896" />
+          <span style={{ flex: 1 }}>{c.name.split(" ")[0]} is waiting for your quote on {open.title}</span>
+          <b>Quote →</b>
+        </Link>
+      ) : null}
+      <main id="main" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
+        {msgs.map((m, i) => {
+          const mine = m.from === "provider";
+          const next = msgs[i + 1];
+          const showTime = !next || next.from !== m.from;
+          if (m.kind === "quote") {
+            const b = db.bookings.find((x) => x.id === m.bookingId);
+            return (
+              <div key={m.id} style={{ alignSelf: "flex-end", textAlign: "right" }}>
+                <div className="qcard" style={{ width: 260 }}>
+                  <div className="qh"><Ic n="receipt" s={18} c="#FFFFFF" /><div style={{ flex: 1, textAlign: "left" }}><b>Official quotation</b><br /><span>{b?.quotation?.ref}</span></div></div>
+                  <div className="qb" style={{ textAlign: "left" }}><div className="amt" style={{ fontSize: 22 }}>{b?.quotation ? naira(b.quotation.amount) : ""}</div><span className="small">{b ? PROVIDER_STATUS[b.status].label : ""}</span></div>
+                </div>
+                <span className="btime">{fmtClock(m.at)}</span>
+              </div>
+            );
+          }
+          return (
+            <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" }}>
+              {m.kind === "image" ? <div className="ph" style={{ width: 180, height: 120, borderRadius: 16, backgroundImage: `url(${m.src})` }} role="img" aria-label="Photo" /> : <div className={`bub ${mine ? "out" : "in"}`}>{m.text}</div>}
+              {showTime ? <span className="btime">{fmtClock(m.at)}</span> : null}
+            </div>
+          );
+        })}
+        <div ref={end} />
+      </main>
+      <form className="m-composer" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) { sendMessage(tId, "provider", { text: draft.trim() }); setDraft(""); } }}>
+        <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
+          <span className="sr-only">Message</span>
+          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
+        </label>
+        <button type="submit" className="cbtn t" aria-label="Send" disabled={!draft.trim()} style={{ opacity: draft.trim() ? 1 : 0.6 }}><Ic n="send" s={18} c="#FFFFFF" /></button>
+      </form>
+    </div>
+  );
+}
+
+/* ================= Provider profile ================= */
+
+export function PProfile() {
+  const { ready, p, jobs } = useProviderData();
+  const { setProvider, providerSignOut, toast } = useActions();
+  const router = useRouter();
+  if (!ready) return <MLoading tabs="provider" />;
+  const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  const done = jobs.filter((b) => b.status === "completed").length;
+  return (
+    <MScreen tabs="provider" label="Profile">
+      <AppBar title="Profile" back={false} end={<IconBtn icon="bell" label="Notifications" href="/provider/notifications" />} />
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+          <Avatar src={p.avatar} name={p.name} size={64} verified={p.verification === "approved"} />
+          <div>
+            <h2 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{p.name}</h2>
+            <div className="small" style={{ fontSize: 13 }}>{p.business}</div>
+            <div className="r" style={{ marginTop: 2 }}><Star s={13} /><b>{p.rating}</b>({p.reviews} reviews) · {done} paid jobs</div>
+          </div>
+        </div>
+        <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="kv"><b>Availability</b><Toggle on={p.available} label="Available" onChange={(v) => setProvider({ available: v })} /></div>
+          <div style={{ display: "flex", gap: 6 }}>
+            {DAYS.map((d, i) => (
+              <button key={d} type="button" aria-pressed={p.days[i]} onClick={() => setProvider({ days: p.days.map((x, j) => (j === i ? !x : x)) })} style={{ flex: 1, padding: "10px 0", borderRadius: 12, background: p.available && p.days[i] ? "#E6F6F4" : "#F4F7FA", color: p.available && p.days[i] ? "#00877A" : "#98A4B5", font: "700 12px/16px Plus Jakarta Sans" }}>{d}</button>
+            ))}
+          </div>
+          <span className="small">Working hours {p.hours} · {p.areas.join(", ")}</span>
+        </div>
+        <div className="m-card m-list" style={{ overflow: "hidden" }}>
+          <Row icon="map" title="Areas served & documents" sub={p.areas.join(", ")} href="/provider/join?step=2" />
+          <Row icon="idcard" title="Verification documents" sub={p.verification === "approved" ? "Approved" : "Under review"} href={p.verification === "approved" ? "/provider/join?step=2" : "/provider/verification"} />
+          <Row icon="building" title="Payout accounts" sub={p.bank.map((b) => b.name).join(" · ")} href="/provider/payouts" />
+          <Row icon="eye" title="Preview public profile" href="/services/deep-home-cleaning" />
+          <Row icon="flag" title="Contact support" onClick={() => toast("Support: support@alihome.ng · replies within 24 hours")} />
+          <Row icon="home" title="Switch to customer app" href="/" />
+          <Row icon="logout" title="Log out" danger onClick={() => { providerSignOut(); toast("Signed out of the provider app"); router.push("/become-a-provider"); }} />
+        </div>
+      </div>
+    </MScreen>
+  );
+}
+
+export function PNotifications() {
+  const { ready } = useProviderData();
+  if (!ready) return <MLoading tabs="provider" />;
+  return <NotificationList audience="provider" tabs="provider" />;
+}
+
+/* ================= P01 Become a provider + P02 Verification ================= */
+
+const CITIES = ["Lagos Island", "Lagos Mainland", "Ikeja"];
+const EXPERIENCE = ["Less than 1 year", "1–3 years", "3–5 years", "5+ years"];
+
+/**
+ * P01. Signed-out visitors fill a new application (saved as a draft as they go, then submitted
+ * for admin review). A signed-in provider uses the same screen to update areas and documents.
+ */
+export function PJoin() {
+  const categories = useCategories();
+  const { state } = useStore();
+  const { saveApplication, submitApplication, setProvider, toast } = useActions();
+  const router = useRouter();
+  const params = useSearchParams();
+  const ready = state.hydrated;
+  const p = state.db.provider;
+  const editing = state.providerSignedIn;
+  const app = state.db.application;
+
+  const [step, setStep] = useState(Number(params.get("step") ?? 1) === 2 ? 2 : 1);
+  const [form, setForm] = useState({ name: "", business: "", phone: "", email: "", category: "Cleaning", experience: "1–3 years" });
+  const [areas, setAreas] = useState<string[]>([]);
+  const [city, setCity] = useState("Lagos Island");
+  const [docs, setDocs] = useState<{ nin?: string; address?: string }>({});
+  const [agree, setAgree] = useState(false);
+  const [err, setErr] = useState("");
+  const file = useRef<HTMLInputElement>(null);
+  const [upFor, setUpFor] = useState<"nin" | "address">("nin");
+
+  useEffect(() => {
+    if (!ready) return;
+    if (editing) {
+      setForm({ name: p.name, business: p.business, phone: p.phone, email: "", category: "Cleaning", experience: "3–5 years" });
+      setAreas(p.areas);
+      setCity(p.city);
+      setDocs({ nin: p.documents.find((d) => d.id === "nin")?.file, address: p.documents.find((d) => d.id === "address")?.file });
+      setAgree(true);
+    } else if (app) {
+      if (app.status === "submitted" || app.status === "approved") router.replace("/provider/verification");
+      setForm({ name: app.name, business: app.business, phone: app.phone, email: app.email, category: app.category, experience: app.experience });
+      setAreas(app.areas);
+      setCity(app.city);
+      setDocs(app.documents);
+    }
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!ready) return <MLoading />;
+
+  const digits = form.phone.replace(/\D/g, "");
+  const next = () => {
+    if (step === 1) {
+      if (form.name.trim().split(/\s+/).length < 2) return setErr("Enter your first and last name.");
+      if (form.business.trim().length < 2) return setErr("Add a business name (your own name is fine).");
+      if (!/^0?[789][01]\d{8}$/.test(digits) && !editing) return setErr("Enter a valid Nigerian mobile number.");
+      if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return setErr("Enter a valid email or leave it empty.");
+      setErr("");
+      if (!editing) saveApplication({ ...form, name: form.name.trim(), business: form.business.trim() });
+      setStep(2);
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (!areas.length) return setErr("Pick at least one area you serve.");
+    if (!docs.nin || !docs.address) return setErr("Upload both documents to submit.");
+    if (!editing && !agree) return setErr("Please confirm the details are correct.");
+    if (editing) {
+      setProvider({ name: form.name.trim(), business: form.business.trim(), phone: form.phone, areas, city, documents: p.documents.map((d) => ({ ...d, file: d.id === "nin" ? docs.nin : docs.address })) });
+      toast("Profile updated");
+      router.push("/provider/profile");
+      return;
+    }
+    saveApplication({ areas, city, documents: docs, status: "draft" });
+    submitApplication();
+    toast("Application submitted for verification");
+    router.push("/provider/verification");
+  };
+
+  return (
+    <MScreen
+      label="Become a provider"
+      bottom={<button type="button" className="btn p l pbtn" onClick={next}>{step === 1 ? "Continue" : editing ? "Save changes" : "Submit for verification"}</button>}
+    >
+      <AppBar
+        title={editing ? "Profile & areas" : "Become a provider"}
+        back={step === 2 ? false : editing ? "/provider/profile" : "/become-a-provider"}
+        end={<span className="txt">{step} of {editing ? 2 : 3}</span>}
+      />
+      {step === 2 ? (
+        <button type="button" className="cbtn" aria-label="Back to step 1" onClick={() => setStep(1)} style={{ position: "absolute", left: 24, top: "calc(max(env(safe-area-inset-top), 12px) + 12px)" }}>
+          <Ic n="arrowLeft" s={20} c="#0B1F3A" />
+        </button>
+      ) : null}
+      <div className="m-body" style={{ paddingTop: 6 }}>
+        <div style={{ display: "flex", gap: 6 }} aria-hidden="true">
+          {(editing ? [1, 2] : [1, 2, 3]).map((n) => <i key={n} style={{ flex: 1, height: 4, borderRadius: 2, background: n <= step ? "#00A896" : "#E6EBF1" }} />)}
+        </div>
+        {step === 1 ? (
+          <>
+            <div>
+              <h1 className="h2" style={{ fontSize: 22 }}>Tell us about you</h1>
+              <p className="small" style={{ fontSize: 13, marginTop: 4 }}>Customers see your name and business on every quotation.</p>
+            </div>
+            {([["name", "Full name", "name", "Emeka Nwosu", "text"], ["business", "Business name", "organization", "Sparkle Pro Cleaning", "text"], ["phone", "Phone number", "tel", "812 556 0193", "tel"], ["email", "Email (optional)", "email", "you@example.com", "email"]] as const).map(([k, l, ac, ph, t]) => (
+              <div key={k}>
+                <label className="m-label" htmlFor={`pj-${k}`}>{l}</label>
+                <div className="inp"><input id={`pj-${k}`} type={t} autoComplete={ac} placeholder={ph} value={form[k]} onChange={(e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErr(""); }} /></div>
+              </div>
+            ))}
+            <div>
+              <span className="m-label">Service category</span>
+              <div className="chips">
+                {categories.filter((c) => c.name !== "More").map((c) => (
+                  <button key={c.name} type="button" aria-pressed={form.category === c.name} className={`fchip ${form.category === c.name ? "t" : ""}`} onClick={() => (c.live ? setForm((f) => ({ ...f, category: c.name })) : toast(`${c.name} opens soon. Apply for cleaning today.`))} style={c.live ? undefined : { opacity: 0.55 }}>
+                    {form.category === c.name ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}
+                    {c.name}{c.live ? "" : " · soon"}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <span className="m-label">Cleaning experience</span>
+              <div className="chips">{EXPERIENCE.map((x) => <button key={x} type="button" aria-pressed={form.experience === x} className={`fchip ${form.experience === x ? "t" : ""}`} onClick={() => setForm((f) => ({ ...f, experience: x }))}>{x}</button>)}</div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <h1 className="h2" style={{ fontSize: 22 }}>Where do you work?</h1>
+              <p className="small" style={{ fontSize: 13, marginTop: 4 }}>Customers in these areas will see your services.</p>
+            </div>
+            <div style={{ display: "flex", gap: 12 }}>
+              <div style={{ flex: 1 }}>
+                <label className="m-label" htmlFor="pj-state">State</label>
+                <div className="inp"><Ic n="pin" s={18} c="#00A896" /><select id="pj-state" value="Lagos" onChange={(e) => toast(`${e.target.value} opens soon`)}><option>Lagos</option><option>Abuja (FCT)</option><option>Rivers</option></select><Ic n="chevronDown" s={16} c="#6B7A90" /></div>
+              </div>
+              <div style={{ flex: 1 }}>
+                <label className="m-label" htmlFor="pj-city">City</label>
+                <div className="inp"><select id="pj-city" value={city} onChange={(e) => setCity(e.target.value)}>{CITIES.map((c) => <option key={c}>{c}</option>)}</select><Ic n="chevronDown" s={16} c="#6B7A90" /></div>
+              </div>
+            </div>
+            <div>
+              <span className="m-label">Areas served <span style={{ color: "#98A4B5", fontWeight: 400 }}>({areas.length} selected)</span></span>
+              <div className="chips">{AREAS.map((a) => { const on = areas.includes(a); return <button key={a} type="button" aria-pressed={on} className={`fchip ${on ? "t" : ""}`} onClick={() => { setAreas((x) => (on ? x.filter((y) => y !== a) : [...x, a])); setErr(""); }}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>; })}</div>
+            </div>
+            <div>
+              <span className="m-label">Verification documents</span>
+              <input
+                ref={file}
+                type="file"
+                accept="image/*,application/pdf"
+                className="sr-only"
+                aria-label="Upload document"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) {
+                    if (f.size > 8 * 1024 * 1024) toast("Files must be under 8 MB");
+                    else {
+                      setDocs((d) => ({ ...d, [upFor]: f.name }));
+                      setErr("");
+                      toast(`${f.name} uploaded`);
+                    }
+                  }
+                  e.target.value = "";
+                }}
+              />
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {([["nin", "Government ID", "NIN slip, national ID or passport", "idcard"], ["address", "Proof of address", "Utility bill, last 3 months", "home"]] as const).map(([id, name, hint, icon]) => {
+                  const f = docs[id];
+                  return (
+                    <div key={id} className="m-card" style={{ padding: 14, display: "flex", gap: 12, alignItems: "center" }}>
+                      <span className="ibox" style={{ width: 40, height: 40, borderRadius: 12, background: f ? undefined : "#EEF2F6" }}><Ic n={icon} s={18} c={f ? "#00A896" : "#6B7A90"} /></span>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <b style={{ font: "600 14px/20px Plus Jakarta Sans" }}>{name}</b>
+                        <div className="small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{f ? `${f} · uploaded` : hint}</div>
+                      </div>
+                      {f ? (
+                        <button type="button" onClick={() => { setUpFor(id); file.current?.click(); }} aria-label={`Replace ${name}`}><Badge label="Uploaded" cls="b-teal" /></button>
+                      ) : (
+                        <button type="button" className="btn s" style={{ height: 34 }} onClick={() => { setUpFor(id); file.current?.click(); }}><Ic n="upload" s={14} c="#00A896" />Upload</button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            {!editing ? (
+              <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
+                <input type="checkbox" className="sr-only" checked={agree} onChange={(e) => { setAgree(e.target.checked); setErr(""); }} />
+                <span className={`cbox ${agree ? "a" : ""}`} aria-hidden="true">{agree ? <Ic n="check" s={14} c="#FFFFFF" w={2.4} /> : null}</span>
+                <span className="small" style={{ fontSize: 13 }}>I confirm these details are correct and agree to Alihome&apos;s <b style={{ color: "#00A896" }}>Provider Terms</b>.</span>
+              </label>
+            ) : null}
+            <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>An admin reviews every provider before your profile goes live.</span></div>
+          </>
+        )}
+        {err ? <p className="err-text" role="alert">{err}</p> : null}
+      </div>
+    </MScreen>
+  );
+}
+
+/** P02. Shows the application's review status; approval opens the provider dashboard. */
+export function PVerification() {
+  const { state } = useStore();
+  const { providerSignIn, saveApplication, toast } = useActions();
+  const router = useRouter();
+  const ready = state.hydrated;
+  const p = state.db.provider;
+  const app = state.db.application;
+  useEffect(() => {
+    if (ready && !state.providerSignedIn && !app) router.replace("/become-a-provider");
+  }, [ready, state.providerSignedIn, app, router]);
+  if (!ready || (!state.providerSignedIn && !app)) return <MLoading />;
+
+  const status = state.providerSignedIn ? "approved" : app!.status;
+  const name = state.providerSignedIn ? p.name : app!.name;
+  const business = state.providerSignedIn ? p.business : app!.business;
+  const approved = status === "approved";
+  const rejected = status === "rejected";
+  const steps = [
+    { t: "Account created", s: `${name} · ${business}`, done: true },
+    { t: "Documents submitted", s: app?.submittedAt ? `NIN and proof of address · ${fmtAgo(app.submittedAt)} ago` : "NIN and proof of address", done: true },
+    { t: "Admin review", s: approved ? "Approved" : rejected ? "Changes needed" : "In progress · usually within 24 hours", done: approved, current: !approved },
+    { t: "Profile goes live", s: approved ? "You're receiving job requests" : "Start receiving job requests", done: approved },
+  ];
+  return (
+    <MScreen
+      wash
+      label="Verification"
+      bottom={
+        approved ? (
+          <button type="button" className="btn p l pbtn" onClick={() => { providerSignIn(); toast(`Welcome to Alihome, ${name.split(" ")[0]}!`); router.push("/provider"); }}>Open my dashboard</button>
+        ) : rejected ? (
+          <button type="button" className="btn p l pbtn" onClick={() => { saveApplication({ status: "draft" }); router.push("/provider/join?step=2"); }}>Update my application</button>
+        ) : (
+          <>
+            <Link href="/services" className="btn o l">See how customers find you</Link>
+            <button type="button" className="btn g" onClick={() => toast("Support: providers@alihome.ng · replies within 24 hours")}>Contact support</button>
+          </>
+        )
+      }
+    >
+      <div className="m-body" style={{ paddingTop: 40, alignItems: "center", textAlign: "center" }}>
+        <div style={{ width: 132, height: 132, borderRadius: "50%", background: "rgba(0,168,150,.1)", display: "flex", alignItems: "center", justifyContent: "center", position: "relative" }}>
+          <div style={{ width: 84, height: 84, borderRadius: 26, background: rejected ? "linear-gradient(135deg,#F07B7E,#D13438)" : "linear-gradient(135deg,#14C2AD,#00897B)", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 12px 24px rgba(0,168,150,.3)" }}>
+            <Ic n={approved ? "shield" : rejected ? "alert" : "shieldClock"} s={38} c="#FFFFFF" />
+          </div>
+          <span style={{ position: "absolute", right: 18, top: 14, width: 24, height: 24, borderRadius: "50%", background: approved ? "#00A896" : rejected ? "#D13438" : "#FFB703", border: "3px solid #fff", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <Ic n={approved ? "check" : rejected ? "close" : "clock"} s={12} c={approved || rejected ? "#FFFFFF" : "#0B1F3A"} w={2.4} />
+          </span>
+        </div>
+        <h1 className="h2" style={{ fontSize: 24 }}>{approved ? "You're verified!" : rejected ? "We need a few changes" : "Verification in progress"}</h1>
+        <p className="p" style={{ fontSize: 14 }}>
+          {approved
+            ? "Your profile is live. Customers in your areas can now request quotes."
+            : rejected
+              ? app?.note || "Please re-upload a clearer ID and a utility bill from the last 3 months."
+              : `Thanks, ${name.split(" ")[0]}! Our team is checking your documents. We'll notify you in the app and by email once you're approved.`}
+        </p>
+        <div className="m-card" style={{ padding: 18, width: "100%", textAlign: "left" }}>
+          <ol className="tline" style={{ listStyle: "none" }}>
+            {steps.map((s) => (
+              <li key={s.t} className={`ti ${s.done ? "d" : s.current ? "c" : ""}`}>
+                <div className="dot">{s.done ? <Ic n="check" s={14} c="#FFFFFF" w={2.6} /> : s.current ? <i style={{ width: 10, height: 10, borderRadius: "50%", background: rejected ? "#D13438" : "#00A896" }} /> : null}</div>
+                <div><b style={s.done || s.current ? undefined : { color: "#98A4B5" }}>{s.t}</b><span>{s.s}</span></div>
+              </li>
+            ))}
+          </ol>
+        </div>
+        {status === "submitted" ? (
+          <Link href="/admin/providers?tab=pending" className="note t" style={{ width: "100%", textAlign: "left", alignItems: "center" }}>
+            <Ic n="info" s={18} c="#00A896" />
+            <span style={{ flex: 1 }}><b>Demo:</b> approve this application from Admin → Providers (opens in this browser) and this screen updates.</span>
+            <Ic n="chevronRight" s={16} c="#00A896" />
+          </Link>
+        ) : null}
+      </div>
+    </MScreen>
+  );
+}

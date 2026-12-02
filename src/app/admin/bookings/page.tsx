@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
-import { Screen } from "@/components/design/screen";
-import { html } from "@/design/a03";
+import { Suspense } from "react";
+import { AdminBookings } from "@/components/admin/bookings";
 
-export const metadata: Metadata = { title: "Bookings" };
+export const metadata: Metadata = { title: "Bookings & quotations" };
 
 export default function Page() {
-  return <Screen html={html} />;
+  return (
+    <Suspense>
+      <AdminBookings />
+    </Suspense>
+  );
 }

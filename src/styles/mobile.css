@@ -1,0 +1,99 @@
+/* Mobile PWA frames (390 × 844). Builds on the frame classes in design.css. */
+
+.m {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100dvh;
+  margin: 0 auto;
+  background: #f7f9fb;
+  overflow-x: clip;
+  isolation: isolate;
+  padding-top: max(env(safe-area-inset-top), 12px);
+}
+.m.has-tabs { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
+.m.has-bottom { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+.m.has-bottom.has-note { padding-bottom: calc(138px + env(safe-area-inset-bottom)); }
+.m .glow { left: auto; right: -120px; top: -160px; z-index: -1; pointer-events: none; }
+.m-wash { position: absolute; inset: 0 0 auto 0; height: 300px; background: linear-gradient(180deg, #e3f4f1 0%, rgba(247, 249, 251, 0) 100%); pointer-events: none; z-index: -1; }
+
+.m-fixed {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 100%;
+  z-index: 20;
+  background: #fff;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -4px 24px rgba(11, 31, 58, 0.06);
+}
+.m-tabbar { padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); }
+.m-tabbar .tabs { padding: 0 16px; }
+.m-tabbar .tab { flex: 1; width: auto; }
+.m-bottom { padding: 14px 24px calc(14px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
+.m-bottom .row2 { display: flex; gap: 12px; }
+.m-bottom .note-s { font: 400 12px/16px "Plus Jakarta Sans"; color: #6b7a90; text-align: center; }
+
+.m-abar { display: flex; align-items: center; gap: 12px; padding: 4px 24px 0; min-height: 56px; position: relative; }
+.m-abar h1 { position: absolute; left: 76px; right: 76px; text-align: center; font: 700 17px/24px "Plus Jakarta Sans"; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-abar .end { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.m-abar .txt { font: 600 13px/18px "Plus Jakarta Sans"; color: #6b7a90; }
+
+.m-body { padding: 0 24px; display: flex; flex-direction: column; gap: 16px; }
+.m-h1 { font: 800 28px/36px "Plus Jakarta Sans"; letter-spacing: -0.025em; }
+.m-sec-t { font: 700 18px/24px "Plus Jakarta Sans"; letter-spacing: -0.01em; }
+.m-label { font: 600 13px/18px "Plus Jakarta Sans"; margin-bottom: 8px; display: block; }
+.m-caps { font: 600 11px/14px "Plus Jakarta Sans"; letter-spacing: 0.08em; color: #98a4b5; text-transform: uppercase; }
+.m-scroll-x { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: 0 -24px; padding: 0 24px; }
+.m-scroll-x::-webkit-scrollbar { display: none; }
+.m-card { background: #fff; border-radius: 20px; box-shadow: 0 1px 2px rgba(11, 31, 58, 0.04), 0 8px 24px rgba(11, 31, 58, 0.06); }
+.m-list > * + * { border-top: 1px solid #eef2f6; }
+.m-pill { height: 36px; border-radius: 999px; background: #fff; border: 1px solid #e6ebf1; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; font: 600 13px/18px "Plus Jakarta Sans"; white-space: nowrap; flex: none; }
+.m-pill.a { background: #0b1f3a; border-color: #0b1f3a; color: #fff; }
+.m-pill.t { background: #e6f6f4; border-color: #b9e6df; color: #00877a; }
+.m-seg { display: flex; background: #eef2f6; border-radius: 999px; padding: 4px; }
+.m-seg button { flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; height: 36px; border-radius: 999px; font: 600 13px/18px "Plus Jakarta Sans"; color: #6b7a90; white-space: nowrap; }
+.m-seg button.a { background: #fff; color: #0b1f3a; box-shadow: 0 1px 2px rgba(11, 31, 58, 0.06), 0 4px 10px rgba(11, 31, 58, 0.06); }
+.m-tabs-u { display: flex; gap: 24px; border-bottom: 1px solid #e6ebf1; }
+.m-tabs-u button { padding: 0 0 12px; font: 600 14px/20px "Plus Jakarta Sans"; color: #6b7a90; position: relative; white-space: nowrap; }
+.m-tabs-u button.a { color: #0b1f3a; }
+.m-tabs-u button.a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: 3px; background: #00a896; }
+.m-avatar-i { border-radius: 50%; background: #e6f6f4; color: #00877a; display: flex; align-items: center; justify-content: center; font-weight: 700; flex: none; }
+.m-dot { width: 8px; height: 8px; border-radius: 50%; background: #00a896; flex: none; }
+.m-empty { padding: 40px 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.m-chev { color: #98a4b5; }
+
+/* bottom sheet */
+.m-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(11, 31, 58, 0.55); backdrop-filter: blur(3px); animation: fade-in 0.15s ease-out; }
+.m-sheet {
+  position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 41;
+  width: 100%; max-width: 640px; max-height: 88dvh; overflow-y: auto;
+  background: #fff; border-radius: 28px 28px 0 0; padding: 12px 24px calc(20px + env(safe-area-inset-bottom));
+  box-shadow: 0 16px 40px rgba(11, 31, 58, 0.1); animation: sheet-up 0.22s ease-out;
+}
+.m-sheet .grab { margin: 0 auto 16px; }
+@keyframes sheet-up { from { transform: translate(-50%, 40px); opacity: 0; } }
+
+/* chat */
+.m-chat-top { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid #eef2f6; display: flex; align-items: center; gap: 12px; padding: 8px 20px 12px; }
+.m-composer { position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 100%; z-index: 20; background: #fff; border-top: 1px solid #e6ebf1; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; }
+.bub { max-width: 78%; }
+
+/* onboarding */
+.m-onb-photo { position: relative; height: 62dvh; min-height: 440px; margin-top: calc(-1 * max(env(safe-area-inset-top), 12px)); }
+.m-onb-photo::after { content: ""; position: absolute; inset: auto 0 0 0; height: 160px; background: linear-gradient(180deg, rgba(247, 249, 251, 0), #f7f9fb); }
+
+.m .wcard { border-radius: 20px; }
+.m .inp input, .m .inp select { font-size: 16px; } /* no iOS zoom on focus */
+.m textarea.ta { font-size: 16px; line-height: 22px; }
+
+/* Mobile-only screens shown inside a desktop frame (routes without a desktop design). */
+.in-desk { padding: 28px 0 64px; }
+.in-desk .m { min-height: 0; max-width: 560px; padding-top: 0; background: transparent; overflow: visible; }
+.in-desk .m.has-tabs, .in-desk .m.has-bottom, .in-desk .m.has-bottom.has-note { padding-bottom: 0; }
+.in-desk .m-tabbar { display: none; }
+.in-desk .m-fixed, .in-desk .m-composer { position: sticky; left: auto; transform: none; bottom: 16px; margin-top: 20px; border-radius: 24px; box-shadow: 0 8px 32px rgba(11, 31, 58, 0.12); }
+.in-desk .m-chat-top { margin-top: 0 !important; padding-top: 12px !important; border-radius: 20px 20px 0 0; }
+.in-desk .m-onb-photo { margin-top: 0; }

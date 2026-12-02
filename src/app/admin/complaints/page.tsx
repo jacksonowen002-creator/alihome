@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { Screen } from "@/components/design/screen";
-import { html } from "@/design/a06";
+import { AdminComplaints } from "@/components/admin/complaints";
 
-export const metadata: Metadata = { title: "Complaints" };
+export const metadata: Metadata = { title: "Complaints, refunds & reviews" };
 
 export default function Page() {
-  return <Screen html={html} />;
+  return <AdminComplaints />;
 }

@@ -1,9 +1,58 @@
 import type { Metadata } from "next";
-import { Screen } from "@/components/design/screen";
-import { html } from "@/design/dc01";
+import { Adaptive } from "@/components/device";
+import { MHome } from "@/components/mobile/customer/public";
+import { Landing } from "@/components/site/landing";
+import { JsonLd, WebPage } from "@/components/site/web-page";
+import { SITE, listings } from "@/lib/catalog";
 
-export const metadata: Metadata = { title: { absolute: "Alihome" } };
+export const metadata: Metadata = {
+  title: { absolute: "Alihome · Trusted home cleaners in Lagos | Free quotes, pay after the job" },
+  alternates: { canonical: "/" },
+};
 
 export default function Page() {
-  return <Screen html={html} />;
+  return (
+    <>
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@graph": [
+            {
+              "@type": "Organization",
+              "@id": `${SITE.url}/#org`,
+              name: SITE.name,
+              url: SITE.url,
+              logo: `${SITE.url}/brand/icon-512.png`,
+              areaServed: { "@type": "City", name: "Lagos" },
+            },
+            {
+              "@type": "WebSite",
+              "@id": `${SITE.url}/#website`,
+              url: SITE.url,
+              name: SITE.name,
+              publisher: { "@id": `${SITE.url}/#org` },
+              potentialAction: {
+                "@type": "SearchAction",
+                target: `${SITE.url}/services?q={search_term_string}`,
+                "query-input": "required name=search_term_string",
+              },
+            },
+            {
+              "@type": "ItemList",
+              name: "Popular cleaning services in Lagos",
+              itemListElement: listings.map((l, i) => ({ "@type": "ListItem", position: i + 1, url: `${SITE.url}/services/${l.slug}`, name: l.title })),
+            },
+          ],
+        }}
+      />
+      <Adaptive
+        mobile={<MHome />}
+        desktop={
+          <WebPage footer>
+            <Landing />
+          </WebPage>
+        }
+      />
+    </>
+  );
 }
