@@ -1,12 +1,12 @@
 "use client";
 
-import { ASK_TO_PAY, REMIND_EVERY_MS } from "@/lib/policy";
+import { ASK_TO_CONFIRM, ASK_TO_PAY, REMIND_EVERY_MS } from "@/lib/policy";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getListing, getProvider } from "@/lib/catalog";
 import { ME, PRO, createSeed } from "@/lib/data/seed";
 import { canMove, COMMISSION_RATE } from "@/lib/data/rules";
-import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
+import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
 import { naira, threadId } from "@/lib/data/view";
 
 /**
@@ -49,7 +49,7 @@ function reducer(state: State, a: Action): State {
   }
 }
 
-export const STORAGE_KEY = "alihome:v5";
+export const STORAGE_KEY = "alihome:v6";
 const iso = () => new Date().toISOString();
 const rid = (p = "") => `${p}${Math.random().toString(36).slice(2, 9)}`;
 
@@ -87,6 +87,35 @@ function move(b: Booking, to: BookingStatus) {
 }
 const first = (name: string) => name.split(" ")[0];
 const custName = (db: DB, b: Booking) => db.customers.find((c) => c.id === b.customerId)!.name;
+/** Customer notifications belong to the signed-in demo customer only. */
+function notifyCustomer(db: DB, b: Booking, n: Omit<Notification, "id" | "audience" | "at" | "read">) {
+  if (b.customerId === ME) notify(db, "customer", n);
+}
+/**
+ * Ends the hold on a payment: `refund` goes back to the customer, Alihome keeps 10% of the rest and the
+ * remainder is released to the provider's wallet. Runs once per payment.
+ */
+function settle(db: DB, b: Booking, refund: number) {
+  const p = b.payment;
+  if (!p || p.status !== "held") return;
+  const rest = p.amount - refund;
+  p.commission = Math.round(rest * COMMISSION_RATE);
+  p.status = rest > 0 ? "released" : "refunded";
+  p.settledAt = iso();
+  if (refund) {
+    p.refunded = refund;
+    b.events.push({ type: "refunded", at: iso() });
+    notifyCustomer(db, b, { kind: "payment", title: `Refund of ${naira(refund)}`, body: `${b.title} · the refund goes back to the card or account you paid with.`, href: `/bookings/${b.id}` });
+  }
+  if (rest <= 0) return;
+  b.events.push({ type: "released", at: iso() });
+  if (b.providerId === PRO) {
+    const net = rest - p.commission;
+    db.provider.wallet.unshift({ id: `tx-${b.id}`, kind: "earning", title: `${b.title} · ${abbrev(custName(db, b))}`, ref: b.id, amount: net, gross: rest, commission: p.commission, at: iso(), status: "credited" });
+    db.provider.monthEarned += net;
+    notify(db, "provider", { kind: "payout", title: `+${naira(net)} released`, body: `${b.title} for ${custName(db, b)}. Your 90% is in your wallet.`, href: "/provider/payouts" });
+  }
+}
 const abbrev = (name: string) => `${name.split(" ")[0]} ${name.split(" ")[1]?.[0] ?? ""}.`;
 
 /* ---------- context ---------- */
@@ -340,7 +369,7 @@ export function useActions() {
           const t = db.threads.find((x) => x.id === tId)!;
           const cust = db.customers.find((c) => c.id === t.customerId)!;
           if (from === "customer" && t.providerId === PRO) notify(db, "provider", { kind: "message", title: `${cust.name} sent a message`, body: body.text ? `“${body.text}”` : "Sent a photo", href: `/provider/messages?with=${t.customerId}` });
-          if (from === "provider") notify(db, "customer", { kind: "message", title: `${first(getProvider(t.providerId).name)} sent ${body.src ? "you a photo" : "a message"}`, body: body.text ? `“${body.text}”` : "Tap to view", href: `/messages?with=${t.providerId}` });
+          if (from === "provider" && t.customerId === ME) notify(db, "customer", { kind: "message", title: `${first(getProvider(t.providerId).name)} sent ${body.src ? "you a photo" : "a message"}`, body: body.text ? `“${body.text}”` : "Tap to view", href: `/messages?with=${t.providerId}` });
         });
         const t = dbRef.current.threads.find((x) => x.id === tId);
         if (from === "customer" && t && t.providerId !== PRO) {
@@ -356,37 +385,40 @@ export function useActions() {
         run((db) => {
           const b = bk(db, id);
           if (!b.quotation || b.quotation.status !== "pending") return;
-          if (!move(b, accept ? "scheduled" : "declined")) return;
+          if (!move(b, accept ? "awaiting_payment" : "declined")) return;
           b.quotation.status = accept ? "accepted" : "declined";
           b.date = b.quotation.date;
           b.events.push({ type: accept ? "accepted" : "declined", at: iso() });
           const t = ensureThread(db, b.customerId, b.providerId, b.id);
-          post(db, t.id, "customer", { text: accept ? `I've accepted quotation ${b.quotation.ref}. See you on the day!` : `I've declined quotation ${b.quotation.ref}, thank you.` });
-          if (accept) notify(db, "customer", { kind: "booking", title: "Booking confirmed", body: `${b.id} is scheduled for ${new Date(b.date).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}.`, href: `/bookings/${b.id}` });
-          if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: accept ? `${custName(db, b)} accepted your quote` : `${custName(db, b)} declined your quote`, body: `${b.title} · ${naira(b.quotation.amount)}`, href: accept ? "/provider/jobs" : `/provider/requests?id=${b.id}` });
+          post(db, t.id, "customer", { text: accept ? `I've accepted quotation ${b.quotation.ref}. Paying in Alihome now.` : `I've declined quotation ${b.quotation.ref}, thank you.` });
+          if (accept) notify(db, "customer", { kind: "payment", title: "Pay to book your job", body: `Pay ${naira(b.quotation.amount)} for ${b.title}. Alihome holds it until you confirm the job is done.`, href: `/checkout?booking=${b.id}` });
+          if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: accept ? `${custName(db, b)} accepted your quote` : `${custName(db, b)} declined your quote`, body: accept ? `${b.title} · ${naira(b.quotation.amount)} · waiting for payment` : `${b.title} · ${naira(b.quotation.amount)}`, href: accept ? "/provider/jobs?tab=pay" : `/provider/requests?id=${b.id}` });
         }),
       confirmCompletion: (id: string) =>
         run((db) => {
           const b = bk(db, id);
-          if (!move(b, "awaiting_payment")) return;
+          if (b.payment?.status !== "held" || !move(b, "completed")) return;
+          const c = db.complaints.find((x) => x.bookingId === id && x.dispute && !x.dispute.decision);
+          if (c?.dispute) {
+            c.dispute.decision = { type: "release", refund: 0, note: "The customer confirmed the work and closed the dispute.", at: iso(), by: "customer" };
+            c.status = "resolved";
+            log(db, `Dispute ${c.id} closed by the customer`);
+          }
           b.events.push({ type: "confirmed", at: iso() });
-          if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: `${custName(db, b)} confirmed the job`, body: `${b.title} · payment of ${naira(b.quotation!.amount)} is on its way`, href: "/provider/jobs?tab=pay" });
+          settle(db, b, 0);
+          notifyCustomer(db, b, { kind: "payment", title: "Payment released", body: `You confirmed ${b.title}. ${naira(b.payment.amount)} was released for ${getProvider(b.providerId).name}.`, href: `/bookings/${b.id}` });
         }),
       pay: (id: string, method: "card" | "transfer" | "ussd") =>
         run((db) => {
           const b = bk(db, id);
           const amount = b.quotation!.amount;
-          const commission = Math.round(amount * COMMISSION_RATE);
-          if (!move(b, "completed")) return;
-          b.payment = { ref: `PSK_${Math.random().toString(16).slice(2, 10)}`, amount, commission, method, at: iso() };
+          if (!move(b, "scheduled")) return;
+          b.payment = { ref: `PSK_${Math.random().toString(16).slice(2, 10)}`, amount, commission: Math.round(amount * COMMISSION_RATE), method, at: iso(), status: "held" };
           b.events.push({ type: "paid", at: iso() });
           const p = getProvider(b.providerId);
-          notify(db, "customer", { kind: "payment", title: "Payment received", body: `${naira(amount)} paid to ${p.name} via Paystack. Receipt sent to your email.`, href: `/bookings/${b.id}` });
+          notify(db, "customer", { kind: "payment", title: "Payment received", body: `Your job with ${p.name} is booked. Alihome holds ${naira(amount)} until you confirm the work.`, href: `/bookings/${b.id}` });
           if (b.providerId === PRO) {
-            const c = custName(db, b);
-            db.provider.wallet.unshift({ id: `tx-${b.id}`, kind: "earning", title: `${b.title} · ${abbrev(c)}`, ref: b.id, amount: amount - commission, gross: amount, commission, at: iso(), status: "credited" });
-            db.provider.monthEarned += amount - commission;
-            notify(db, "provider", { kind: "payout", title: `+${naira(amount - commission)} credited`, body: `${c} paid ${naira(amount)} for ${b.title}. Your 90% is in your wallet.`, href: "/provider/payouts" });
+            notify(db, "provider", { kind: "payment", title: `${custName(db, b)} paid, job booked`, body: `${b.title} · ${naira(amount)} is held by Alihome and released when the customer confirms the work.`, href: "/provider/jobs" });
           }
         }),
       review: (id: string, r: Omit<Review, "at">) =>
@@ -403,17 +435,72 @@ export function useActions() {
           b.cancelReason = reason;
           b.events.push({ type: "cancelled", at: iso(), note: reason });
           if (b.quotation?.status === "pending") b.quotation.status = "declined";
+          settle(db, b, b.payment?.amount ?? 0);
           if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: `${custName(db, b)} cancelled a booking`, body: `${b.title} · ${reason}`, href: "/provider/jobs" });
         }),
-      complain: (c: Omit<Complaint, "id" | "status" | "at">) => {
+      /** With `want`, on a job whose payment is held, the complaint opens a dispute and the money stays held. */
+      complain: ({ want, ...c }: Omit<Complaint, "id" | "status" | "at" | "dispute"> & { want?: DisputeWant }) => {
         const id = `CMP-${Math.max(118, ...dbRef.current.complaints.map((x) => Number(x.id.split("-").pop()))) + 1}`;
         run((db) => {
-          db.complaints.unshift({ ...c, id, status: "open", at: iso(), notes: [] });
-          log(db, `New complaint ${id} on ${c.bookingId}`);
-          notify(db, "customer", { kind: "complaint", title: `Complaint ${id} received`, body: "Our support team replies by email and in-app within 24 hours.", href: "/help" });
+          const b = bk(db, c.bookingId);
+          const dispute = want && b.payment?.status === "held" && b.status === "in_progress" && move(b, "disputed") ? { want } : undefined;
+          db.complaints.unshift({ ...c, id, status: "open", at: iso(), notes: [], dispute });
+          log(db, `New ${dispute ? "dispute" : "complaint"} ${id} on ${c.bookingId}`);
+          if (dispute) {
+            b.events.push({ type: "disputed", at: iso() });
+            notify(db, "customer", { kind: "complaint", title: `Dispute ${id} opened`, body: `${naira(b.payment!.amount)} stays with Alihome until we decide. The provider has been asked to respond.`, href: `/bookings/${b.id}` });
+            if (b.providerId === PRO) notify(db, "provider", { kind: "complaint", title: `${custName(db, b)} opened a dispute`, body: `${b.title} · ${c.reason}. Payment stays held. Give your side.`, href: `/provider/requests?id=${b.id}` });
+          } else notify(db, "customer", { kind: "complaint", title: `Complaint ${id} received`, body: "Our support team replies by email and in-app within 24 hours.", href: "/help" });
         });
         return id;
       },
+      /** Provider's side of an open dispute (one response). */
+      respondDispute: (id: string, text: string, photos: string[]) =>
+        run((db) => {
+          const c = db.complaints.find((x) => x.id === id);
+          if (!c?.dispute || c.dispute.decision || c.dispute.response) return;
+          c.dispute.response = { text, photos, at: iso() };
+          const b = bk(db, c.bookingId);
+          log(db, `${getProvider(b.providerId).name} responded to dispute ${id}`);
+          notifyCustomer(db, b, { kind: "complaint", title: "The provider responded", body: `Dispute ${id} is with the Alihome team for a decision.`, href: `/bookings/${b.id}` });
+        }),
+      /** Admin decision on an open dispute. `refund` is used for a partial refund only. */
+      resolveDispute: (id: string, type: DisputeDecision, partial: number, note: string) =>
+        run((db) => {
+          const c = db.complaints.find((x) => x.id === id);
+          const b = c && bk(db, c.bookingId);
+          if (!c?.dispute || c.dispute.decision || !b?.payment || b.status !== "disputed") return;
+          const total = b.payment.amount;
+          const refund = type === "full" ? total : type === "partial" ? Math.round(partial) : 0;
+          if (type === "partial" && !(refund > 0 && refund < total)) return;
+          if (!move(b, type === "fix" ? "in_progress" : type === "full" ? "cancelled" : "completed")) return;
+          if (type === "fix") {
+            b.providerDoneAt = undefined;
+            b.payRemindedAt = undefined;
+            b.events.push({ type: "fix_agreed", at: iso() });
+          } else {
+            if (type === "full") b.cancelReason = "Dispute decided: full refund";
+            settle(db, b, refund);
+          }
+          c.dispute.decision = { type, refund, note, at: iso(), by: "admin" };
+          c.status = "resolved";
+          c.refund = refund || undefined;
+          const what = { release: "Payment released to the provider", fix: "The provider will return to fix the work. Payment stays held", partial: `${naira(refund)} refunded, the rest released to the provider`, full: `Full refund of ${naira(total)}` }[type];
+          c.notes = [...(c.notes ?? []), { who: "Ernest", at: iso(), text: `Decision: ${what}. ${note}` }];
+          log(db, `Dispute ${id} decided: ${what}`);
+          notifyCustomer(db, b, { kind: "complaint", title: `Dispute ${id} decided`, body: `${what}. ${note}`, href: `/bookings/${b.id}` });
+          if (b.providerId === PRO) notify(db, "provider", { kind: "complaint", title: `Dispute ${id} decided`, body: `${what}. ${note}`, href: `/provider/requests?id=${b.id}` });
+        }),
+      /** Admin: the provider marked the job done but the customer never confirmed. */
+      adminRelease: (id: string) =>
+        run((db) => {
+          const b = bk(db, id);
+          if (b.status !== "in_progress" || !b.providerDoneAt || b.payment?.status !== "held" || !move(b, "completed")) return;
+          b.events.push({ type: "confirmed", at: iso(), note: "Released by Alihome" });
+          settle(db, b, 0);
+          log(db, `Payment for ${id} released by admin`);
+          notifyCustomer(db, b, { kind: "payment", title: "Payment released by Alihome", body: `${b.title} was marked done and not disputed.`, href: `/bookings/${b.id}` });
+        }),
       readNotification: (id: string) =>
         run((db) => {
           const n = db.notifications.find((x) => x.id === id);
@@ -442,30 +529,32 @@ export function useActions() {
           b.events.push({ type: "quoted", at: iso() });
           const t = ensureThread(db, b.customerId, PRO, b.id);
           post(db, t.id, "provider", { kind: "quote", bookingId: b.id });
-          notify(db, "customer", { kind: "quote", title: "New quotation from Emeka", body: `${naira(q.amount)} for ${b.title}. Review and accept.`, href: `/bookings/${b.id}/quotation` });
+          notifyCustomer(db, b, { kind: "quote", title: "New quotation from Emeka", body: `${naira(q.amount)} for ${b.title}. Review and accept.`, href: `/bookings/${b.id}/quotation` });
         }),
       declineRequest: (id: string) =>
         run((db) => {
           const b = bk(db, id);
           if (!move(b, "declined")) return;
           b.events.push({ type: "declined", at: iso(), note: "Provider unavailable" });
-          notify(db, "customer", { kind: "booking", title: "Emeka can't take this job", body: `${b.title} · try another verified provider.`, href: "/services" });
+          notifyCustomer(db, b, { kind: "booking", title: "Emeka can't take this job", body: `${b.title} · try another verified provider.`, href: "/services" });
         }),
       startJob: (id: string) =>
         run((db) => {
           const b = bk(db, id);
           if (!move(b, "in_progress")) return;
           b.events.push({ type: "on_the_way", at: iso() }, { type: "started", at: iso() });
-          notify(db, "customer", { kind: "booking", title: "Job started", body: `Emeka started your ${b.title}.`, href: `/bookings/${b.id}` });
+          notifyCustomer(db, b, { kind: "booking", title: "Job started", body: `Emeka started your ${b.title}.`, href: `/bookings/${b.id}` });
         }),
       markDone: (id: string) =>
         run((db) => {
           const b = bk(db, id);
+          if (b.status !== "in_progress" || b.providerDoneAt) return;
+          b.payRemindedAt = undefined;
           b.providerDoneAt = iso();
           b.events.push({ type: "provider_done", at: iso() });
-          notify(db, "customer", { kind: "booking", title: "Emeka marked the job done", body: `Check the work, then confirm and pay ${naira(b.quotation!.amount)} in Alihome. Never pay in cash.`, href: `/bookings/${b.id}` });
+          notifyCustomer(db, b, { kind: "booking", title: "Emeka marked the job done", body: `Check the work. Confirm to release ${naira(b.quotation!.amount)}, or open a dispute if you're not happy.`, href: `/bookings/${b.id}` });
         }),
-      /** Provider asks the customer to pay in Alihome. One reminder per booking every 24 hours. */
+      /** Provider asks the customer to pay (quote accepted) or to confirm (job marked done). One reminder per booking every 24 hours. */
       remindPayment: (id: string) =>
         run((db) => {
           const b = bk(db, id);
@@ -473,8 +562,8 @@ export function useActions() {
           if (!due && !(b.status === "in_progress" && b.providerDoneAt)) return;
           if (b.payRemindedAt && Date.now() - new Date(b.payRemindedAt).getTime() < REMIND_EVERY_MS) return;
           b.payRemindedAt = iso();
-          post(db, ensureThread(db, b.customerId, b.providerId, b.id).id, "provider", { text: ASK_TO_PAY });
-          notify(db, "customer", { kind: "payment", title: "Payment reminder", body: `${due ? "Pay" : "Confirm the job, then pay"} ${naira(b.quotation!.amount)} for ${b.title} in Alihome. Never pay in cash.`, href: due ? `/checkout?booking=${b.id}` : `/bookings/${b.id}` });
+          post(db, ensureThread(db, b.customerId, b.providerId, b.id).id, "provider", { text: due ? ASK_TO_PAY : ASK_TO_CONFIRM });
+          notifyCustomer(db, b, { kind: "payment", title: due ? "Payment reminder" : "Confirm your job", body: due ? `Pay ${naira(b.quotation!.amount)} in Alihome to book ${b.title}. Never pay in cash.` : `${b.title} is marked done. Confirm it, or open a dispute if you're not happy.`, href: due ? `/checkout?booking=${b.id}` : `/bookings/${b.id}` });
         }),
       /** Admin: settle the provider's oldest pending withdrawal (approve-and-pay or reject). */
       settleWithdrawal: (status: "paid" | "rejected") =>
@@ -540,6 +629,7 @@ export function useActions() {
           b.cancelReason = reason;
           b.events.push({ type: "cancelled", at: iso(), note: reason });
           if (b.quotation?.status === "pending") b.quotation.status = "declined";
+          settle(db, b, b.payment?.amount ?? 0);
           if (b.customerId === ME) notify(db, "customer", { kind: "booking", title: `${b.id} was cancelled by Alihome`, body: reason, href: `/bookings/${b.id}` });
           if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: `${b.id} was cancelled by Alihome`, body: reason, href: "/provider/jobs" });
           log(db, `Booking ${id} cancelled by admin`);
@@ -548,6 +638,8 @@ export function useActions() {
         run((db) => {
           const c = db.complaints.find((x) => x.id === id);
           if (!c) return;
+          // An open dispute closes only through resolveDispute, because money is held on it.
+          if (c.dispute && !c.dispute.decision && (patch.status === "resolved" || patch.status === "refund_recorded")) return;
           Object.assign(c, patch);
           if (note) c.notes = [...(c.notes ?? []), { who: "Ernest", at: iso(), text: note }];
           const b = db.bookings.find((x) => x.id === c.bookingId);
@@ -618,7 +710,8 @@ export function walletSummary(db: DB) {
   const w = db.provider.wallet;
   const available = w.filter((t) => t.status !== "rejected").reduce((s, t) => s + t.amount, 0);
   const pending = -w.filter((t) => t.kind === "withdrawal" && t.status === "pending").reduce((s, t) => s + t.amount, 0);
-  return { available, pending, month: db.provider.monthEarned };
+  const held = db.bookings.filter((b) => b.providerId === PRO && b.payment?.status === "held").reduce((s, b) => s + b.payment!.amount - b.payment!.commission, 0);
+  return { available, pending, held, month: db.provider.monthEarned };
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);

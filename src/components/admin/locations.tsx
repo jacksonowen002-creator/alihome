@@ -64,7 +64,7 @@ export function AdminLocations() {
     if (!f || !f.type.startsWith("image/")) return toast("Choose a JPG or PNG image");
     const [src] = await readImages(files, 1);
     if (!src) return toast("That image could not be read");
-    const b: Banner = { id: uid(), tag: "New promotion", title: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").slice(0, 40), body: "Request a trusted cleaner in Lagos and pay only after the job.", cta: "Request a quote", href: "/quote", image: src, status: "paused" };
+    const b: Banner = { id: uid(), tag: "New promotion", title: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").slice(0, 40), body: "Request a trusted cleaner in Lagos. We hold your payment until the job is done.", cta: "Request a quote", href: "/quote", image: src, status: "paused" };
     a.saveBanner(b);
     setEditing(b.id);
     setDraft(b);

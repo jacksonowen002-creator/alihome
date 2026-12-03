@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Star } from "@/components/design/glyphs";
+import { ConfirmRelease } from "@/components/design/confirm-release";
+import { DisputeCard } from "@/components/design/dispute-card";
 import { Ic } from "@/components/design/ic";
-import { CUSTOMER_PAY_RULE, reportHref } from "@/lib/policy";
+import { CUSTOMER_PAY_RULE, HOLD_RULE, reportHref } from "@/lib/policy";
 import { Photo } from "@/components/design/photo";
 import { getProvider } from "@/lib/catalog";
 import type { Booking } from "@/lib/data/types";
-import { CUSTOMER_STATUS, coverOf, fmtDay, fmtShort, isActive, naira, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, cancelNote, canDispute, coverOf, fmtDay, fmtShort, isActive, naira, paymentLine, timeline } from "@/lib/data/view";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 type Tab = "active" | "completed" | "cancelled";
@@ -80,8 +82,7 @@ export function Bookings({ initialId }: { initialId?: string }) {
 }
 
 function Detail({ b }: { b: Booking }) {
-  const { confirmCompletion, cancel, review, toast } = useActions();
-  const router = useRouter();
+  const { cancel, review, toast } = useActions();
   const p = getProvider(b.providerId);
   const st = CUSTOMER_STATUS[b.status];
   const steps = timeline(b);
@@ -103,7 +104,7 @@ function Detail({ b }: { b: Booking }) {
         <div style={{ flex: 1 }}>
           <span className="lbl">Progress</span>
           {dead ? (
-            <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{b.status === "cancelled" ? `Cancelled: ${b.cancelReason ?? "by you"}.` : "This request was declined."} Nothing was charged.</span></div>
+            <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{b.status === "cancelled" ? `Cancelled: ${b.cancelReason ?? "by you"}.` : "This request was declined."} {cancelNote(b)}</span></div>
           ) : (
             <ol className="tline" style={{ listStyle: "none" }}>
               {steps.map((s) => (
@@ -128,9 +129,11 @@ function Detail({ b }: { b: Booking }) {
           <div className="card" style={{ background: "#F7F9FB", display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="kv" style={{ fontSize: 13 }}><span>Quotation</span><b>{b.quotation?.ref ?? "Pending"}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>{b.quotation?.status === "accepted" ? "Approved amount" : "Quoted amount"}</span><b>{b.quotation ? naira(b.quotation.amount) : "—"}</b></div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment ? `Paid · ${b.payment.ref}` : "In Alihome, after the job"}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{paymentLine(b)}</b></div>
           </div>
-          {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? (
+          <DisputeCard key={b.id} b={b} role="customer" />
+          {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{HOLD_RULE}</span></div> : null}
+          {["awaiting_payment", "scheduled"].includes(b.status) ? (
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
           ) : null}
           {b.status === "completed" ? (
@@ -152,27 +155,22 @@ function Detail({ b }: { b: Booking }) {
       </div>
       <div className="hr" />
       <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
-        {["requested", "quoted", "scheduled"].includes(b.status) ? (
-          <button type="button" style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#D13438" }} onClick={() => { cancel(b.id, "Cancelled from My bookings"); toast("Booking cancelled. Nothing was charged."); }}>Cancel booking</button>
+        {["requested", "quoted", "awaiting_payment", "scheduled"].includes(b.status) ? (
+          <button type="button" style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#D13438" }} onClick={() => { cancel(b.id, "Cancelled from My bookings"); toast(b.payment ? `Booking cancelled. ${naira(b.payment.amount)} will be refunded.` : "Booking cancelled. Nothing was charged."); }}>Cancel booking</button>
         ) : null}
-        <Link href={`/help?booking=${b.id}`} style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#6B7A90" }}>Report a problem</Link>
+        <Link href={`/help?booking=${b.id}`} style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#6B7A90" }}>{canDispute(b) ? "Not happy? Open a dispute" : "Report a problem"}</Link>
         <div style={{ marginLeft: "auto", width: 300 }}>
           {b.status === "quoted" ? (
             <Link href={`/messages?with=${p.id}`} className="btn p l pbtn" style={{ width: "100%" }}><Ic n="receipt" s={18} c="#FFFFFF" />Review quotation</Link>
           ) : b.status === "awaiting_payment" ? (
             <Link href={`/checkout?booking=${b.id}`} className="btn p l pbtn" style={{ width: "100%" }}><Ic n="card" s={18} c="#FFFFFF" />Pay {naira(b.quotation!.amount)}</Link>
+          ) : b.status === "in_progress" || b.status === "disputed" ? (
+            <ConfirmRelease key={b.id} b={b} onDone={() => undefined} />
           ) : b.status === "completed" || dead ? (
             <Link href={`/quote?service=${b.listingSlug}`} className="btn o l" style={{ width: "100%" }}>Book again</Link>
           ) : (
-            <button
-              type="button"
-              className={`btn l ${b.status === "in_progress" ? "p pbtn" : "dis"}`}
-              style={{ width: "100%" }}
-              disabled={b.status !== "in_progress"}
-              title={b.status === "in_progress" ? undefined : "Available once the job is in progress"}
-              onClick={() => { confirmCompletion(b.id); router.push(`/checkout?booking=${b.id}`); }}
-            >
-              <Ic n="check" s={18} c={b.status === "in_progress" ? "#FFFFFF" : "#98A4B5"} />
+            <button type="button" className="btn l dis" style={{ width: "100%" }} disabled title="Available once the job is in progress">
+              <Ic n="check" s={18} c="#98A4B5" />
               Confirm job completed
             </button>
           )}

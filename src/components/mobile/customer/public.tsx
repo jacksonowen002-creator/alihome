@@ -8,6 +8,7 @@ import { Star, Verified } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit";
+import { RegisteredBusiness } from "@/components/site/registered-business";
 import { AREA_COUNTS, SERVICE_TYPES, getListing, getProvider, listings, popular, steps, topProviders, type Area, type ServiceType } from "@/lib/catalog";
 import { useBanners, useCategories, useListingReviews, useStates, useUnavailableProviders } from "@/lib/live";
 import { useActions, useStore } from "@/lib/store";
@@ -17,9 +18,9 @@ const isBot = () => typeof navigator !== "undefined" && /bot|crawl|spider|lighth
 /* ================= C01 Onboarding ================= */
 
 const SLIDES = [
-  { image: "/design/banner_couple.jpg", a: "A cleaner home,", b: "without the ", c: "guesswork", body: "Request a trusted cleaner, chat, approve an official quotation and pay only after the job is done.", badge: ["ID-verified pros", "Across Lagos"] },
+  { image: "/design/banner_couple.jpg", a: "A cleaner home,", b: "without the ", c: "guesswork", body: "Request a trusted cleaner, chat, approve an official quotation and pay safely.", badge: ["ID-verified pros", "Across Lagos"] },
   { image: "/design/banner_cleaner.jpg", a: "Official quotes,", b: "never ", c: "fixed prices", body: "Describe your job and get an official quotation in chat. You accept it before anyone starts.", badge: ["Free quotations", "No hidden fees"] },
-  { image: "/design/offer_living.jpg", a: "Pay only after", b: "the job is ", c: "done", body: "Check the work, confirm completion, then pay securely through Paystack.", badge: ["Paystack secured", "Card, transfer, USSD"] },
+  { image: "/design/offer_living.jpg", a: "Your money is safe", b: "until the job is ", c: "done", body: "Pay through Paystack when you accept a quote. We release it only after you confirm the work.", badge: ["Paystack secured", "Card, transfer, USSD"] },
 ];
 
 export function MOnboarding() {
@@ -191,6 +192,8 @@ export function MHome() {
         <div className="dots" aria-hidden="true">{BANNERS.map((x, n) => <i key={x.id} className={n === b ? "a" : ""} />)}</div>
       </section>
 
+      <div className="pad" style={{ paddingTop: 24 }}><RegisteredBusiness /></div>
+
       <section className="sec pad" style={{ paddingTop: 28 }} aria-labelledby="mc-h">
         <div className="sh"><h2 id="mc-h" className="m-sec-t">Service categories</h2><Link href="/services" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>See all</Link></div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", rowGap: 20 }}>
@@ -273,12 +276,12 @@ export function MHome() {
             {steps.map((s, n) => (
               <li key={s.title} className="step">
                 <div className="sw"><div className="sc"><Ic n={s.icon} s={22} c="#00A896" /></div><div className="sn">{n + 1}</div></div>
-                <span className="sl">{s.title === "Get a quotation" ? "Quotation" : s.title === "Pay after the job" ? "Pay after" : s.title}</span>
+                <span className="sl">{s.title === "Get a quotation" ? "Quotation" : s.title}</span>
               </li>
             ))}
           </ol>
           <div className="div" />
-          <div className="trust"><div className="sb"><Ic n="shield" s={18} c="#E09E00" /></div><span>No fixed prices. You approve an official quotation and pay only after the job is done.</span></div>
+          <div className="trust"><div className="sb"><Ic n="shield" s={18} c="#E09E00" /></div><span>No fixed prices. You approve an official quotation and we hold your payment until the job is done.</span></div>
         </div>
       </section>
     </MScreen>

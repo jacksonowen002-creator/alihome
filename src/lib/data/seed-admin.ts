@@ -53,16 +53,16 @@ export function createAdminSeed(now: number, bookings: Booking[]): { admin: Admi
       { name: "Laundry", icon: "shirt", live: false },
     ],
     banners: [
-      { id: "b1", tag: "New customers · 15% off first clean", title: "A cleaner home,\nwithout the guesswork", body: "Request a trusted cleaner in Lagos, approve an official quotation and pay only after the job is done.", cta: "Request a quote", href: "/quote?service=standard-home-cleaning", image: "/design/banner_couple.jpg", status: "active" },
+      { id: "b1", tag: "New customers · 15% off first clean", title: "A cleaner home,\nwithout the guesswork", body: "Request a trusted cleaner in Lagos, approve an official quotation and pay safely. We hold the money until the job is done.", cta: "Request a quote", href: "/quote?service=standard-home-cleaning", image: "/design/banner_couple.jpg", status: "active" },
       { id: "b2", tag: "Move-in / move-out", title: "Spotless before\nyou unpack", body: "Book a verified move-in or move-out clean across Lekki, Ikoyi and Victoria Island. Free quotations, no fixed prices.", cta: "Get a quote", href: "/quote?service=move-in-move-out-clean", image: "/design/offer_movein.jpg", status: "active" },
       { id: "b3", tag: "Weekly home care plan · 10% off", title: "Your weekly clean,\nsorted", body: "Set up a recurring clean with the same trusted provider and save 10% on every visit.", cta: "See plans", href: "/services?type=home", image: "/design/offer_living.jpg", status: "active" },
-      { id: "b4", tag: "Pay only after the job", title: "Pay only after\nthe job is done", body: "Check the work, confirm completion, then pay securely through Paystack.", cta: "How it works", href: "/#how-it-works", image: "/design/banner_cleaner.jpg", status: "scheduled" },
+      { id: "b4", tag: "Protected payments", title: "Your money is held\nuntil the job is done", body: "Pay through Paystack when you accept a quote. We release it to the provider only after you confirm the work.", cta: "How it works", href: "/#how-it-works", image: "/design/banner_cleaner.jpg", status: "scheduled" },
     ],
   };
 
   const has = (id: string) => bookings.some((b) => b.id === id);
   const complaints: Complaint[] = [
-    has("AH-BK-1037") && { id: "CMP-118", bookingId: "AH-BK-1037", reason: "Work was incomplete or poor", details: "Two cushions still have stains and the provider left early.", photos: ["/design/pop_sofa.jpg"], status: "investigating", at: at(-5, 9, 40), notes: [{ who: "Ernest", at: at(-5, 10, 14), text: "Called the customer; photos confirm two cushions stained." }, { who: "Ernest", at: at(-5, 11, 2), text: "Asked Emeka for a free re-clean visit." }] },
+    has("AH-BK-1037") && { id: "CMP-118", bookingId: "AH-BK-1037", reason: "Work was incomplete or poor", details: "Two cushions still have stains and the provider left early.", photos: ["/design/pop_sofa.jpg"], status: "investigating", at: at(-5, 9, 40), dispute: { want: "partial" }, notes: [{ who: "Ernest", at: at(-5, 10, 14), text: "Called the customer; photos confirm two cushions stained." }, { who: "Ernest", at: at(-5, 11, 2), text: "Asked Emeka for a free re-clean visit." }] },
     has("AH-BK-1024") && { id: "CMP-117", bookingId: "AH-BK-1024", reason: "Damage to property", details: "A glass shelf in the guest bathroom was cracked during the clean.", photos: ["/design/pop_bathroom.jpg"], status: "open", at: at(-2, 18, 5), notes: [] },
     has("AH-BK-1022") && { id: "CMP-116", bookingId: "AH-BK-1022", reason: "Provider arrived late", details: "Arrived two hours late without calling.", photos: [], status: "resolved", at: at(-6, 16), notes: [{ who: "Ernest", at: at(-6, 17), text: "Provider apologised and gave a discount on the next visit." }] },
   ].filter(Boolean) as Complaint[];

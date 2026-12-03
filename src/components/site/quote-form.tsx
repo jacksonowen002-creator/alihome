@@ -201,7 +201,7 @@ export function QuoteForm() {
             <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{fmtDayTime(joinDateTime(date, time))}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Address</span><b>{address.short}</b></div>
           </div>
-          <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Sending a request is free. You&apos;ll get an official quotation in chat and nothing is charged until the job is done.</span></div>
+          <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Sending a request is free. You&apos;ll get an official quotation in chat and nothing is charged until you accept it.</span></div>
           <button type="submit" className="btn p l pbtn"><Ic n="send" s={18} c="#FFFFFF" />Send request</button>
         </aside>
       </div>

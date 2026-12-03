@@ -43,7 +43,7 @@ export function Payouts() {
 
   return (
     <>
-      <PageHead title="Earnings & wallet" sub="Your 90% share is credited after each paid job.">
+      <PageHead title="Earnings & wallet" sub="Your 90% is released when the customer confirms the job.">
         <button type="button" className="btn o " style={{ height: 44 }} onClick={statement}><Ic n="download" s={16} c="#0B1F3A" />Statement</button>
       </PageHead>
       <div style={{ display: "flex", gap: 20 }}>
@@ -51,17 +51,18 @@ export function Payouts() {
           <div style={{ position: "absolute", right: -60, top: -60, width: 220, height: 220, borderRadius: "50%", background: "rgba(255,255,255,.08)" }} />
           <div style={{ font: "500 14px/20px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>Available balance</div>
           <div style={{ font: "800 44px/52px Plus Jakarta Sans", letterSpacing: "-.02em" }}>{state.hydrated ? naira(w.available) : "–"}</div>
-          <div style={{ display: "flex", gap: 40, marginTop: 14, font: "400 13px/18px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>
+          <div style={{ display: "flex", gap: 28, marginTop: 14, font: "400 13px/18px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>
             <div>Pending withdrawal<br /><b style={{ font: "700 16px/22px Plus Jakarta Sans", color: "#fff" }}>{naira(w.pending)}</b></div>
+            <div>Held by Alihome<br /><b style={{ font: "700 16px/22px Plus Jakarta Sans", color: "#fff" }}>{naira(w.held)}</b></div>
             <div>Earned this month<br /><b style={{ font: "700 16px/22px Plus Jakarta Sans", color: "#fff" }}>{naira(w.month)}</b></div>
             <div>Commission paid<br /><b style={{ font: "700 16px/22px Plus Jakarta Sans", color: "#fff" }}>{naira(commissionMonth)}</b></div>
           </div>
         </section>
         <section className="wcard shadow" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10 }} aria-labelledby="how-h">
           <b id="how-h" style={{ font: "700 15px/20px Plus Jakarta Sans" }}>How your payout works</b>
-          <div className="kv" style={{ fontSize: 13 }}><span>Customer pays after the job (Paystack)</span><b>100%</b></div>
+          <div className="kv" style={{ fontSize: 13 }}><span>Customer pays upfront, Alihome holds it</span><b>100%</b></div>
           <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission</span><b style={{ color: "#D13438" }}>10%</b></div>
-          <div className="kv" style={{ fontSize: 13 }}><span>Credited to your wallet</span><b style={{ color: "#00877A" }}>90%</b></div>
+          <div className="kv" style={{ fontSize: 13 }}><span>Released after the customer confirms</span><b style={{ color: "#00877A" }}>90%</b></div>
           <div style={{ height: 10, borderRadius: 5, background: "#E6F6F4", overflow: "hidden", display: "flex", marginTop: 4 }} aria-hidden="true">
             <i style={{ width: "90%", background: "#00A896" }} />
             <i style={{ width: "10%", background: "#FFB703" }} />

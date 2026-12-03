@@ -7,7 +7,7 @@ import { WebPage } from "@/components/site/web-page";
 
 export const metadata: Metadata = {
   title: "Payment",
-  description: "Pay the approved quotation securely with Paystack after the job is done.",
+  description: "Pay the approved quotation securely with Paystack. Alihome holds it until the job is done.",
   robots: { index: false, follow: false },
 };
 

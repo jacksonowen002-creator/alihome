@@ -10,7 +10,7 @@ import { Photo } from "@/components/design/photo";
 import { getListing, getProvider, providers } from "@/lib/catalog";
 import { CUSTOMER_STATUS, coverOf, fmtAgo, fmtClock, fmtDayTime, naira, threadId } from "@/lib/data/view";
 import { readImages } from "@/lib/files";
-import { reportHref } from "@/lib/policy";
+import { HOLD_RULE, reportHref } from "@/lib/policy";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 /** Desktop frame 07 — conversations, chat with official quotation, request details. */
@@ -132,10 +132,10 @@ export function Messages() {
                     {qt.status === "pending" && b.status === "quoted" ? (
                       <div style={{ display: "flex", gap: 8 }}>
                         <button type="button" className="btn o" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined. You can ask for a new one in chat."); }}>Decline</button>
-                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, true); toast("Quotation accepted. Your job is booked!"); }}>Accept</button>
+                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, true); router.push(`/checkout?booking=${b.id}`); }}>Accept &amp; pay</button>
                       </div>
                     ) : (
-                      <span className={`badge ${qt.status === "accepted" ? "b-teal" : "b-red"}`} style={{ alignSelf: "flex-start" }}><i />{qt.status === "accepted" ? "Accepted · job booked" : "Declined"}</span>
+                      <span className={`badge ${qt.status === "accepted" ? "b-teal" : "b-red"}`} style={{ alignSelf: "flex-start" }}><i />{qt.status === "accepted" ? b.status === "awaiting_payment" ? "Accepted · payment due" : "Accepted · job booked" : "Declined"}</span>
                     )}
                   </div>
                 </div>
@@ -176,8 +176,9 @@ export function Messages() {
             <div className="kv" style={{ fontSize: 13 }}><span>Address</span><b>{booking.address.short}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${CUSTOMER_STATUS[booking.status].badge}`}><i />{CUSTOMER_STATUS[booking.status].label}</span></div>
             <div className="hr" />
-            <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>Accepting the quote books the job. You pay in Alihome via Paystack after you confirm it&apos;s done, never in cash.</span></div>
+            <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>{HOLD_RULE}</span></div>
             <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+              {booking.status === "awaiting_payment" ? <Link href={`/checkout?booking=${booking.id}`} className="btn p pbtn" style={{ height: 46 }}>Pay {naira(booking.quotation!.amount)}</Link> : null}
               <Link href={`/bookings/${booking.id}`} className="btn o  " style={{ height: 46 }}>{booking.status === "quoted" ? "View full quotation" : "Track booking"}</Link>
             </div>
           </>

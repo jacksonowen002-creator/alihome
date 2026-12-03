@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Cleaning services in Lagos · Verified cleaners, free quotes",
   description:
-    "Compare ID-verified cleaners in Lekki, Ikoyi, Victoria Island, Ikeja, Yaba and Surulere. Home, deep and office cleaning with free official quotations and payment after the job.",
+    "Compare ID-verified cleaners in Lekki, Ikoyi, Victoria Island, Ikeja, Yaba and Surulere. Home, deep and office cleaning with free official quotations and protected payments.",
   alternates: { canonical: "/services" },
   openGraph: {
     type: "website",
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     locale: "en_NG",
     url: "/services",
     title: "Cleaning services in Lagos · Verified cleaners, free quotes",
-    description: "Compare ID-verified cleaners across Lagos. Free official quotations, pay after the job.",
+    description: "Compare ID-verified cleaners across Lagos. Free official quotations, protected payments.",
     images: [{ url: "/design/banner_cleaner.jpg", alt: "An Alihome cleaner at work" }],
   },
 };

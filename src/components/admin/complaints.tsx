@@ -6,10 +6,11 @@ import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import Link from "next/link";
 import { OFF_PLATFORM_REASON } from "@/lib/policy";
+import { DisputePanel } from "@/components/admin/dispute-panel";
 import { AdminHead, Who, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
 import type { Complaint } from "@/lib/data/types";
-import { fmtAgo, fmtShort, naira } from "@/lib/data/view";
+import { fmtAgo, fmtShort, naira, netPaid } from "@/lib/data/view";
 import { useActions, useStore } from "@/lib/store";
 
 const STATUS: Record<Complaint["status"], [string, string]> = {
@@ -45,7 +46,10 @@ export function AdminComplaints() {
   });
   const cancellations = db.bookings.filter((b) => (b.status === "cancelled" || b.status === "declined") && matches(q, b.id, b.title, b.cancelReason));
   const cur = db.complaints.find((c) => c.id === sel) ?? complaints[0];
-  const paidAmount = (cur && booking(cur.bookingId)?.payment?.amount) || 0;
+  const curPay = cur ? booking(cur.bookingId)?.payment : undefined;
+  // Only released money is refunded here. Held money is refunded by a dispute decision or by cancelling the booking.
+  const paidAmount = curPay?.status === "released" ? netPaid(curPay) : 0;
+  const disputed = Boolean(cur?.dispute);
   const reviews = db.bookings
     .filter((b) => b.review)
     .filter((b) => (reviewFilter === "all" ? true : reviewFilter === "flagged" ? b.review!.flagged : b.review!.hidden))
@@ -78,7 +82,7 @@ export function AdminComplaints() {
                         <td><b>{c.id}</b><div className="small">{c.bookingId} · {fmtAgo(c.at)}</div></td>
                         <td><div className="who"><Who name={cu?.name ?? "Customer"} src={cu?.avatar} /><div><b>{cu?.name}</b></div></div></td>
                         <td>{p?.name}</td>
-                        <td>{c.reason}{c.reason === OFF_PLATFORM_REASON ? <div style={{ marginTop: 4 }}><span className="badge b-red">Policy breach</span></div> : null}</td>
+                        <td>{c.reason}{c.reason === OFF_PLATFORM_REASON ? <div style={{ marginTop: 4 }}><span className="badge b-red">Policy breach</span></div> : c.dispute ? <div style={{ marginTop: 4 }}><span className="badge b-amber">Dispute</span></div> : null}</td>
                         <td><span className={`badge ${STATUS[c.status][1]}`}><i />{STATUS[c.status][0]}</span></td>
                       </tr>
                     );
@@ -165,20 +169,21 @@ export function AdminComplaints() {
             ) : null}
             <span className="lbl" style={{ margin: 0 }}>Status</span>
             <div style={{ position: "relative" }}>
-              <button type="button" className="inp" style={{ height: 44, width: "100%" }} aria-haspopup="listbox" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)}>
+              <button type="button" className="inp" style={{ height: 44, width: "100%" }} disabled={Boolean(cur.dispute?.decision)} aria-haspopup="listbox" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)}>
                 <span className={`badge ${STATUS[cur.status][1]}`}><i />{STATUS[cur.status][0]}</span>
                 <span style={{ marginLeft: "auto" }}><Ic n="chevronDown" s={16} c="#6B7A90" /></span>
               </button>
               {statusOpen ? (
                 <ul role="listbox" className="wcard fade-in" style={{ position: "absolute", left: 0, right: 0, top: 50, padding: 6, zIndex: 5, listStyle: "none", boxShadow: "0 16px 40px rgba(11,31,58,.14)" }}>
-                  {(Object.keys(STATUS) as Complaint["status"][]).map((s) => (
-                    <li key={s} role="option" aria-selected={s === cur.status} tabIndex={0} className="pnav" style={{ height: 40 }} onClick={() => { setStatusOpen(false); if (s === "refund_recorded") return paidAmount ? setRefund("") : toast("This job has not been paid, so there is nothing to refund"); setComplaint(cur.id, { status: s }); toast(`${cur.id} marked ${STATUS[s][0].toLowerCase()}`); }}>
+                  {(Object.keys(STATUS) as Complaint["status"][]).filter((s) => !disputed || s === "open" || s === "investigating").map((s) => (
+                    <li key={s} role="option" aria-selected={s === cur.status} tabIndex={0} className="pnav" style={{ height: 40 }} onClick={() => { setStatusOpen(false); if (s === "refund_recorded") return paidAmount ? setRefund("") : toast("There is no released payment to refund"); setComplaint(cur.id, { status: s }); toast(`${cur.id} marked ${STATUS[s][0].toLowerCase()}`); }}>
                       <span className={`badge ${STATUS[s][1]}`}><i />{STATUS[s][0]}</span>
                     </li>
                   ))}
                 </ul>
               ) : null}
             </div>
+            {disputed && booking(cur.bookingId) ? <DisputePanel key={cur.id} c={cur} b={booking(cur.bookingId)!} /> : null}
             <span className="lbl" style={{ margin: 0 }}>Notes</span>
             <div style={{ display: "flex", flexDirection: "column", gap: 8, maxHeight: 200, overflowY: "auto" }}>
               {(cur.notes ?? []).length === 0 ? <p className="small">No notes yet.</p> : null}
@@ -212,7 +217,7 @@ export function AdminComplaints() {
                 <button type="submit" className="btn p" style={{ height: 44 }}>Record</button>
               </form>
             ) : null}
-            <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
+            {disputed ? null : <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
               <button type="button" className="btn o  " style={{ flex: 1, height: 44 }} disabled={!paidAmount || cur.status === "refund_recorded"} onClick={() => setRefund(refund === null ? "" : null)}>
                 <Ic n="receipt" s={18} c="#0B1F3A" />
                 Record refund
@@ -221,8 +226,8 @@ export function AdminComplaints() {
                 <Ic n="check" s={18} c="#FFFFFF" />
                 Resolve
               </button>
-            </div>
-            <div className="small" style={{ textAlign: "center" }}>{paidAmount ? "Refunds are processed in the Paystack dashboard, then recorded here." : "This job has not been paid yet, so there is nothing to refund."}</div>
+            </div>}
+            <div className="small" style={{ textAlign: "center" }}>{disputed ? "The decision moves the held money." : paidAmount ? "Refunds are processed in the Paystack dashboard, then recorded here." : curPay?.status === "held" ? "This payment is still held. Cancel the booking to refund it." : "There is no released payment to refund."}</div>
           </aside>
         ) : null}
       </div>

@@ -6,7 +6,7 @@ export const SITE = {
   name: "Alihome",
   url: process.env.NEXT_PUBLIC_SITE_URL ?? "https://alihome.ng",
   description:
-    "Book trusted, ID-verified home cleaners in Lagos. Request a free official quotation, approve it, and pay through Paystack only after the job is done.",
+    "Book trusted, ID-verified home cleaners in Lagos. Request a free official quotation, approve it and pay safely: Alihome holds the money until the job is done.",
 };
 
 export const STATES = [
@@ -244,7 +244,7 @@ export const steps: { title: string; body: string; icon: IconName }[] = [
   { title: "Request", body: "Describe the job, add photos and pick a date.", icon: "send" },
   { title: "Chat", body: "Talk to verified providers in the app or call them.", icon: "chat" },
   { title: "Get a quotation", body: "Get an official quotation and approve it. No fixed prices.", icon: "quote" },
-  { title: "Pay after the job", body: "Confirm the job is done, then pay securely via Paystack.", icon: "wallet" },
+  { title: "Pay safely", body: "Pay via Paystack. We hold it until you confirm the job is done.", icon: "wallet" },
 ];
 
 export const reviews = [

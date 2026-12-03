@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { DisputeCard } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { CustAvatar } from "@/components/provider/dashboard";
@@ -183,8 +184,10 @@ export function JobRequest() {
                 <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${st.badge}`}><i />{b.status === "in_progress" && b.providerDoneAt ? "Done · awaiting customer" : st.label}</span></div>
               </>
             ) : <p className="p">This request was {b.status}.</p>}
+            {b.payment ? <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment.status === "held" ? "Held by Alihome" : b.payment.status === "released" ? "Released to your wallet" : "Refunded to customer"}</b></div> : null}
+            <DisputeCard key={b.id} b={b} role="provider" />
             {b.status === "scheduled" ? <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started. The customer has been notified."); }}>Start job</button> : null}
-            {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer will confirm and pay in Alihome."); }}>Mark as done</button> : null}
+            {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer checks and releases the payment."); }}>Mark as done</button> : null}
             {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             <RemindPay b={b} large />
             <Link href="/provider/jobs" className="btn o l">All jobs</Link>

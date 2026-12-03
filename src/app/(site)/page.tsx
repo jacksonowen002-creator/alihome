@@ -6,7 +6,7 @@ import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, listings } from "@/lib/catalog";
 
 export const metadata: Metadata = {
-  title: { absolute: "Alihome · Trusted home cleaners in Lagos | Free quotes, pay after the job" },
+  title: { absolute: "Alihome · Trusted home cleaners in Lagos | Free quotes, protected payments" },
   alternates: { canonical: "/" },
 };
 

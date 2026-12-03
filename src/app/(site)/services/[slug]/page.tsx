@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!l) return {};
   const p = getProvider(l.providerId);
   const title = `${l.title} in ${l.areas.slice(0, 2).join(" & ")}, Lagos · ${p.name}`;
-  const description = `${l.title} by ${p.name}, an ID-verified Alihome provider rated ${l.rating}/5 from ${l.reviews} reviews. Serving ${l.areas.join(", ")}. Free official quotation, pay after the job.`;
+  const description = `${l.title} by ${p.name}, an ID-verified Alihome provider rated ${l.rating}/5 from ${l.reviews} reviews. Serving ${l.areas.join(", ")}. Free official quotation, protected payment.`;
   return {
     title,
     description,
@@ -142,7 +142,7 @@ export default async function Page({ params }: Props) {
               <span>No fixed prices. Describe your job and {first} sends an official quotation you can accept or decline.</span>
             </div>
             <DetailActions slug={l.slug} providerId={p.id} first={first} />
-            <div className="small" style={{ textAlign: "center" }}>You pay through Paystack only after the job is done.</div>
+            <div className="small" style={{ textAlign: "center" }}>We hold your payment until you confirm the job is done.</div>
           </aside>
         </div>
       </div>

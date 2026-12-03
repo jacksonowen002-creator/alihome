@@ -71,9 +71,9 @@ const SCRIPTS: { title: string; steps: string[] }[] = [
     steps: [
       "Sign in as Ada below, open Services and pick Standard home cleaning.",
       "Request a quote with a short description and a photo. You land in the chat.",
-      "Within a few seconds Adaeze replies with an official quotation. Accept it.",
-      "Open My bookings → Sofa & upholstery clean (in progress) → Confirm job completed.",
-      "Pay with Paystack (simulated), then rate Emeka. The review shows on the booking.",
+      "Within a few seconds Adaeze replies with an official quotation. Tap Accept & pay.",
+      "Pay with Paystack (simulated). The job is booked and Alihome holds the money.",
+      "Open My bookings → Sofa & upholstery clean (in progress) → Confirm job completed → Yes, release. Then rate Emeka.",
     ],
   },
   {
@@ -81,8 +81,9 @@ const SCRIPTS: { title: string; steps: string[] }[] = [
     steps: [
       "Log in to the provider app below and open the dashboard.",
       "Ada Okafor's Deep home cleaning request is waiting. Tap View & quote, enter ₦48,000 and send.",
-      "Open Ada's quotation link: the provider's quotation is there. Accept it.",
-      "Back in My jobs: Start job → Mark as done. After Ada pays, the Wallet shows +90%.",
+      "Open Ada's quotation link: the provider's quotation is there. Accept and pay.",
+      "Back in My jobs: Start job → Mark as done. The Wallet shows the money as held.",
+      "As Ada, confirm the job. The Wallet balance goes up by 90%.",
     ],
   },
   {
@@ -95,7 +96,16 @@ const SCRIPTS: { title: string; steps: string[] }[] = [
     ],
   },
   {
-    title: "4 · Admin runs the platform (4 min)",
+    title: "4 · An unhappy customer (3 min)",
+    steps: [
+      "As Ada, open My bookings → Sofa & upholstery clean → Not happy? Open a dispute. Pick what would make it right and submit.",
+      "In the provider app, open the same job and send Emeka's side with a photo.",
+      "Admin → Complaints: the dispute shows both sides. Choose Release payment, Return to fix, Partial refund or Full refund.",
+      "Ada and Emeka are notified, and the held money moves to match the decision.",
+    ],
+  },
+  {
+    title: "5 · Admin runs the platform (4 min)",
     steps: [
       "Log in as admin below. The dashboard and bell show what needs attention.",
       "Providers → Pending: open Kemi Adebayo, check the documents and Approve. Suspend Tunde Bakare and his listing disappears from Services.",

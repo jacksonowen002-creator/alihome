@@ -49,7 +49,7 @@ function Desktop() {
           <div style={{ position: "absolute", left: 56, right: 56, bottom: 64, color: "#fff", display: "flex", flexDirection: "column", gap: 16 }}>
             <p style={{ font: "800 40px/48px Plus Jakarta Sans", letterSpacing: "-.03em" }}>Trusted cleaners across Lagos</p>
             <p style={{ font: "400 16px/26px Plus Jakarta Sans", color: "rgba(255,255,255,.8)" }}>
-              ID-verified providers, official quotations and payment only after the job is done.
+              ID-verified providers, official quotations and payments held until the job is done.
             </p>
             <ul style={{ display: "flex", gap: 10, listStyle: "none" }} aria-label="Areas we serve">
               {LAGOS_AREAS.map((a) => (

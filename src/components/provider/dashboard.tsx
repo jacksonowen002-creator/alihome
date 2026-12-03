@@ -31,7 +31,7 @@ export function ProviderDashboard() {
   const p = db.provider;
   const jobs = db.bookings.filter((b) => b.providerId === PRO);
   const open = jobs.filter((b) => b.status === "requested" || b.status === "quoted").sort((a, b) => b.events[0].at.localeCompare(a.events[0].at));
-  const upcoming = jobs.filter((b) => b.status === "scheduled" || b.status === "in_progress").sort((a, b) => a.date.localeCompare(b.date));
+  const upcoming = jobs.filter((b) => b.status === "scheduled" || b.status === "in_progress" || b.status === "disputed").sort((a, b) => a.date.localeCompare(b.date));
   const w = walletSummary(db);
   const newOnes = open.filter((b) => b.status === "requested");
   const byArea = Object.entries(newOnes.reduce<Record<string, number>>((m, b) => ((m[b.area] = (m[b.area] ?? 0) + 1), m), {})).map(([a, n]) => `${n} in ${a}`).join(", ");
@@ -39,7 +39,7 @@ export function ProviderDashboard() {
   const stats: { label: string; value: string; sub: string; icon: IconName; bg: string; fg: string; href: string }[] = [
     { label: "New requests", value: String(newOnes.length), sub: byArea || "No new requests", icon: "send", bg: "#FFF4D6", fg: "#C98A00", href: "/provider/requests" },
     { label: "Active jobs", value: String(upcoming.length), sub: upcoming[0] ? `Next: ${fmtDay(upcoming[0].date)} ${fmtTime(upcoming[0].date)}` : "Nothing scheduled", icon: "briefcase", bg: "#E6F6F4", fg: "#00A896", href: "/provider/jobs" },
-    { label: "Wallet balance", value: naira(w.available), sub: `${naira(w.pending)} pending withdrawal`, icon: "wallet", bg: "#EAF1FC", fg: "#2D6CDF", href: "/provider/payouts" },
+    { label: "Wallet balance", value: naira(w.available), sub: `${naira(w.held)} held until jobs are confirmed`, icon: "wallet", bg: "#EAF1FC", fg: "#2D6CDF", href: "/provider/payouts" },
     { label: "Rating", value: String(p.rating), sub: `${p.reviews} reviews`, icon: "starO", bg: "#FFF4D6", fg: "#C98A00", href: "/provider/profile" },
   ];
 

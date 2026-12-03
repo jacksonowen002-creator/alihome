@@ -29,22 +29,27 @@ Anything that serves JSON over HTTPS works. A combination that fits the product:
 
 1. **No fixed prices.** Listings have no price; the only amount is the provider's quotation.
 2. **Booking state machine** (`rules.ts`):
-   `requested → quoted → scheduled → in_progress → awaiting_payment → completed`, plus `cancelled` (customer: requested, quoted or scheduled only) and `declined` (provider declines a request, or the customer declines a quotation).
+   `requested → quoted → awaiting_payment → scheduled → in_progress → completed`, plus `disputed` (from in_progress), `cancelled` (customer or admin: any status before in_progress; or a full-refund decision) and `declined` (provider declines a request, or the customer declines a quotation).
    Reject any other transition with `409 Conflict`.
-3. **Actors:** the provider sends the quotation, starts the job and marks it done. The customer accepts or declines, confirms completion, cancels and pays. The system (Paystack webhook) marks it completed.
+3. **Actors:** the provider sends the quotation, starts the job and marks it done. The customer accepts or declines, pays, cancels, then confirms completion or opens a dispute. The system (Paystack webhook) moves it to scheduled. The admin decides disputes.
 4. **Quotation validity:** 24, 48 or 168 hours from `sentAt`. Accepting an expired quotation returns `410`.
 5. **Payment amount** always comes from the accepted quotation on the server, never from the client.
-6. **Commission** is 10%, computed at payment: `commission = round(amount × 0.10)`. The provider wallet is credited `amount − commission` with status `credited`.
+6. **Commission** is 10%, deducted when held money is released: `commission = round((amount − refund) × 0.10)`. The provider wallet is credited `amount − refund − commission` with status `credited`. Settling a payment must be atomic and run once.
 7. **Withdrawals:** minimum ₦5,000 and no more than the available balance. Status goes from `pending` to `paid` or `rejected`, decided by an admin. Rejected amounts return to the wallet.
 8. **Reviews:** only on `completed` bookings, one per booking; they update the provider's rating and count.
 9. **Provider onboarding:** application (`draft → submitted`) → admin review → `approved` (profile live) or `rejected` (with a note; the applicant can resubmit). Only approved providers appear in search and can receive requests.
 10. **Availability:** providers that are offline (`available=false`) don't receive new requests.
 11. **Suspensions and blocks:** a suspended or rejected provider is excluded from search and can't receive requests. A blocked customer can't create requests. Existing bookings continue in both cases. Enforce this on the server.
-12. **Refunds:** only for paid bookings, and never more than the amount paid.
+12. **Refunds after release:** only for released payments, and never more than the customer paid net of earlier refunds.
 13. **Admin sign-in is a mock:** the frontend accepts any `@alihome.ng` email. Replace it with real authentication and check the admin role on every admin endpoint.
-14. **Payments only through Alihome:** no cash or direct transfers. A booking becomes `completed` only after a verified Paystack payment; no provider or admin action may mark it paid. Wording is in `src/lib/policy.ts`.
-15. **Payment reminders:** a provider can ask for payment on a finished, unpaid job at most once every 24 hours (`payRemindedAt`).
+14. **Payments only through Alihome:** no cash or direct transfers. A booking becomes `scheduled` only after a verified Paystack payment; no provider or admin action may mark it paid. Wording is in `src/lib/policy.ts`.
+15. **Payment reminders:** a provider can ask the customer to pay (awaiting_payment) or to confirm (marked done) at most once every 24 hours (`payRemindedAt`).
 16. **Off-platform reports:** complaints with the reason "Asked to pay outside Alihome" can be filed on any booking, in any status. The admin sees them as a policy breach and can suspend the provider.
+17. **Held payments:** `payment.status` is `held` from the verified payment until it is settled as `released` or `refunded`. A provider can't start a job without a held payment. Held money never counts as available balance.
+18. **Cancellation:** cancelling before the job starts refunds the held amount in full through the Paystack refund API.
+19. **Disputes:** only on `in_progress` bookings with a held payment, one open at a time. The provider may respond once. Admin decisions: `release` and `partial` → completed, `full` → cancelled, `fix` → in_progress with `providerDoneAt` cleared and money still held. The customer can also close it by confirming the job. Off-platform reports don't open a dispute.
+20. **Customer never confirms:** the admin can release the payment of a job marked done. An automatic release after N days is not decided yet; ask the client before building it.
+21. **Open question:** confirm with Paystack how long funds may be held, whether the account needs manual settlement, and who bears transaction fees on refunds.
 
 ## 4. Switching the frontend to the API
 
@@ -73,9 +78,11 @@ The screens and components don't need to change, because the entity shapes stay 
 | Request created | — | in-app, push, SMS |
 | Quotation sent | in-app, push | — |
 | Quotation accepted or declined | in-app (confirmation) | in-app, push |
+| Payment held, job booked | in-app, email receipt | in-app, push, SMS |
+| Dispute opened / provider responded / decided | in-app, email | in-app, email, SMS |
 | Job started / marked done | in-app, push | — |
 | Provider asks for payment | in-app, push | — |
-| Payment succeeded | in-app, email receipt | in-app, push (wallet credited) |
+| Payment released or refunded | in-app, email | in-app, push (wallet credited) |
 | New chat message | push (if offline) | push (if offline) |
 | Application approved or rejected | — | in-app, email, SMS |
 | Withdrawal paid or rejected | — | in-app, email |
@@ -91,8 +98,9 @@ NEXT_PUBLIC_REALTIME_KEY=xxx
 
 ## 7. Acceptance checklist for the integration
 
-- [ ] Customer: OTP sign-in → request a quote with photos → receives the quotation in chat → accepts → provider starts and marks done → customer confirms → pays with Paystack (test mode) → review appears on the provider.
-- [ ] Provider: apply with documents → admin approves → receives a request → sends a quotation → wallet credited 90% after payment → withdrawal requested → admin marks it paid.
+- [ ] Customer: OTP sign-in → request a quote with photos → receives the quotation in chat → accepts → pays with Paystack (test mode, money held) → provider starts and marks done → customer confirms (90% released) → review appears on the provider.
+- [ ] Provider: apply with documents → admin approves → receives a request → sends a quotation → wallet credited 90% after the customer confirms → withdrawal requested → admin marks it paid.
+- [ ] Dispute: each of the four decisions moves the held money correctly, and a second decision is rejected.
 - [ ] Every invalid transition returns 409, and amounts can't be changed by the client.
 - [ ] Webhook is idempotent (same Paystack reference processed once).
 - [ ] The automated browser tests used for the frontend milestone pass against staging.

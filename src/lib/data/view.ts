@@ -1,4 +1,4 @@
-import type { Booking, BookingStatus, Customer, DB } from "./types";
+import type { Booking, BookingStatus, Customer, DB, Payment } from "./types";
 import { getListing, getProvider } from "@/lib/catalog";
 
 /* ---------- formatting ---------- */
@@ -64,6 +64,7 @@ export const CUSTOMER_STATUS: Record<BookingStatus, { label: string; badge: stri
   quoted: { label: "Quote received", badge: "b-amber" },
   scheduled: { label: "Scheduled", badge: "b-blue" },
   in_progress: { label: "In progress", badge: "b-teal" },
+  disputed: { label: "Disputed", badge: "b-red" },
   awaiting_payment: { label: "Awaiting payment", badge: "b-red" },
   completed: { label: "Completed", badge: "b-navy" },
   cancelled: { label: "Cancelled", badge: "b-gray" },
@@ -75,13 +76,14 @@ export const PROVIDER_STATUS: Record<BookingStatus, { label: string; badge: stri
   quoted: { label: "Quote sent", badge: "b-blue" },
   scheduled: { label: "Scheduled", badge: "b-blue" },
   in_progress: { label: "In progress", badge: "b-teal" },
+  disputed: { label: "Disputed", badge: "b-red" },
   awaiting_payment: { label: "Awaiting payment", badge: "b-amber" },
   completed: { label: "Paid", badge: "b-navy" },
   cancelled: { label: "Cancelled", badge: "b-gray" },
   declined: { label: "Declined", badge: "b-gray" },
 };
 
-export const isActive = (b: Booking) => ["requested", "quoted", "scheduled", "in_progress", "awaiting_payment"].includes(b.status);
+export const isActive = (b: Booking) => ["requested", "quoted", "awaiting_payment", "scheduled", "in_progress", "disputed"].includes(b.status);
 
 /* ---------- lookups ---------- */
 
@@ -92,6 +94,28 @@ export const coverOf = (b: Booking) => b.photos[0] ?? listingOf(b)?.image ?? "/d
 export const eventAt = (b: Booking, type: Booking["events"][number]["type"]) => b.events.find((e) => e.type === type)?.at;
 export const threadId = (customerId: string, providerId: string) => `${customerId}__${providerId}`;
 export const COMMISSION = 0.1;
+
+/** What the provider gets: amount − refund − commission. */
+export const providerNet = (p: Payment) => p.amount - (p.refunded ?? 0) - p.commission;
+/** What the customer really paid after any refund. */
+export const netPaid = (p?: Payment) => (p ? p.amount - (p.refunded ?? 0) : 0);
+export const PAYMENT_STATUS = {
+  held: { label: "Held by Alihome", badge: "b-amber" },
+  released: { label: "Released", badge: "b-teal" },
+  refunded: { label: "Refunded", badge: "b-gray" },
+} as const;
+/** One line for booking screens. */
+export function paymentLine(b: Booking) {
+  const p = b.payment;
+  if (!p) return b.status === "awaiting_payment" ? "Due now" : "When you accept the quote";
+  if (p.status === "held") return "Held by Alihome";
+  if (p.status === "refunded") return "Refunded in full";
+  return p.refunded ? `${naira(p.refunded)} refunded` : "Released to provider";
+}
+/** What happened to the money on a cancelled or declined booking. */
+export const cancelNote = (b: Booking) => (b.payment?.status === "refunded" ? `${naira(b.payment.amount)} is being refunded to your payment method.` : "Nothing was charged.");
+export const openDispute = (db: DB, b: Booking) => db.complaints.find((c) => c.bookingId === b.id && c.dispute && !c.dispute.decision);
+export const canDispute = (b: Booking) => b.status === "in_progress" && b.payment?.status === "held";
 
 export function quoteExpiresIn(b: Booking, now = new Date()) {
   if (!b.quotation) return "";
@@ -105,8 +129,8 @@ export function timeline(b: Booking) {
   const ev = (t: Booking["events"][number]["type"]) => eventAt(b, t);
   const amt = b.quotation ? ` · ${naira(b.quotation.amount)}` : "";
   const f = (iso?: string) => (iso ? `${fmtShort(iso)} · ${fmtTime(iso)}` : "");
-  const order: BookingStatus[] = ["requested", "quoted", "scheduled", "in_progress", "awaiting_payment", "completed"];
-  const i = order.indexOf(b.status);
+  const order: BookingStatus[] = ["requested", "quoted", "awaiting_payment", "scheduled", "in_progress", "completed"];
+  const i = order.indexOf(b.status === "disputed" ? "in_progress" : b.status);
   return [
     { title: "Request sent", sub: f(ev("requested")), done: true, current: false },
     {
@@ -115,8 +139,9 @@ export function timeline(b: Booking) {
       done: i >= 2,
       current: i === 0 || i === 1,
     },
-    { title: "Provider on the way", sub: ev("on_the_way") ? f(ev("on_the_way")) : i >= 3 ? f(ev("started")) : `On ${fmtDayTime(b.date)}`, done: i >= 3, current: i === 2 },
-    { title: "Job in progress", sub: ev("started") ? `Started ${fmtTime(ev("started")!)}${b.providerDoneAt ? " · marked done" : ""}` : "The provider starts the job", done: i >= 4, current: i === 3 },
-    { title: i >= 5 ? "Completed & paid" : "Confirm completion & pay", sub: i >= 5 ? f(ev("paid")) : i === 4 ? "Payment due" : "After you check the work", done: i >= 5, current: i === 4 },
+    { title: i >= 3 ? "Paid, held by Alihome" : "Pay to book the job", sub: ev("paid") ? f(ev("paid")) : i === 2 ? "Payment due" : "Held until you confirm the work", done: i >= 3, current: i === 2 },
+    { title: "Provider on the way", sub: ev("on_the_way") ? f(ev("on_the_way")) : i >= 4 ? f(ev("started")) : `On ${fmtDayTime(b.date)}`, done: i >= 4, current: i === 3 },
+    { title: "Job in progress", sub: b.status === "disputed" ? "Dispute under review" : ev("started") ? `Started ${fmtTime(ev("started")!)}${b.providerDoneAt ? " · marked done" : ""}` : "The provider starts the job", done: i >= 5, current: i === 4 },
+    { title: i >= 5 ? "Completed, payment released" : "Confirm & release payment", sub: i >= 5 ? f(ev("released")) : "After you check the work", done: i >= 5, current: false },
   ];
 }

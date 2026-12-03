@@ -11,6 +11,8 @@ import type {
   Address,
   Booking,
   Complaint,
+  DisputeDecision,
+  DisputeWant,
   Customer,
   ID,
   ISO,
@@ -70,18 +72,18 @@ export const API = {
   getBooking: e<{ id: ID }, Booking>({ method: "GET", path: "/bookings/:id", role: "customer" }),
   requestQuote: e<{ listingSlug: string; description: string; photos: string[]; addressId: ID; area: string; date: ISO }, Booking>({ method: "POST", path: "/bookings", role: "customer", storeAction: "requestQuote", notes: "Creates booking (requested), chat thread and first message; notifies provider (push + in-app)." }),
   sendQuotation: e<{ id: ID; amount: number; date: ISO; notes: string; validHours: 24 | 48 | 168 }, Booking>({ method: "POST", path: "/bookings/:id/quotation", role: "provider", storeAction: "sendQuotation", notes: "requested → quoted. Server sets ref, sentAt; posts a quote message." }),
-  respondQuote: e<{ id: ID; accept: boolean }, Booking>({ method: "POST", path: "/bookings/:id/quotation/respond", role: "customer", storeAction: "respondQuote", notes: "quoted → scheduled | declined. Reject if quotation expired." }),
+  respondQuote: e<{ id: ID; accept: boolean }, Booking>({ method: "POST", path: "/bookings/:id/quotation/respond", role: "customer", storeAction: "respondQuote", notes: "quoted → awaiting_payment | declined. Reject if quotation expired." }),
   declineRequest: e<{ id: ID; reason?: string }, Booking>({ method: "POST", path: "/bookings/:id/decline", role: "provider", storeAction: "declineRequest" }),
-  startJob: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/start", role: "provider", storeAction: "startJob", notes: "scheduled → in_progress" }),
+  startJob: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/start", role: "provider", storeAction: "startJob", notes: "scheduled → in_progress. Requires a held payment." }),
   markDone: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/done", role: "provider", storeAction: "markDone", notes: "Sets providerDoneAt; notifies customer to confirm." }),
-  remindPayment: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/remind-payment", role: "provider", storeAction: "remindPayment", notes: "Only when marked done or awaiting_payment and unpaid. Max one per 24 h (429). Posts a chat message and notifies the customer." }),
-  confirmCompletion: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/confirm", role: "customer", storeAction: "confirmCompletion", notes: "in_progress → awaiting_payment" }),
-  cancelBooking: e<{ id: ID; reason: string }, Booking>({ method: "POST", path: "/bookings/:id/cancel", role: "customer", storeAction: "cancel", notes: "Only from requested | quoted | scheduled." }),
+  remindPayment: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/remind-payment", role: "provider", storeAction: "remindPayment", notes: "awaiting_payment: asks to pay. Marked done: asks to confirm. Max one per 24 h (429). Posts a chat message and notifies the customer." }),
+  confirmCompletion: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/confirm", role: "customer", storeAction: "confirmCompletion", notes: "in_progress | disputed → completed. Settles the held payment: 10% commission, 90% to the provider wallet. Closes an open dispute." }),
+  cancelBooking: e<{ id: ID; reason: string }, Booking>({ method: "POST", path: "/bookings/:id/cancel", role: "customer", storeAction: "cancel", notes: "Only from requested | quoted | awaiting_payment | scheduled. Refunds held money in full." }),
   review: e<{ id: ID } & Omit<Review, "at">, Booking>({ method: "POST", path: "/bookings/:id/review", role: "customer", storeAction: "review", notes: "Only when completed and not yet reviewed. Updates provider rating." }),
 
   /* ---------- payments (Paystack) ---------- */
   initPayment: e<{ bookingId: ID; channel: "card" | "transfer" | "ussd" }, { authorizationUrl: string; accessCode: string; reference: string }>({ method: "POST", path: "/payments/initialize", role: "customer", storeAction: "pay", notes: "Server calls Paystack /transaction/initialize with amount from the accepted quotation (never from the client)." }),
-  paystackWebhook: e<unknown, void>({ method: "POST", path: "/webhooks/paystack", role: "public", notes: "Verify x-paystack-signature (HMAC SHA512). On charge.success: awaiting_payment → completed, record Payment, credit provider wallet 90%, notify both." }),
+  paystackWebhook: e<unknown, void>({ method: "POST", path: "/webhooks/paystack", role: "public", notes: "Verify x-paystack-signature (HMAC SHA512). On charge.success: awaiting_payment → scheduled, record Payment as held, notify both. The wallet is credited later, on release." }),
   verifyPayment: e<{ reference: string }, Booking>({ method: "GET", path: "/payments/verify/:reference", role: "customer", notes: "Called after the Paystack popup closes; idempotent with the webhook." }),
 
   /* ---------- chat ---------- */
@@ -97,7 +99,10 @@ export const API = {
   notificationPrefs: e<{ inApp: boolean; email: boolean; offers: boolean }, void>({ method: "PATCH", path: "/me/notification-preferences", role: "customer", storeAction: "setNotify" }),
 
   /* ---------- complaints ---------- */
-  createComplaint: e<Omit<Complaint, "id" | "status" | "at">, Complaint>({ method: "POST", path: "/complaints", role: "customer", storeAction: "complain" }),
+  createComplaint: e<Omit<Complaint, "id" | "status" | "at" | "dispute"> & { want?: DisputeWant }, Complaint>({ method: "POST", path: "/complaints", role: "customer", storeAction: "complain", notes: "With want, on an in_progress booking with held money: opens a dispute (in_progress → disputed)." }),
+  respondDispute: e<{ id: ID; text: string; photos: string[] }, Complaint>({ method: "POST", path: "/complaints/:id/response", role: "provider", storeAction: "respondDispute", notes: "Once, while the dispute is open." }),
+  resolveDispute: e<{ id: ID; type: DisputeDecision; refund: number; note: string }, Complaint>({ method: "POST", path: "/admin/complaints/:id/decision", role: "admin", storeAction: "resolveDispute", notes: "release | fix | partial | full. Settles held money atomically; 409 if already decided." }),
+  adminRelease: e<{ id: ID }, Booking>({ method: "POST", path: "/admin/bookings/:id/release", role: "admin", storeAction: "adminRelease", notes: "Marked done, not disputed, customer never confirmed." }),
   listMyComplaints: e<void, Complaint[]>({ method: "GET", path: "/complaints", role: "customer" }),
 
   /* ---------- provider ---------- */

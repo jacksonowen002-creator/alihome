@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { ConfirmRelease } from "@/components/design/confirm-release";
+import { DisputeCard } from "@/components/design/dispute-card";
+import { WANTS } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,10 +12,10 @@ import { Ic, type IconName } from "@/components/design/ic";
 import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
 import { getListing, getProvider } from "@/lib/catalog";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
-import type { Booking, Notification } from "@/lib/data/types";
-import { CUSTOMER_STATUS, bookingNo, coverOf, eventAt, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, quoteExpiresIn, threadId, timeline } from "@/lib/data/view";
+import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
+import { CUSTOMER_STATUS, PAYMENT_STATUS, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
-import { CUSTOMER_PAY_RULE, OFF_PLATFORM_REASON, reportHref } from "@/lib/policy";
+import { CUSTOMER_PAY_RULE, HOLD_RULE, OFF_PLATFORM_REASON, REFUND_RULE, reportHref } from "@/lib/policy";
 import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
 
 /** Shared guard: wait for storage, require sign-in, then render. */
@@ -147,7 +150,7 @@ export function MQuote() {
             {TIMES.map((t) => <button key={t} type="button" role="radio" aria-checked={t === time} className={`fchip ${t === time ? "a" : ""}`} onClick={() => setTime(t)}>{t}</button>)}
           </div>
         </div>
-        <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Sending a request is free. You&apos;ll get an official quotation in chat and nothing is charged until the job is done.</span></div>
+        <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Sending a request is free. You&apos;ll get an official quotation in chat and nothing is charged until you accept it.</span></div>
       </div>
       <Sheet open={addrSheet} onClose={() => setAddrSheet(false)} title="Service address">
         <div className="list">
@@ -216,6 +219,7 @@ export function MChatList() {
 }
 
 export function MChat({ providerId }: { providerId: string }) {
+  const router = useRouter();
   const { db, ready } = useCustomer();
   const { sendMessage, readThread, respondQuote, toast } = useActions();
   const p = getProvider(providerId);
@@ -281,10 +285,10 @@ export function MChat({ providerId }: { providerId: string }) {
                     {q.status === "pending" && b.status === "quoted" ? (
                       <div style={{ display: "flex", gap: 8 }}>
                         <Link href={`/bookings/${b.id}/quotation`} className="btn o" style={{ flex: 1, height: 38 }}>Details</Link>
-                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, true); toast("Quotation accepted. Your job is booked!"); }}>Accept</button>
+                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, true); router.push(`/checkout?booking=${b.id}`); }}>Accept &amp; pay</button>
                       </div>
                     ) : (
-                      <Link href={`/bookings/${b.id}`} className={`badge ${q.status === "accepted" ? "b-teal" : "b-gray"}`} style={{ alignSelf: "flex-start" }}><i />{q.status === "accepted" ? "Accepted · view booking" : "Declined"}</Link>
+                      <Link href={b.status === "awaiting_payment" ? `/checkout?booking=${b.id}` : `/bookings/${b.id}`} className={`badge ${b.status === "awaiting_payment" ? "b-amber" : q.status === "accepted" ? "b-teal" : "b-gray"}`} style={{ alignSelf: "flex-start" }}><i />{b.status === "awaiting_payment" ? "Accepted · pay now" : q.status === "accepted" ? "Accepted · view booking" : "Declined"}</Link>
                     )}
                   </div>
                 </div>
@@ -346,9 +350,9 @@ export function MQuotation({ id }: { id: string }) {
         pending ? (
           <div className="row2">
             <button type="button" className="btn o l" style={{ flex: 1 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined"); router.push("/bookings"); }}>Decline</button>
-            <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => { respondQuote(b.id, true); toast("Quotation accepted. Your job is booked!"); router.push(`/bookings/${b.id}`); }}>
-              <Ic n="check" s={18} c="#FFFFFF" />
-              Accept quote
+            <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => { respondQuote(b.id, true); router.push(`/checkout?booking=${b.id}`); }}>
+              <Ic n="lock" s={18} c="#FFFFFF" />
+              Accept &amp; pay
             </button>
           </div>
         ) : (
@@ -387,7 +391,7 @@ export function MQuotation({ id }: { id: string }) {
             <p className="p" style={{ fontSize: 13, marginTop: 4 }}>{q.notes}</p>
           </div>
         ) : null}
-        <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>Nothing is charged now. You pay in Alihome through Paystack after you confirm the job is done, never in cash.</span></div>
+        <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>{HOLD_RULE} {REFUND_RULE}</span></div>
       </div>
     </MScreen>
   );
@@ -414,6 +418,7 @@ export function MBookings() {
     if (b.status === "quoted") return ["Review quote →", `/bookings/${b.id}/quotation`];
     if (b.status === "requested") return ["Open chat →", `/messages?with=${b.providerId}`];
     if (b.status === "in_progress") return ["Track →", `/bookings/${b.id}`];
+    if (b.status === "disputed") return ["View dispute →", `/bookings/${b.id}`];
     if (b.status === "awaiting_payment") return ["Pay now →", `/checkout?booking=${b.id}`];
     if (b.status === "completed" && !b.review) return ["Rate →", `/bookings/${b.id}/review`];
     return null;
@@ -478,7 +483,7 @@ export function MBookings() {
 
 export function MBooking({ id }: { id: string }) {
   const { db, ready } = useCustomer();
-  const { confirmCompletion, toast } = useActions();
+  const { toast } = useActions();
   const router = useRouter();
   const [menu, setMenu] = useState(false);
   if (!ready) return <MLoading />;
@@ -490,8 +495,8 @@ export function MBooking({ id }: { id: string }) {
   const dead = b.status === "cancelled" || b.status === "declined";
 
   const bottom =
-    b.status === "in_progress" ? (
-      <button type="button" className="btn p l pbtn" onClick={() => { confirmCompletion(b.id); router.push(`/checkout?booking=${b.id}`); }}><Ic n="check" s={18} c="#FFFFFF" />Confirm job completed</button>
+    b.status === "in_progress" || b.status === "disputed" ? (
+      <ConfirmRelease b={b} onDone={() => router.push(`/bookings/${b.id}/review`)} />
     ) : b.status === "quoted" ? (
       <Link href={`/bookings/${b.id}/quotation`} className="btn p l pbtn"><Ic n="receipt" s={18} c="#FFFFFF" />Review quotation · {naira(b.quotation!.amount)}</Link>
     ) : b.status === "awaiting_payment" ? (
@@ -503,7 +508,7 @@ export function MBooking({ id }: { id: string }) {
     ) : (
       <Link href={`/messages?with=${p.id}`} className="btn p l pbtn"><Ic n="chat" s={18} c="#FFFFFF" />Message {p.name.split(" ")[0]}</Link>
     );
-  const note = b.status === "in_progress" ? (b.providerDoneAt ? `${p.name.split(" ")[0]} marked the job done. Check the work, then confirm.` : "Only confirm once you are happy with the work.") : undefined;
+  const note = b.status === "in_progress" ? (b.providerDoneAt ? `${p.name.split(" ")[0]} marked the job done. Check the work, then confirm.` : "Only confirm once you are happy with the work.") : b.status === "disputed" ? "Problem solved? Confirming closes the dispute." : undefined;
 
   return (
     <MScreen label={`Booking ${b.id}`} bottom={bottom} bottomNote={note}>
@@ -517,8 +522,9 @@ export function MBooking({ id }: { id: string }) {
             <div style={{ marginTop: 6 }}><Badge label={st.label} cls={st.badge} /></div>
           </div>
         </div>
+        <DisputeCard b={b} role="customer" />
         {dead ? (
-          <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{b.status === "cancelled" ? `Cancelled: ${b.cancelReason ?? "by you"}.` : "This request was declined."} Nothing was charged.</span></div>
+          <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{b.status === "cancelled" ? `Cancelled: ${b.cancelReason ?? "by you"}.` : "This request was declined."} {cancelNote(b)}</span></div>
         ) : (
           <div className="m-card" style={{ padding: 16 }}>
             <ol className="tline" style={{ listStyle: "none" }}>
@@ -544,10 +550,11 @@ export function MBooking({ id }: { id: string }) {
           <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="kv" style={{ fontSize: 13 }}><span>Quotation</span><Link href={`/bookings/${b.id}/quotation`} style={{ fontWeight: 600, color: "#00A896" }}>{b.quotation.ref}</Link></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Amount</span><b>{naira(b.quotation.amount)}</b></div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment ? `Paid · ${b.payment.ref}` : "In Alihome, after the job"}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{paymentLine(b)}</b></div>
           </div>
         ) : null}
-        {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? (
+        {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{HOLD_RULE}</span></div> : null}
+        {["awaiting_payment", "scheduled"].includes(b.status) ? (
           <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
         ) : null}
         {b.review ? (
@@ -558,8 +565,8 @@ export function MBooking({ id }: { id: string }) {
         ) : null}
         {!dead && b.status !== "completed" ? (
           <div style={{ display: "flex", justifyContent: "center", gap: 20 }}>
-            {["requested", "quoted", "scheduled"].includes(b.status) ? <Link href={`/help?booking=${b.id}&tab=cancel`} style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#D13438" }}>Cancel booking</Link> : null}
-            <Link href={`/help?booking=${b.id}`} style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#6B7A90" }}>Report a problem</Link>
+            {["requested", "quoted", "awaiting_payment", "scheduled"].includes(b.status) ? <Link href={`/help?booking=${b.id}&tab=cancel`} style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#D13438" }}>Cancel booking</Link> : null}
+            <Link href={`/help?booking=${b.id}`} style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#6B7A90" }}>{canDispute(b) ? "Not happy? Open a dispute" : "Report a problem"}</Link>
           </div>
         ) : null}
       </div>
@@ -567,8 +574,8 @@ export function MBooking({ id }: { id: string }) {
         <div className="m-card m-list" style={{ boxShadow: "none", border: "1px solid #EEF2F6" }}>
           <Row icon="chat" title="Message provider" href={`/messages?with=${p.id}`} />
           {b.quotation ? <Row icon="receipt" title="View quotation" href={`/bookings/${b.id}/quotation`} /> : null}
-          <Row icon="flag" title="Report a problem" href={`/help?booking=${b.id}`} />
-          {["requested", "quoted", "scheduled"].includes(b.status) ? <Row icon="close" title="Cancel booking" danger href={`/help?booking=${b.id}&tab=cancel`} /> : null}
+          <Row icon="flag" title={canDispute(b) ? "Open a dispute" : "Report a problem"} href={`/help?booking=${b.id}`} />
+          {["requested", "quoted", "awaiting_payment", "scheduled"].includes(b.status) ? <Row icon="close" title="Cancel booking" danger href={`/help?booking=${b.id}&tab=cancel`} /> : null}
         </div>
       </Sheet>
     </MScreen>
@@ -586,9 +593,8 @@ export function MPayment({ id }: { id: string }) {
   const b = db.bookings.find((x) => x.id === id && x.customerId === ME) ?? db.bookings.find((x) => x.customerId === ME && x.status === "awaiting_payment");
   if (!b || !b.quotation) return <NotFound what="payment" />;
   const p = getProvider(b.providerId);
-  const paid = b.status === "completed";
+  const paid = Boolean(b.payment);
   const payable = b.status === "awaiting_payment";
-  const confirmedAt = eventAt(b, "confirmed");
   const amount = b.quotation.amount;
 
   return (
@@ -596,7 +602,7 @@ export function MPayment({ id }: { id: string }) {
       label="Payment"
       bottom={
         paid ? (
-          <Link href={b.review ? `/bookings/${b.id}` : `/bookings/${b.id}/review`} className="btn p l pbtn">{b.review ? "View booking" : `Rate ${p.name.split(" ")[0]}`}</Link>
+          <Link href={`/bookings/${b.id}`} className="btn p l pbtn">View booking</Link>
         ) : payable ? (
           <button
             type="button"
@@ -609,7 +615,7 @@ export function MPayment({ id }: { id: string }) {
               setTimeout(() => {
                 pay(b.id, method);
                 setBusy(false);
-                toast("Payment successful. Receipt sent to your email.");
+                toast("Payment successful. Your job is booked.");
               }, 1500);
             }}
           >
@@ -626,11 +632,11 @@ export function MPayment({ id }: { id: string }) {
       <div className="m-body" style={{ paddingTop: 10, alignItems: "stretch" }}>
         <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 8 }}>
           <div style={{ width: 76, height: 76, borderRadius: "50%", background: "#E6F6F4", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 10px rgba(0,168,150,.08)" }}>
-            <Ic n="check" s={32} c="#00A896" w={2.6} />
+            <Ic n={paid ? "check" : "lock"} s={32} c="#00A896" w={2.6} />
           </div>
-          <h1 className="h2" style={{ marginTop: 10 }}>{paid ? "Payment received" : payable ? "Job completed" : "Nothing to pay yet"}</h1>
+          <h1 className="h2" style={{ marginTop: 10 }}>{paid ? "Payment received" : payable ? "Pay to book your job" : "Nothing to pay yet"}</h1>
           <p className="p" style={{ fontSize: 13 }}>
-            {paid ? `Paid ${naira(amount)} via Paystack · ${b.payment?.ref}` : payable ? `You confirmed the work on ${confirmedAt ? `${fmtShort(confirmedAt)}, ${fmtTime(confirmedAt)}` : "today"}. Pay the approved quotation to close the booking.` : "You pay only after you confirm the job is done."}
+            {paid ? (b.payment?.status === "held" ? `Your job is booked. ${HOLD_RULE}` : `Paid ${naira(amount)} via Paystack · ${b.payment?.ref}`) : payable ? `You accepted the quotation. ${HOLD_RULE}` : "You pay when you accept a quotation. Alihome holds it until you confirm the job is done."}
           </p>
         </div>
         <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -638,6 +644,7 @@ export function MPayment({ id }: { id: string }) {
           <div className="kv" style={{ fontSize: 14 }}><span>Provider</span><b>{p.name}</b></div>
           <div className="kv" style={{ fontSize: 14 }}><span>Quotation</span><b>{b.quotation.ref}</b></div>
           <div className="kv" style={{ fontSize: 14 }}><span>Booking</span><b>{b.id}</b></div>
+          {b.payment ? <div className="kv" style={{ fontSize: 14 }}><span>Payment</span><Badge label={PAYMENT_STATUS[b.payment.status].label} cls={PAYMENT_STATUS[b.payment.status].badge} /></div> : null}
           <div className="hr" />
           <div className="kv"><b style={{ fontSize: 15 }}>{paid ? "Total paid" : "Total to pay"}</b><b style={{ font: "800 22px/28px Plus Jakarta Sans" }}>{naira(amount)}</b></div>
         </div>
@@ -657,7 +664,7 @@ export function MPayment({ id }: { id: string }) {
               </div>
             </div>
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
-            <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Payments are processed securely by Paystack. Alihome never stores your card details.</span></div>
+            <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by Paystack. {REFUND_RULE}</span></div>
           </>
         ) : null}
       </div>
@@ -754,7 +761,7 @@ export function MReview({ id }: { id: string }) {
 /* ================= C14 Get help ================= */
 
 /** Any booking can be reported (a provider may ask for cash before the job is booked); these are listed first. */
-const STARTED = ["in_progress", "awaiting_payment", "completed", "scheduled"];
+const STARTED = ["in_progress", "disputed", "completed", "scheduled"];
 const PROBLEMS = ["Provider did not show up", "Work was incomplete or poor", "Damage to property", OFF_PLATFORM_REASON, "Something else"];
 const CANCEL = ["My plans changed", "Found another provider", "The date doesn't work anymore", "Something else"];
 
@@ -766,6 +773,7 @@ export function MHelp() {
   const [tab, setTab] = useState<"cancel" | "complaint">(params.get("tab") === "cancel" ? "cancel" : "complaint");
   const [bookingId, setBookingId] = useState(params.get("booking") ?? "");
   const [reason, setReason] = useState(params.get("reason") === "off-platform" ? OFF_PLATFORM_REASON : PROBLEMS[1]);
+  const [want, setWant] = useState<DisputeWant>("fix");
   const [cReason, setCReason] = useState(CANCEL[0]);
   const [details, setDetails] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
@@ -775,22 +783,29 @@ export function MHelp() {
   if (!ready) return <MLoading />;
 
   const mine = db.bookings.filter((b) => b.customerId === ME);
-  const options = tab === "cancel" ? mine.filter((b) => ["requested", "quoted", "scheduled"].includes(b.status)) : [...mine].sort((a, z) => Number(STARTED.includes(z.status)) - Number(STARTED.includes(a.status)));
+  const options = tab === "cancel" ? mine.filter((b) => ["requested", "quoted", "awaiting_payment", "scheduled"].includes(b.status)) : [...mine].sort((a, z) => Number(STARTED.includes(z.status)) - Number(STARTED.includes(a.status)));
   const b = options.find((x) => x.id === bookingId) ?? options[0];
   const p = b ? getProvider(b.providerId) : null;
   const myComplaints = db.complaints.filter((c) => db.bookings.some((b) => b.id === c.bookingId && b.customerId === ME));
+
+  /** Unhappy with a job whose payment is still held: the complaint becomes a dispute. */
+  const dispute = Boolean(b && tab === "complaint" && canDispute(b) && reason !== OFF_PLATFORM_REASON);
 
   const submit = () => {
     if (!b) return;
     if (tab === "complaint") {
       if (details.trim().length < 10) return setErr("Tell us what happened so we can help quickly.");
-      const id = complain({ bookingId: b.id, reason, details: details.trim(), photos });
+      const id = complain({ bookingId: b.id, reason, details: details.trim(), photos, want: dispute ? want : undefined });
+      if (dispute) {
+        toast(`Dispute ${id} opened. Your payment stays held.`);
+        return router.push(`/bookings/${b.id}`);
+      }
       toast(`Complaint ${id} submitted. We'll reply within 24 hours.`);
       setDetails("");
       setPhotos([]);
     } else {
       cancel(b.id, cReason);
-      toast(`${b.id} cancelled. Nothing was charged.`);
+      toast(`${b.id} cancelled. ${b.payment ? `${naira(b.payment.amount)} will be refunded.` : "Nothing was charged."}`);
       router.push("/bookings?tab=cancelled");
     }
   };
@@ -801,11 +816,11 @@ export function MHelp() {
       bottom={
         b ? (
           <button type="button" className="btn l" style={{ background: tab === "cancel" ? "#D13438" : "#0B1F3A", color: "#fff" }} onClick={submit}>
-            {tab === "cancel" ? "Cancel booking" : "Submit complaint"}
+            {tab === "cancel" ? "Cancel booking" : dispute ? "Open dispute" : "Submit complaint"}
           </button>
         ) : undefined
       }
-      bottomNote={b ? (tab === "cancel" ? "Cancelling before the job starts is free." : "Our support team replies by email and in-app.") : undefined}
+      bottomNote={b ? (tab === "cancel" ? b.payment ? `You get ${naira(b.payment.amount)} back in full.` : "Cancelling before the job starts is free." : dispute ? `${naira(b.payment!.amount)} stays held until we decide.` : "Our support team replies by email and in-app.") : undefined}
     >
       <AppBar title="Get help" back={b ? `/bookings/${b.id}` : "/account"} />
       <div className="m-body" style={{ paddingTop: 6 }}>
@@ -839,6 +854,19 @@ export function MHelp() {
                 })}
               </div>
             </div>
+            {dispute ? (
+              <div>
+                <span className="m-label">What would make it right?</span>
+                <div className="list" role="radiogroup" aria-label="What would make it right?">
+                  {(Object.keys(WANTS) as DisputeWant[]).map((w) => (
+                    <button key={w} type="button" role="radio" aria-checked={want === w} className={`row ${want === w ? "sel" : ""}`} style={{ height: 52 }} onClick={() => setWant(w)}>
+                      <span className={`radio2 ${want === w ? "a" : ""}`} aria-hidden="true" />
+                      <span style={{ font: "500 14px/20px Plus Jakarta Sans" }}>{WANTS[w]}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             {tab === "complaint" ? (
               <>
                 <div>
@@ -863,7 +891,7 @@ export function MHelp() {
               {myComplaints.map((c) => (
                 <li key={c.id} style={{ padding: "12px 16px", display: "flex", gap: 10, alignItems: "center" }}>
                   <div style={{ flex: 1 }}>
-                    <b style={{ font: "600 13px/18px Plus Jakarta Sans" }}>{c.id} · {c.reason}</b>
+                    <b style={{ font: "600 13px/18px Plus Jakarta Sans" }}>{c.id} · {c.reason}</b>{c.dispute ? <Link href={`/bookings/${c.bookingId}`} className="small" style={{ display: "block", color: "#00A896", fontWeight: 600 }}>View dispute</Link> : null}
                     <div className="small">{c.bookingId} · {fmtAgo(c.at)}</div>
                   </div>
                   <Badge label={c.status === "open" ? "Open" : c.status === "resolved" ? "Resolved" : "In review"} cls={c.status === "resolved" ? "b-gray" : "b-amber"} />

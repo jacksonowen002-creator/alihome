@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { DisputeCard } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { RemindPay } from "@/components/provider/remind-pay";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
@@ -13,7 +14,7 @@ import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } 
 import { NotificationList } from "@/components/mobile/customer/private";
 import { useCategories } from "@/lib/live";
 import type { Booking, ProviderService } from "@/lib/data/types";
-import { COMMISSION, PROVIDER_STATUS, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId } from "@/lib/data/view";
+import { COMMISSION, PROVIDER_STATUS, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { PRO, uid, useActions, useStore, walletSummary } from "@/lib/store";
 
@@ -157,10 +158,11 @@ function JobCard({ b }: { b: Booking }) {
   const today = new Date(b.date).toDateString() === new Date().toDateString();
   let action: React.ReactNode = null;
   if (b.status === "scheduled") action = <button type="button" className={`btn ${today ? "p" : "o"}`} style={{ height: 38 }} onClick={() => { startJob(b.id); toast(`Started ${b.title}. ${c.name.split(" ")[0]} has been notified.`); }}>Start job</button>;
-  else if (b.status === "in_progress" && !b.providerDoneAt) action = <button type="button" className="btn p" style={{ height: 38 }} onClick={() => { markDone(b.id); toast(`Marked done. ${c.name.split(" ")[0]} will confirm and pay in Alihome.`); }}>Mark as done</button>;
+  else if (b.status === "in_progress" && !b.providerDoneAt) action = <button type="button" className="btn p" style={{ height: 38 }} onClick={() => { markDone(b.id); toast(`Marked done. ${c.name.split(" ")[0]} will check the work and release the payment.`); }}>Mark as done</button>;
   else if (b.status === "in_progress") action = <RemindPay b={b} />;
   else if (b.status === "awaiting_payment") action = <RemindPay b={b} />;
-  else if (b.status === "completed") action = <b style={{ font: "700 13px/18px Plus Jakarta Sans", color: "#00877A" }}>+{naira(b.payment!.amount - b.payment!.commission)}</b>;
+  else if (b.status === "completed") action = <b style={{ font: "700 13px/18px Plus Jakarta Sans", color: "#00877A" }}>+{naira(providerNet(b.payment!))}</b>;
+  else if (b.status === "disputed") action = <Link href={`/provider/requests?id=${b.id}`} className="btn o" style={{ height: 38 }}>View dispute</Link>;
   return (
     <li className="m-card" style={{ padding: 16 }}>
       <Link href={`/provider/requests?id=${b.id}`} style={{ display: "flex", gap: 12, alignItems: "center" }}>
@@ -192,7 +194,7 @@ export function PJobs() {
   if (!ready) return <MLoading tabs="provider" />;
   const lists = {
     requests: jobs.filter((b) => b.status === "requested" || b.status === "quoted"),
-    upcoming: jobs.filter((b) => b.status === "scheduled" || b.status === "in_progress").sort((a, b) => a.date.localeCompare(b.date)),
+    upcoming: jobs.filter((b) => b.status === "scheduled" || b.status === "in_progress" || b.status === "disputed").sort((a, b) => a.date.localeCompare(b.date)),
     pay: jobs.filter((b) => b.status === "awaiting_payment"),
     done: jobs.filter((b) => b.status === "completed").sort((a, b) => b.date.localeCompare(a.date)),
   };
@@ -266,7 +268,7 @@ export function PRequest() {
   ) : b.status === "scheduled" ? (
     <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started"); }}>Start job</button>
   ) : b.status === "in_progress" && !b.providerDoneAt ? (
-    <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer pays in Alihome."); }}>Mark as done</button>
+    <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer checks and releases the payment."); }}>Mark as done</button>
   ) : (
     <Link href={`/provider/messages?with=${c.id}`} className="btn o l">Message {c.name.split(" ")[0]}</Link>
   );
@@ -288,6 +290,7 @@ export function PRequest() {
           {b.photos.length ? <div className="m-scroll-x" style={{ gap: 10, margin: 0, padding: 0 }}>{b.photos.map((src, i) => <div key={i} className="thumb" style={{ width: 64, height: 64, borderRadius: 12, backgroundImage: `url(${src})` }} />)}</div> : null}
           <div className="small">{b.address.line}</div>
         </div>
+        <DisputeCard b={b} role="provider" />
         {canQuote ? (
           <>
             <h2 className="m-sec-t" style={{ fontSize: 17 }}>Send official quotation</h2>
@@ -339,6 +342,7 @@ export function PRequest() {
             <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(b.quotation.amount * 0.9)}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(b.quotation.date)} · {fmtTime(b.quotation.date)}</b></div>
             {b.quotation.notes ? <p className="small" style={{ fontSize: 13 }}>{b.quotation.notes}</p> : null}
+            {b.payment ? <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment.status === "held" ? "Held by Alihome" : b.payment.status === "released" ? "Released to your wallet" : "Refunded to customer"}</b></div> : null}
             {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             <RemindPay b={b} />
           </div>
@@ -492,7 +496,7 @@ export function PWallet() {
   const [err, setErr] = useState("");
   if (!ready) return <MLoading tabs="provider" />;
   const w = walletSummary(db);
-  const latest = jobs.filter((b) => b.payment).sort((a, b) => b.payment!.at.localeCompare(a.payment!.at))[0];
+  const latest = jobs.filter((b) => b.payment?.status === "released").sort((a, b) => b.payment!.settledAt!.localeCompare(a.payment!.settledAt!))[0];
   const tx = p.wallet.filter((t) => t.ref !== "OPENING");
   const value = Number(amount.replace(/\D/g, "")) || 0;
 
@@ -513,8 +517,9 @@ export function PWallet() {
           <div style={{ position: "absolute", right: -50, top: -50, width: 180, height: 180, borderRadius: "50%", background: "rgba(255,255,255,.08)" }} />
           <div style={{ font: "500 13px/18px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>Available balance</div>
           <div style={{ font: "800 34px/42px Plus Jakarta Sans", letterSpacing: "-.02em" }}>{naira(w.available)}</div>
-          <div style={{ display: "flex", gap: 24, marginTop: 8, font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>
+          <div style={{ display: "flex", gap: 14, justifyContent: "space-between", marginTop: 8, font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.75)" }}>
             <div>Pending withdrawal<br /><b style={{ font: "700 14px/20px Plus Jakarta Sans", color: "#fff" }}>{naira(w.pending)}</b></div>
+            <div>Held by Alihome<br /><b style={{ font: "700 14px/20px Plus Jakarta Sans", color: "#fff" }}>{naira(w.held)}</b></div>
             <div>Earned this month<br /><b style={{ font: "700 14px/20px Plus Jakarta Sans", color: "#fff" }}>{naira(w.month)}</b></div>
           </div>
           <button type="button" className="btn l" style={{ background: "#fff", color: "#0B1F3A", width: "100%", marginTop: 16, position: "relative" }} onClick={() => { setAmount(""); setErr(""); setSheet(true); }}>
@@ -525,10 +530,10 @@ export function PWallet() {
         {latest ? (
           <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 8 }}>
             <b style={{ font: "700 13px/18px Plus Jakarta Sans" }}>Latest job · How your payout works</b>
-            <div className="kv" style={{ fontSize: 13 }}><span>Customer paid (via Paystack)</span><b>{naira(latest.payment!.amount)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Customer paid, then confirmed</span><b>{naira(latest.payment!.amount - (latest.payment!.refunded ?? 0))}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission 10%</span><b style={{ color: "#D13438" }}>−{naira(latest.payment!.commission)}</b></div>
             <div className="hr" />
-            <div className="kv" style={{ fontSize: 13 }}><span>Credited to wallet 90%</span><b style={{ color: "#00877A" }}>{naira(latest.payment!.amount - latest.payment!.commission)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Released to wallet 90%</span><b style={{ color: "#00877A" }}>{naira(providerNet(latest.payment!))}</b></div>
           </div>
         ) : null}
         <section>

@@ -4,6 +4,7 @@ import { Star, Verified } from "@/components/design/glyphs";
 import { Photo } from "@/components/design/photo";
 import { HeroBanner } from "@/components/site/hero-banner";
 import { LandingCategories } from "@/components/site/landing-categories";
+import { RegisteredBusiness } from "@/components/site/registered-business";
 import { offers, popular, steps, topProviders } from "@/lib/catalog";
 
 const H2 = { font: "800 26px/34px Plus Jakarta Sans", letterSpacing: "-.02em" } as const;
@@ -26,6 +27,7 @@ export function Landing() {
   return (
     <>
       <HeroBanner />
+      <div className="wrap" style={{ paddingTop: 32 }}><RegisteredBusiness /></div>
 
       <section className="wrap" style={{ paddingTop: 56 }} aria-labelledby="cat-h">
         <SectionHead id="cat-h" title="Service categories" href="/services" />
@@ -136,7 +138,7 @@ export function Landing() {
               <div className="sb">
                 <Ic n="shield" s={20} c="#E09E00" />
               </div>
-              <p>Providers never show fixed prices. You approve an official quotation and pay only after the job is done.</p>
+              <p>Providers never show fixed prices. You approve an official quotation and we hold your payment until the job is done.</p>
             </div>
           </div>
           <ol style={{ display: "flex", gap: 40, listStyle: "none" }}>

@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Alihome · Trusted home services in Lagos",
     short_name: "Alihome",
-    description: "Request trusted, ID-verified cleaners in Lagos. Free official quotations, pay after the job.",
+    description: "Request trusted, ID-verified cleaners in Lagos. Free official quotations, protected payments.",
     start_url: "/",
     display: "standalone",
     background_color: "#F7F9FB",

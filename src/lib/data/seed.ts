@@ -63,7 +63,8 @@ export function createSeed(nowDate = new Date()): DB {
       id: "AH-BK-1039", customerId: "ada", providerId: PRO, listingSlug: "sofa-upholstery-clean", title: "Sofa & upholstery clean",
       description: "Three-seater fabric sofa and two armchairs. Coffee stain on the middle cushion.", photos: ["/design/pop_sofa.jpg"], address: HOME, area: "Lekki", date: jobStart, status: "in_progress",
       quotation: { ref: "AH-QT-20466", amount: 32000, scope: "3-seater sofa, 2 armchairs, stain treatment", notes: "Quick-dry finish. Leather conditioning not included.", supplies: "Provided by Emeka", date: jobStart, validHours: 48, sentAt: at(-3, 11, 5), status: "accepted" },
-      events: [{ type: "requested", at: at(-3, 10, 2) }, { type: "quoted", at: at(-3, 11, 5) }, { type: "accepted", at: at(-3, 11, 40) }, { type: "on_the_way", at: onWay }, { type: "started", at: started }],
+      events: [{ type: "requested", at: at(-3, 10, 2) }, { type: "quoted", at: at(-3, 11, 5) }, { type: "accepted", at: at(-3, 11, 40) }, { type: "paid", at: at(-3, 11, 42) }, { type: "on_the_way", at: onWay }, { type: "started", at: started }],
+      payment: { ref: "PSK_7f3b21c4", amount: 32000, commission: 3200, method: "card", at: at(-3, 11, 42), status: "held" },
     },
     {
       id: "AH-BK-1036", customerId: "ada", providerId: "zainab-bello", listingSlug: "bathroom-tiles", title: "Bathroom & tiles",
@@ -72,10 +73,9 @@ export function createSeed(nowDate = new Date()): DB {
     },
     {
       id: "AH-BK-1031", customerId: "ada", providerId: "chinedu-eze", listingSlug: "office-workspace-cleaning", title: "Office cleaning",
-      description: "12-desk office, kitchenette and two washrooms. After 6 PM please.", photos: ["/design/office_clean.jpg"], address: OFFICE, area: "Victoria Island", date: at(-1, 18), status: "awaiting_payment",
-      quotation: { ref: "AH-QT-20412", amount: 60000, scope: "12 desks, meeting room, kitchenette, 2 washrooms", notes: "After-hours clean. Carpet shampoo not included.", supplies: "Provided by Chinedu", date: at(-1, 18), validHours: 48, sentAt: at(-5, 9, 30), status: "accepted" },
-      events: [{ type: "requested", at: at(-5, 8, 50) }, { type: "quoted", at: at(-5, 9, 30) }, { type: "accepted", at: at(-5, 10, 2) }, { type: "on_the_way", at: at(-1, 17, 40) }, { type: "started", at: at(-1, 18, 5) }, { type: "provider_done", at: at(-1, 21, 10) }, { type: "confirmed", at: at(-1, 21, 30) }],
-      providerDoneAt: at(-1, 21, 10),
+      description: "12-desk office, kitchenette and two washrooms. After 6 PM please.", photos: ["/design/office_clean.jpg"], address: OFFICE, area: "Victoria Island", date: at(2, 18), status: "awaiting_payment",
+      quotation: { ref: "AH-QT-20412", amount: 60000, scope: "12 desks, meeting room, kitchenette, 2 washrooms", notes: "After-hours clean. Carpet shampoo not included.", supplies: "Provided by Chinedu", date: at(2, 18), validHours: 48, sentAt: ago(300), status: "accepted" },
+      events: [{ type: "requested", at: ago(340) }, { type: "quoted", at: ago(300) }, { type: "accepted", at: ago(250) }],
     },
     // ---- Ada, history ----
     {
@@ -83,7 +83,7 @@ export function createSeed(nowDate = new Date()): DB {
       description: "Monthly office clean.", photos: [], address: OFFICE, area: "Victoria Island", date: at(-2, 18), status: "completed",
       quotation: { ref: "AH-QT-20398", amount: 32000, scope: "Monthly office clean", notes: "", supplies: "Provided by Chinedu", date: at(-2, 18), validHours: 48, sentAt: at(-6, 9), status: "accepted" },
       events: [{ type: "requested", at: at(-6, 8) }, { type: "quoted", at: at(-6, 9) }, { type: "accepted", at: at(-6, 9, 30) }, { type: "started", at: at(-2, 18, 2) }, { type: "confirmed", at: at(-1, 9) }, { type: "paid", at: at(-1, 9, 4) }],
-      payment: { ref: "PSK_7f3a8b10", amount: 32000, commission: 3200, method: "card", at: at(-1, 9, 4) },
+      payment: { ref: "PSK_7f3a8b10", amount: 32000, commission: 3200, status: "released", method: "card", at: at(-1, 9, 4) },
       review: { stars: 5, tags: ["On time", "Very thorough"], text: "Desks and kitchenette spotless. Same team every month, which we love.", photos: [], at: at(-1, 9, 10) },
     },
     {
@@ -91,14 +91,14 @@ export function createSeed(nowDate = new Date()): DB {
       description: "Guest bathroom deep clean.", photos: [], address: HOME, area: "Lekki", date: at(-3, 11), status: "completed",
       quotation: { ref: "AH-QT-20350", amount: 18500, scope: "1 bathroom, grout and glass", notes: "", supplies: "Provided by Zainab", date: at(-3, 11), validHours: 48, sentAt: at(-7, 12), status: "accepted" },
       events: [{ type: "requested", at: at(-7, 11) }, { type: "quoted", at: at(-7, 12) }, { type: "accepted", at: at(-7, 12, 20) }, { type: "started", at: at(-3, 11, 5) }, { type: "confirmed", at: at(-3, 14) }, { type: "paid", at: at(-3, 14, 3) }],
-      payment: { ref: "PSK_7f39e5d4", amount: 18500, commission: 1850, method: "transfer", at: at(-3, 14, 3) },
+      payment: { ref: "PSK_7f39e5d4", amount: 18500, commission: 1850, status: "released", method: "transfer", at: at(-3, 14, 3) },
     },
     {
       id: "AH-BK-1030", customerId: "ada", providerId: "tunde-bakare", listingSlug: "kitchen-deep-clean", title: "Kitchen deep clean",
       description: "Kitchen degreasing before Christmas cooking.", photos: [], address: HOME, area: "Lekki", date: at(-10, 10), status: "completed",
       quotation: { ref: "AH-QT-20301", amount: 22000, scope: "Kitchen, hob, hood, cabinets", notes: "", supplies: "Provided by Tunde", date: at(-10, 10), validHours: 48, sentAt: at(-13, 10), status: "accepted" },
       events: [{ type: "requested", at: at(-13, 9) }, { type: "quoted", at: at(-13, 10) }, { type: "accepted", at: at(-13, 10, 30) }, { type: "started", at: at(-10, 10, 2) }, { type: "confirmed", at: at(-10, 13) }, { type: "paid", at: at(-10, 13, 2) }],
-      payment: { ref: "PSK_7f38f041", amount: 22000, commission: 2200, method: "card", at: at(-10, 13, 2) },
+      payment: { ref: "PSK_7f38f041", amount: 22000, commission: 2200, status: "released", method: "card", at: at(-10, 13, 2) },
       review: { stars: 5, tags: ["Very thorough", "Good value"], text: "Hood and cabinets look new. Tunde was quick and careful.", photos: [], at: at(-10, 13, 30) },
     },
     {
@@ -106,7 +106,7 @@ export function createSeed(nowDate = new Date()): DB {
       description: "Regular clean.", photos: [], address: HOME, area: "Lekki", date: at(-28, 9), status: "completed",
       quotation: { ref: "AH-QT-20190", amount: 25000, scope: "3 bedrooms, 2 bathrooms", notes: "", supplies: "Provided by Adaeze", date: at(-28, 9), validHours: 48, sentAt: at(-30, 15), status: "accepted" },
       events: [{ type: "requested", at: at(-30, 14) }, { type: "quoted", at: at(-30, 15) }, { type: "accepted", at: at(-30, 16) }, { type: "started", at: at(-28, 9, 3) }, { type: "confirmed", at: at(-28, 13) }, { type: "paid", at: at(-28, 13, 1) }],
-      payment: { ref: "PSK_7f36aa02", amount: 25000, commission: 2500, method: "card", at: at(-28, 13, 1) },
+      payment: { ref: "PSK_7f36aa02", amount: 25000, commission: 2500, status: "released", method: "card", at: at(-28, 13, 1) },
       review: { stars: 5, tags: ["Friendly", "Left it spotless"], text: "Very thorough and polite. My kitchen has never looked this good!", photos: [], at: at(-28, 14) },
     },
     {
@@ -124,19 +124,21 @@ export function createSeed(nowDate = new Date()): DB {
       id: "AH-BK-1041", customerId: "bisi", providerId: PRO, listingSlug: "deep-home-cleaning", title: "Move-out cleaning",
       description: "2-bedroom apartment, landlord inspection on Monday.", photos: [], address: { label: "Home", line: "22 Glover Rd, Ikoyi", short: "Ikoyi" }, area: "Ikoyi", date: at(1, 8), status: "scheduled",
       quotation: { ref: "AH-QT-20477", amount: 60000, scope: "2 bedrooms, cupboards, windows, kitchen", notes: "Inside oven and fridge included.", supplies: "Provided by Emeka", date: at(1, 8), validHours: 48, sentAt: at(-2, 13), status: "accepted" },
-      events: [{ type: "requested", at: at(-2, 11) }, { type: "quoted", at: at(-2, 13) }, { type: "accepted", at: at(-2, 14, 10) }],
+      events: [{ type: "requested", at: at(-2, 11) }, { type: "quoted", at: at(-2, 13) }, { type: "accepted", at: at(-2, 14, 10) }, { type: "paid", at: at(-2, 14, 12) }],
+      payment: { ref: "PSK_7f3a77e0", amount: 60000, commission: 6000, method: "transfer", at: at(-2, 14, 12), status: "held" },
     },
     {
       id: "AH-BK-1040", customerId: "ngozi", providerId: PRO, listingSlug: "deep-home-cleaning", title: "Office cleaning",
-      description: "Small studio office, 6 desks.", photos: [], address: { label: "Office", line: "15 Kofo Abayomi St, Victoria Island", short: "V.I." }, area: "Victoria Island", date: at(3, 7), status: "scheduled",
+      description: "Small studio office, 6 desks.", photos: [], address: { label: "Office", line: "15 Kofo Abayomi St, Victoria Island", short: "V.I." }, area: "Victoria Island", date: at(3, 7), status: "awaiting_payment",
       quotation: { ref: "AH-QT-20470", amount: 28000, scope: "6 desks, washroom, kitchenette", notes: "", supplies: "Provided by Emeka", date: at(3, 7), validHours: 48, sentAt: at(-2, 16), status: "accepted" },
       events: [{ type: "requested", at: at(-2, 15) }, { type: "quoted", at: at(-2, 16) }, { type: "accepted", at: at(-2, 17) }],
     },
     {
       id: "AH-BK-1037", customerId: "tolu", providerId: PRO, listingSlug: "sofa-upholstery-clean", title: "Sofa cleaning",
-      description: "L-shaped fabric sofa.", photos: [], address: { label: "Home", line: "3 Abraham Adesanya Rd, Ajah", short: "Ajah" }, area: "Ajah", date: at(-6, 10), status: "awaiting_payment",
+      description: "L-shaped fabric sofa.", photos: [], address: { label: "Home", line: "3 Abraham Adesanya Rd, Ajah", short: "Ajah" }, area: "Ajah", date: at(-6, 10), status: "disputed",
       quotation: { ref: "AH-QT-20455", amount: 32000, scope: "L-shaped sofa, 6 seats", notes: "", supplies: "Provided by Emeka", date: at(-6, 10), validHours: 48, sentAt: at(-8, 10), status: "accepted" },
-      events: [{ type: "requested", at: at(-8, 9) }, { type: "quoted", at: at(-8, 10) }, { type: "accepted", at: at(-8, 11) }, { type: "started", at: at(-6, 10, 5) }, { type: "provider_done", at: at(-6, 13) }, { type: "confirmed", at: at(-6, 14) }],
+      events: [{ type: "requested", at: at(-8, 9) }, { type: "quoted", at: at(-8, 10) }, { type: "accepted", at: at(-8, 11) }, { type: "paid", at: at(-8, 11, 4) }, { type: "started", at: at(-6, 10, 5) }, { type: "provider_done", at: at(-6, 13) }, { type: "disputed", at: at(-5, 9, 40) }],
+      payment: { ref: "PSK_7f39b8d2", amount: 32000, commission: 3200, method: "card", at: at(-8, 11, 4), status: "held" },
       providerDoneAt: at(-6, 13),
     },
     {
@@ -144,7 +146,7 @@ export function createSeed(nowDate = new Date()): DB {
       description: "3-bedroom flat.", photos: [], address: { label: "Home", line: "9 Fola Osibo Rd, Lekki Phase 1", short: "Lekki Phase 1" }, area: "Lekki", date: at(-2, 9), status: "completed",
       quotation: { ref: "AH-QT-20420", amount: 45000, scope: "3 bedrooms, 2 bathrooms", notes: "", supplies: "Provided by Emeka", date: at(-2, 9), validHours: 48, sentAt: at(-4, 10), status: "accepted" },
       events: [{ type: "requested", at: at(-4, 9) }, { type: "quoted", at: at(-4, 10) }, { type: "accepted", at: at(-4, 11) }, { type: "started", at: at(-2, 9, 2) }, { type: "provider_done", at: at(-2, 13) }, { type: "confirmed", at: at(-2, 13, 30) }, { type: "paid", at: at(-2, 13, 32) }],
-      payment: { ref: "PSK_7f3a9c21", amount: 45000, commission: 4500, method: "card", at: at(-2, 13, 32) },
+      payment: { ref: "PSK_7f3a9c21", amount: 45000, commission: 4500, status: "released", method: "card", at: at(-2, 13, 32) },
       review: { stars: 5, tags: ["On time", "Left it spotless"], text: "Emeka and his partner were done in four hours and the flat smells amazing.", photos: [], at: at(-2, 15) },
     },
     {
@@ -152,9 +154,19 @@ export function createSeed(nowDate = new Date()): DB {
       description: "Two-seater and ottoman.", photos: [], address: { label: "Home", line: "4 Admiralty Rd, Lekki Phase 1", short: "Lekki Phase 1" }, area: "Lekki", date: at(-6, 11), status: "completed",
       quotation: { ref: "AH-QT-20402", amount: 22000, scope: "2-seater, ottoman", notes: "", supplies: "Provided by Emeka", date: at(-6, 11), validHours: 48, sentAt: at(-8, 12), status: "accepted" },
       events: [{ type: "requested", at: at(-8, 11) }, { type: "quoted", at: at(-8, 12) }, { type: "accepted", at: at(-8, 13) }, { type: "started", at: at(-6, 11) }, { type: "confirmed", at: at(-6, 14) }, { type: "paid", at: at(-6, 14, 2) }],
-      payment: { ref: "PSK_7f39a112", amount: 22000, commission: 2200, method: "transfer", at: at(-6, 14, 2) },
+      payment: { ref: "PSK_7f39a112", amount: 22000, commission: 2200, status: "released", method: "transfer", at: at(-6, 14, 2) },
     },
   ];
+
+  // Finished jobs: paid when the quotation was accepted, released when the customer confirmed.
+  for (const b of bookings) {
+    if (b.status !== "completed" || !b.payment) continue;
+    const accepted = b.events.findIndex((e) => e.type === "accepted");
+    const paidAt = new Date(new Date(b.events[accepted].at).getTime() + 2 * 6e4).toISOString();
+    b.payment = { ...b.payment, at: paidAt, settledAt: b.payment.at, status: "released" };
+    b.events = b.events.map((e) => (e.type === "paid" ? { ...e, type: "released" as const } : e));
+    b.events.splice(accepted + 1, 0, { type: "paid", at: paidAt });
+  }
 
   const tid = (c: string, p: string) => `${c}__${p}`;
   const threads: Thread[] = [
@@ -188,17 +200,17 @@ export function createSeed(nowDate = new Date()): DB {
     msg(T("ada", "zainab-bello"), "customer", at(-2, 16, 20), { text: "Hi Zainab, two bathrooms with limescale on the shower glass. Can you quote?" }),
     msg(T("ada", "zainab-bello"), "provider", at(-2, 17, 2), { text: "I can come on Monday morning. I'll confirm the price after checking your photos." }),
 
-    msg(T("ada", "chinedu-eze"), "provider", at(-1, 21, 10), { text: "All done. Desks, kitchenette and both washrooms are clean." }),
-    msg(T("ada", "chinedu-eze"), "customer", at(-1, 21, 30), { text: "Looks great, thank you! Paying shortly." }),
+    msg(T("ada", "chinedu-eze"), "provider", ago(300), { kind: "quote", bookingId: "AH-BK-1031" }),
+    msg(T("ada", "chinedu-eze"), "customer", ago(250), { text: "Accepted, thank you! Paying shortly." }),
 
-    msg(T("ada", "tunde-bakare"), "provider", at(-10, 13, 3), { text: "Thanks for the payment!" }),
+    msg(T("ada", "tunde-bakare"), "provider", at(-10, 13, 3), { text: "Thanks for confirming, the payment is in my wallet!" }),
 
     msg(T("kunle", PRO), "customer", at(-1, 15, 12), { text: "Hi Emeka, the painters just finished. Can you do a full post-renovation clean on Wednesday?" }),
     msg(T("kunle", PRO), "provider", at(-1, 15, 40), { text: "Yes I can. How many bathrooms and is there paint on the floor tiles?" }),
     msg(T("kunle", PRO), "customer", ago(95), { text: "Three bathrooms. Some drips on the tiles near the stairs." }),
 
     msg(T("bisi", PRO), "provider", at(-2, 14, 15), { text: "Thanks Bisi, see you on the day at 8 AM." }),
-    msg(T("tolu", PRO), "provider", at(-6, 13, 5), { text: "Sofa is done. Please confirm and pay in the app when you're happy." }),
+    msg(T("tolu", PRO), "provider", at(-6, 13, 5), { text: "Sofa is done. Please check it and confirm in the app when you're happy." }),
   ];
 
   messages.sort((a, b) => a.at.localeCompare(b.at));
@@ -207,8 +219,8 @@ export function createSeed(nowDate = new Date()): DB {
     { id: "n1", audience: "customer", kind: "quote", title: "New quotation from Adaeze", body: "₦45,000 for Deep home cleaning. Review and accept.", at: ago(120), read: false, href: "/bookings/AH-BK-1042/quotation" },
     { id: "n2", audience: "customer", kind: "message", title: "Emeka sent you a photo", body: "“Done with the first sofa, see the result.”", at: ago(18), read: false, href: `/messages?with=${PRO}` },
     { id: "n3", audience: "customer", kind: "booking", title: "Job started", body: `Emeka started your Sofa & upholstery clean at ${startedLabel}.`, at: started, read: true, href: "/bookings/AH-BK-1039" },
-    { id: "n4", audience: "customer", kind: "payment", title: "Payment received", body: "₦32,000 paid to Chinedu Eze via Paystack. Receipt sent to your email.", at: at(-1, 9, 4), read: true, href: "/bookings/AH-BK-1033" },
-    { id: "n5", audience: "customer", kind: "booking", title: "Job done, payment due", body: "Chinedu finished your Office cleaning. Pay ₦60,000 to close the booking.", at: at(-1, 21, 30), read: true, href: "/checkout?booking=AH-BK-1031" },
+    { id: "n4", audience: "customer", kind: "payment", title: "Payment released", body: "You confirmed the job. ₦32,000 for Office cleaning was released for Chinedu Eze.", at: at(-1, 9, 4), read: true, href: "/bookings/AH-BK-1033" },
+    { id: "n5", audience: "customer", kind: "booking", title: "Pay to book your job", body: "Pay ₦60,000 for Office cleaning. Alihome holds it until you confirm the job is done.", at: ago(250), read: true, href: "/checkout?booking=AH-BK-1031" },
     { id: "n6", audience: "customer", kind: "offer", title: "15% off your next deep clean", body: "Limited offer for Lagos customers this week.", at: at(-2, 10), read: true, href: "/services?type=deep" },
     { id: "n7", audience: "customer", kind: "review", title: "Rate your last service", body: "How was Zainab's bathroom clean?", at: at(-3, 15), read: true, href: "/bookings/AH-BK-1024/review" },
 
@@ -221,8 +233,8 @@ export function createSeed(nowDate = new Date()): DB {
   // Wallet: earnings from paid jobs (90%) plus withdrawals; an opening balance keeps the
   // available balance at a realistic ₦182,700 on first load.
   const earnings: WalletTx[] = bookings
-    .filter((b) => b.providerId === PRO && b.payment)
-    .map((b) => ({ id: `tx-${b.id}`, kind: "earning", title: `${b.title} · ${customers.find((c) => c.id === b.customerId)!.name.split(" ")[0]} ${customers.find((c) => c.id === b.customerId)!.name.split(" ")[1][0]}.`, ref: b.id, amount: b.payment!.amount - b.payment!.commission, gross: b.payment!.amount, commission: b.payment!.commission, at: b.payment!.at, status: "credited" }));
+    .filter((b) => b.providerId === PRO && b.payment?.status === "released")
+    .map((b) => ({ id: `tx-${b.id}`, kind: "earning", title: `${b.title} · ${customers.find((c) => c.id === b.customerId)!.name.split(" ")[0]} ${customers.find((c) => c.id === b.customerId)!.name.split(" ")[1][0]}.`, ref: b.id, amount: b.payment!.amount - b.payment!.commission, gross: b.payment!.amount, commission: b.payment!.commission, at: b.payment!.settledAt!, status: "credited" }));
   const withdrawals: WalletTx[] = [
     { id: "WD-0192", kind: "withdrawal", title: "To GTBank ••4821", ref: "WD-0192", amount: -120000, at: at(-4, 12), status: "pending" },
     { id: "WD-0177", kind: "withdrawal", title: "To GTBank ••4821", ref: "WD-0177", amount: -95000, at: at(-12, 10), status: "paid" },

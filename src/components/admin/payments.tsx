@@ -5,7 +5,7 @@ import { Verified } from "@/components/design/glyphs";
 import { Ic, type IconName } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
-import { fmtShort, fmtTime, naira } from "@/lib/data/view";
+import { PAYMENT_STATUS, fmtShort, fmtTime, naira, netPaid, providerNet } from "@/lib/data/view";
 import { useActions, useStore } from "@/lib/store";
 
 type Row = { id: string; name: string; avatar?: string; bank: string; amount: number; status: "pending" | "approved" | "paid" | "rejected"; at: string };
@@ -21,7 +21,11 @@ export function AdminPayments() {
   const paid = db.bookings.filter((b) => b.payment).sort((a, b) => b.payment!.at.localeCompare(a.payment!.at));
   const rows = paid.filter((b) => matches(q, b.payment!.ref, b.id, db.customers.find((c) => c.id === b.customerId)!.name, getProvider(b.providerId).name));
   const histGmv = db.admin.history.reduce((s, h) => s + h.gmv, 0) + 5_120_000;
-  const gmv = histGmv + paid.reduce((s, b) => s + b.payment!.amount, 0);
+  const gmv = histGmv + paid.reduce((s, b) => s + netPaid(b.payment), 0);
+  const released = paid.filter((b) => b.payment!.status === "released");
+  const held = paid.filter((b) => b.payment!.status === "held");
+  const commission = histGmv * 0.1 + released.reduce((s, b) => s + b.payment!.commission, 0);
+  const toProviders = histGmv * 0.9 + released.reduce((s, b) => s + providerNet(b.payment!), 0);
 
   // Emeka's withdrawals live in his wallet; other providers' in the admin queue.
   const emeka: Row[] = db.provider.wallet
@@ -35,8 +39,9 @@ export function AdminPayments() {
 
   const stats: { label: string; value: string; sub: string; icon: IconName; bg: string; fg: string }[] = [
     { label: "Verified payments", value: `₦${(gmv / 1e6).toFixed(1)}M`, sub: `Latest ${paid.length} listed below`, icon: "card", bg: "#EAF1FC", fg: "#2D6CDF" },
-    { label: "Commission (10%)", value: `₦${(gmv / 1e7).toFixed(2)}M`, sub: "Kept by Alihome", icon: "trend", bg: "#FFF4D6", fg: "#C98A00" },
-    { label: "Credited to providers (90%)", value: `₦${((gmv * 0.9) / 1e6).toFixed(1)}M`, sub: "Wallet credits", icon: "wallet", bg: "#E6F6F4", fg: "#00A896" },
+    { label: "Held by Alihome", value: naira(held.reduce((s, b) => s + b.payment!.amount, 0)), sub: `${held.length} job${held.length === 1 ? "" : "s"} not confirmed yet`, icon: "lock", bg: "#FFF4D6", fg: "#C98A00" },
+    { label: "Commission (10%)", value: `₦${(commission / 1e6).toFixed(2)}M`, sub: "Kept by Alihome", icon: "trend", bg: "#FFF4D6", fg: "#C98A00" },
+    { label: "Released (90%)", value: `₦${(toProviders / 1e6).toFixed(1)}M`, sub: "Provider wallets", icon: "wallet", bg: "#E6F6F4", fg: "#00A896" },
     { label: "Withdrawals pending", value: naira(pendingTotal), sub: `${queue.length} request${queue.length === 1 ? "" : "s"}`, icon: "clock", bg: "#FDECEC", fg: "#D13438" },
   ];
 
@@ -47,9 +52,9 @@ export function AdminPayments() {
 
   return (
     <>
-      <AdminHead title="Payments & withdrawals" sub="Customer payments, 10% commission and provider payouts.">
+      <AdminHead title="Payments & withdrawals" sub="Held payments, 10% commission and provider payouts.">
         <a className="sbtn o" style={{ height: 40, padding: "0 16px", fontSize: 13 }} href="https://dashboard.paystack.com" target="_blank" rel="noopener noreferrer"><Ic n="card" s={16} c="#0B1F3A" />Paystack dashboard</a>
-        <button type="button" className="sbtn o" style={{ height: 40, padding: "0 16px", fontSize: 13 }} onClick={() => downloadCsv("alihome-payments.csv", [["Reference", "Booking", "Date", "Customer", "Provider", "Method", "Amount", "Commission", "Provider 90%"], ...paid.map((b) => [b.payment!.ref, b.id, b.payment!.at.slice(0, 16), db.customers.find((c) => c.id === b.customerId)!.name, getProvider(b.providerId).name, b.payment!.method, b.payment!.amount, b.payment!.commission, b.payment!.amount - b.payment!.commission])])}>
+        <button type="button" className="sbtn o" style={{ height: 40, padding: "0 16px", fontSize: 13 }} onClick={() => downloadCsv("alihome-payments.csv", [["Reference", "Booking", "Date", "Customer", "Provider", "Method", "Amount", "Refunded", "Commission", "Provider 90%", "Status"], ...paid.map((b) => [b.payment!.ref, b.id, b.payment!.at.slice(0, 16), db.customers.find((c) => c.id === b.customerId)!.name, getProvider(b.providerId).name, b.payment!.method, b.payment!.amount, b.payment!.refunded ?? 0, b.payment!.commission, providerNet(b.payment!), b.payment!.status])])}>
           <Ic n="download" s={16} c="#0B1F3A" />
           Export
         </button>
@@ -73,7 +78,7 @@ export function AdminPayments() {
             <div className="small">Server-side verified via webhook + verify API</div>
           </div>
           <table className="tight">
-            <thead><tr><th>Reference</th><th>Customer</th><th>Provider</th><th>Amount</th><th>Commission 10%</th><th>Provider 90%</th></tr></thead>
+            <thead><tr><th>Reference</th><th>Customer</th><th>Provider</th><th>Amount</th><th>Fee 10%</th><th>Provider</th></tr></thead>
             <tbody>
               {rows.map((b) => (
                 <tr key={b.id}>
@@ -84,9 +89,9 @@ export function AdminPayments() {
                   </td>
                   <td>{db.customers.find((c) => c.id === b.customerId)!.name}</td>
                   <td>{getProvider(b.providerId).name}</td>
-                  <td><b>{naira(b.payment!.amount)}</b></td>
+                  <td><b>{naira(b.payment!.amount)}</b><div style={{ marginTop: 4 }}><span className={`badge ${PAYMENT_STATUS[b.payment!.status].badge}`}>{b.payment!.status === "held" ? "Held" : PAYMENT_STATUS[b.payment!.status].label}</span></div>{b.payment!.refunded && b.payment!.status === "released" ? <div className="small">Refund<br />−{naira(b.payment!.refunded)}</div> : null}</td>
                   <td>{naira(b.payment!.commission)}</td>
-                  <td style={{ color: "#00877A", fontWeight: 600 }}>{naira(b.payment!.amount - b.payment!.commission)}</td>
+                  <td style={{ color: "#00877A", fontWeight: 600 }}>{naira(providerNet(b.payment!))}</td>
                 </tr>
               ))}
               {rows.length === 0 ? <tr><td colSpan={6} className="p">No payments match.</td></tr> : null}

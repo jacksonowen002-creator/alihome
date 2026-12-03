@@ -5,8 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
 import { getProvider } from "@/lib/catalog";
-import { eventAt, fmtShort, fmtTime, naira } from "@/lib/data/view";
-import { CUSTOMER_PAY_RULE, reportHref } from "@/lib/policy";
+import { PAYMENT_STATUS, fmtShort, fmtTime, naira } from "@/lib/data/view";
+import { CUSTOMER_PAY_RULE, HOLD_RULE, REFUND_RULE, reportHref } from "@/lib/policy";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 const METHODS: { id: "card" | "transfer" | "ussd"; label: string; icon: IconName }[] = [
@@ -27,22 +27,21 @@ export function Checkout() {
 
   const mine = state.db.bookings.filter((b) => b.customerId === ME);
   const b = mine.find((x) => x.id === params.get("booking")) ?? mine.find((x) => x.status === "awaiting_payment");
-  if (!b || !b.quotation || !["awaiting_payment", "completed"].includes(b.status)) {
+  if (!b || !b.quotation || (b.status !== "awaiting_payment" && !b.payment)) {
     return (
       <div style={{ display: "flex", justifyContent: "center", paddingTop: 96, paddingBottom: 96 }}>
         <div className="wcard shadow" style={{ width: 560, padding: 40, display: "flex", flexDirection: "column", alignItems: "center", gap: 14, textAlign: "center" }}>
           <div className="ibox" style={{ width: 60, height: 60, borderRadius: "50%" }}><Ic n="shieldClock" s={26} c="#00A896" /></div>
           <h1 className="h2" style={{ fontSize: 24 }}>Nothing to pay yet</h1>
-          <p className="p">You pay only after the job is done. Accept the quotation, let the provider finish, then confirm completion from My bookings.</p>
+          <p className="p">You pay when you accept a quotation. Alihome holds the money until you confirm the job is done.</p>
           <Link href="/bookings" className="btn p l pbtn" style={{ padding: "0 28px", marginTop: 6 }}>Go to My bookings</Link>
         </div>
       </div>
     );
   }
   const p = getProvider(b.providerId);
-  const paid = b.status === "completed";
+  const paid = Boolean(b.payment);
   const amount = b.quotation.amount;
-  const confirmed = eventAt(b, "confirmed");
 
   return (
     <div style={{ display: "flex", justifyContent: "center", paddingTop: 96, paddingBottom: 96 }}>
@@ -58,12 +57,12 @@ export function Checkout() {
           <section className="wcard shadow" style={{ flex: 1, padding: 32, display: "flex", flexDirection: "column", gap: 18 }} aria-labelledby="co-h">
             <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
               <div style={{ width: 60, height: 60, flex: "none", borderRadius: "50%", background: "#E6F6F4", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: "0 0 0 8px rgba(0,168,150,.08)" }}>
-                <Ic n="check" s={28} c="#00A896" w={2.6} />
+                <Ic n={paid ? "check" : "lock"} s={28} c="#00A896" w={2.6} />
               </div>
               <div>
-                <h1 id="co-h" className="h2" style={{ fontSize: 24 }}>{paid ? "Payment received" : "Job completed"}</h1>
+                <h1 id="co-h" className="h2" style={{ fontSize: 24 }}>{paid ? "Payment received" : "Pay to book your job"}</h1>
                 <p className="p" style={{ fontSize: 14 }}>
-                  {paid ? `Paid ${naira(amount)} via Paystack. Reference ${b.payment?.ref}. Your booking is closed.` : `You confirmed the work on ${confirmed ? `${fmtShort(confirmed)}, ${fmtTime(confirmed)}` : "today"}. Pay the approved quotation to close the booking.`}
+                  {paid ? (b.payment?.status === "held" ? `Your job is booked. ${HOLD_RULE}` : `Paid via Paystack. Reference ${b.payment?.ref}.`) : `You accepted the quotation. ${HOLD_RULE}`}
                 </p>
               </div>
             </div>
@@ -86,8 +85,10 @@ export function Checkout() {
                 <div className="kv" style={{ fontSize: 13 }}><span>Reference</span><b>{b.payment?.ref}</b></div>
                 <div className="kv" style={{ fontSize: 13 }}><span>Method</span><b style={{ textTransform: "capitalize" }}>Paystack · {b.payment?.method}</b></div>
                 <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{b.payment ? `${fmtShort(b.payment.at)}, ${fmtTime(b.payment.at)}` : ""}</b></div>
+                <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${PAYMENT_STATUS[b.payment!.status].badge}`}><i />{PAYMENT_STATUS[b.payment!.status].label}</span></div>
+                {b.payment?.refunded ? <div className="kv" style={{ fontSize: 13 }}><span>Refunded</span><b>{naira(b.payment.refunded)}</b></div> : null}
                 <button type="button" className="btn o l" onClick={() => window.print()}><Ic n="download" s={18} c="#0B1F3A" />Download receipt</button>
-                <Link href={`/bookings/${b.id}`} className="btn p l pbtn">{b.review ? "View booking" : `Rate ${p.name.split(" ")[0]}`}</Link>
+                <Link href={`/bookings/${b.id}`} className="btn p l pbtn">View booking</Link>
               </>
             ) : (
               <>
@@ -106,7 +107,7 @@ export function Checkout() {
                   ))}
                 </div>
                 <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
-                <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Payments are processed securely by Paystack. Alihome never stores your card details.</span></div>
+                <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by Paystack. {REFUND_RULE}</span></div>
                 <button
                   type="button"
                   className="btn p l pbtn"
@@ -118,7 +119,7 @@ export function Checkout() {
                     setTimeout(() => {
                       pay(b.id, method);
                       setBusy(false);
-                      toast("Payment successful. Receipt sent to your email.");
+                      toast("Payment successful. Your job is booked.");
                     }, 1500);
                   }}
                 >

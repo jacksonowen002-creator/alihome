@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Ic } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
-import { naira } from "@/lib/data/view";
+import { naira, netPaid } from "@/lib/data/view";
 import { useActions, useStore } from "@/lib/store";
 
 type Sort = "spend" | "bookings" | "name";
@@ -26,7 +26,7 @@ export function AdminCustomers() {
           ...c,
           bookings: mine.length,
           active: mine.filter((b) => !["completed", "cancelled", "declined"].includes(b.status)).length,
-          spend: mine.reduce((s, b) => s + (b.payment?.amount ?? 0), 0),
+          spend: mine.reduce((s, b) => s + netPaid(b.payment), 0),
           complaints: db.complaints.filter((x) => mine.some((b) => b.id === x.bookingId)).length,
           blocked: db.admin.blocked.includes(c.id),
         };

@@ -30,10 +30,11 @@ export type Address = {
 export type BookingStatus =
   | "requested" // customer sent a request, waiting for a quotation
   | "quoted" // official quotation sent, waiting for the customer
-  | "scheduled" // quotation accepted, job booked
+  | "awaiting_payment" // quotation accepted, customer must pay to book the job
+  | "scheduled" // paid, money held by Alihome, job booked
   | "in_progress" // provider started the job
-  | "awaiting_payment" // customer confirmed completion, payment due
-  | "completed" // paid through Paystack
+  | "disputed" // customer is unhappy with the work; money stays held until Alihome decides
+  | "completed" // customer confirmed (or dispute decided); provider share released
   | "cancelled" // cancelled by the customer or admin
   | "declined"; // quotation or request declined
 
@@ -49,10 +50,23 @@ export type Quotation = {
   status: "pending" | "accepted" | "declined";
 };
 
-export type BookingEventType = "requested" | "quoted" | "accepted" | "on_the_way" | "started" | "provider_done" | "confirmed" | "paid" | "cancelled" | "declined" | "reviewed";
+export type BookingEventType = "requested" | "quoted" | "accepted" | "on_the_way" | "started" | "provider_done" | "confirmed" | "paid" | "cancelled" | "declined" | "reviewed" | "disputed" | "released" | "refunded" | "fix_agreed";
 export type BookingEvent = { type: BookingEventType; at: ISO; note?: string };
 
-export type Payment = { ref: string; amount: number; commission: number; method: "card" | "transfer" | "ussd"; at: ISO };
+/**
+ * Money is held by Alihome from payment until the customer confirms the job (or a dispute is decided).
+ * `commission` is 10% of what is not refunded; the provider gets amount − refunded − commission.
+ */
+export type Payment = {
+  ref: string;
+  amount: number;
+  commission: number;
+  method: "card" | "transfer" | "ussd";
+  at: ISO;
+  status: "held" | "released" | "refunded";
+  refunded?: number; // set when part or all of it went back to the customer
+  settledAt?: ISO; // when it was released or refunded
+};
 
 export type Review = { stars: number; tags: string[]; text: string; photos: string[]; at: ISO; hidden?: boolean; flagged?: boolean };
 
@@ -73,7 +87,7 @@ export type Booking = {
   payment?: Payment;
   review?: Review;
   providerDoneAt?: ISO;
-  payRemindedAt?: ISO; // last time the provider asked for payment in Alihome
+  payRemindedAt?: ISO; // last time the provider sent a payment or confirmation reminder
   cancelReason?: string;
 };
 
@@ -122,6 +136,15 @@ export type WalletTx = {
   status: "credited" | "pending" | "paid" | "rejected";
 };
 
+export type DisputeWant = "fix" | "partial" | "full";
+export type DisputeDecision = "release" | "fix" | "partial" | "full";
+/** Present when the complaint was opened on a job whose payment is still held. */
+export type Dispute = {
+  want: DisputeWant;
+  response?: { text: string; photos: string[]; at: ISO };
+  decision?: { type: DisputeDecision; refund: number; note: string; at: ISO; by: "admin" | "customer" };
+};
+
 export type Complaint = {
   id: ID;
   bookingId: ID;
@@ -132,6 +155,7 @@ export type Complaint = {
   at: ISO;
   notes?: { who: string; at: ISO; text: string }[];
   refund?: number;
+  dispute?: Dispute;
 };
 
 export type ProviderService = {

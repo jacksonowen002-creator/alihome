@@ -5,7 +5,7 @@ import { ClientRedirect } from "@/components/redirect";
 
 export const metadata: Metadata = {
   title: "Welcome",
-  description: "Trusted, ID-verified cleaners in Lagos. Official quotations and payment only after the job is done.",
+  description: "Trusted, ID-verified cleaners in Lagos. Official quotations and payments held until the job is done.",
   alternates: { canonical: "/" },
 };
 

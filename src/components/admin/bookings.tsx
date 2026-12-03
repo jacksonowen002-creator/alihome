@@ -1,21 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Ic } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
 import type { Booking, BookingStatus } from "@/lib/data/types";
-import { CUSTOMER_STATUS, fmtClock, fmtDay, fmtShort, fmtTime, naira, threadId, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, PAYMENT_STATUS, fmtClock, fmtDay, fmtShort, fmtTime, naira, openDispute, providerNet, threadId, timeline } from "@/lib/data/view";
 import { useActions, useStore } from "@/lib/store";
 
 const FILTERS: { id: "all" | BookingStatus | "dead"; label: string }[] = [
   { id: "all", label: "All statuses" },
   { id: "requested", label: "Quote pending" },
   { id: "quoted", label: "Quote sent" },
+  { id: "awaiting_payment", label: "Awaiting payment" },
   { id: "scheduled", label: "Scheduled" },
   { id: "in_progress", label: "In progress" },
-  { id: "awaiting_payment", label: "Awaiting payment" },
+  { id: "disputed", label: "Disputed" },
   { id: "completed", label: "Completed" },
   { id: "dead", label: "Cancelled / declined" },
 ];
@@ -27,7 +29,7 @@ export function AdminBookings() {
   const params = useSearchParams();
   const q = useAdminSearch();
   const { state } = useStore();
-  const { adminCancelBooking, toast } = useActions();
+  const { adminCancelBooking, adminRelease, toast } = useActions();
   const db = state.db;
   const quotesView = params.get("view") === "quotes";
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
@@ -35,7 +37,8 @@ export function AdminBookings() {
   const [chat, setChat] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [reason, setReason] = useState("");
-  useEffect(() => setChat(false), [sel]);
+  const [releasing, setReleasing] = useState(false);
+  useEffect(() => { setChat(false); setReleasing(false); }, [sel]);
 
   const cust = (b: Booking) => db.customers.find((c) => c.id === b.customerId)!;
   const rows = [...db.bookings]
@@ -107,9 +110,11 @@ export function AdminBookings() {
                 </div>
                 <div className="qb">
                   <div className="amt">{naira(cur.quotation.amount)}</div>
-                  <div className="kv" style={{ fontSize: 12 }}><span>Commission 10%</span><b>{naira(cur.quotation.amount * 0.1)}</b></div>
-                  <div className="kv" style={{ fontSize: 12 }}><span>Provider 90%</span><b>{naira(cur.quotation.amount * 0.9)}</b></div>
+                  <div className="kv" style={{ fontSize: 12 }}><span>Commission 10%</span><b>{naira(cur.payment ? cur.payment.commission : cur.quotation.amount * 0.1)}</b></div>
+                  <div className="kv" style={{ fontSize: 12 }}><span>Provider 90%</span><b>{naira(cur.payment ? providerNet(cur.payment) : cur.quotation.amount * 0.9)}</b></div>
                   {cur.payment ? <div className="kv" style={{ fontSize: 12 }}><span>Paystack</span><b>{cur.payment.ref}</b></div> : null}
+                  {cur.payment ? <div className="kv" style={{ fontSize: 12 }}><span>Money</span><span className={`badge ${PAYMENT_STATUS[cur.payment.status].badge}`}><i />{PAYMENT_STATUS[cur.payment.status].label}</span></div> : null}
+                  {cur.payment?.refunded ? <div className="kv" style={{ fontSize: 12 }}><span>Refunded</span><b>{naira(cur.payment.refunded)}</b></div> : null}
                 </div>
               </div>
             ) : null}
@@ -145,12 +150,26 @@ export function AdminBookings() {
                 ))}
               </div>
             ) : null}
+            {openDispute(db, cur) ? <Link href={`/admin/complaints?id=${openDispute(db, cur)!.id}`} className="btn p" style={{ height: 42 }}>Decide dispute {openDispute(db, cur)!.id}</Link> : null}
+            {cur.status === "in_progress" && cur.providerDoneAt ? (
+              releasing ? (
+                <div role="group" aria-label="Release payment" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  <p className="small">The customer hasn&apos;t confirmed. Releasing {naira(cur.payment?.amount ?? 0)} can&apos;t be undone.</p>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button type="button" className="btn o" style={{ flex: 1, height: 42 }} onClick={() => setReleasing(false)}>Not yet</button>
+                    <button type="button" className="btn p" style={{ flex: 1.4, height: 42 }} onClick={() => { adminRelease(cur.id); setReleasing(false); toast(`Payment for ${cur.id} released`); }}>Yes, release</button>
+                  </div>
+                </div>
+              ) : (
+                <button type="button" className="btn p" style={{ height: 42 }} onClick={() => setReleasing(true)}>Release payment</button>
+              )
+            ) : null}
             <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
               <button type="button" className="btn o  " style={{ flex: 1, height: 42 }} onClick={() => setChat((v) => !v)}>
                 <Ic n="chat" s={18} c="#0B1F3A" />
                 {chat ? "Hide chat" : "View chat"}
               </button>
-              <button type="button" className="btn d  " style={{ flex: 1, height: 42 }} disabled={!["requested", "quoted", "scheduled"].includes(cur.status)} title={["requested", "quoted", "scheduled"].includes(cur.status) ? undefined : "Only bookings that haven't started can be cancelled"} onClick={() => { setReason(""); setCancelling(true); }}>
+              <button type="button" className="btn d  " style={{ flex: 1, height: 42 }} disabled={!["requested", "quoted", "awaiting_payment", "scheduled"].includes(cur.status)} title={["requested", "quoted", "awaiting_payment", "scheduled"].includes(cur.status) ? undefined : "Only bookings that haven't started can be cancelled"} onClick={() => { setReason(""); setCancelling(true); }}>
                 Cancel booking
               </button>
             </div>
@@ -176,7 +195,7 @@ export function AdminBookings() {
             }}
           >
             <h2 id="cx-h" className="h2">Cancel {cur.id}?</h2>
-            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. Nothing has been charged.</p>
+            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. {cur.payment ? `${naira(cur.payment.amount)} is refunded to the customer.` : "Nothing has been charged."}</p>
             <textarea className="ta" autoFocus aria-label="Reason" style={{ height: 80, width: "100%", resize: "none", outline: "none" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Provider unavailable on the booked date." />
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="btn o" style={{ flex: 1, height: 44 }} onClick={() => setCancelling(false)}>Keep booking</button>

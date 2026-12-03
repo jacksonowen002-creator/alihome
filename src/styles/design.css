@@ -475,3 +475,22 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 .chat-warn{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;background:#FFF4D6;color:#6B4E00;font:600 12px/17px 'Plus Jakarta Sans'}
 .chat-warn a{flex:none;color:#B3261E;font-weight:700;text-decoration:underline}
 .m-chat-top .chat-warn{flex:1 0 100%;border-radius:12px}
+
+/* CAC registration strip (home) */
+.cac{display:flex;align-items:center;gap:32px;padding:22px 28px;border-radius:20px;background:#E6F6F4}
+.cac h2{font:700 18px/24px 'Plus Jakarta Sans';color:#0B1F3A}
+.cac b{font:700 14px/20px 'Plus Jakarta Sans';color:#0B1F3A}
+.cac p{font:400 13px/19px 'Plus Jakarta Sans';color:#3B4A60;margin-top:2px}
+.cac strong{font-weight:700;color:#00877A}
+.cac-a,.cac-b,.cac-c{display:flex;align-items:center;gap:14px}
+.cac-a{flex:1.2}
+.cac-a>svg{flex:none}
+.cac-b{flex:1;padding-left:32px;border-left:1px solid #C5E6E2}
+.cac-doc{position:relative;width:56px;height:74px;flex:none;border-radius:6px;overflow:hidden;background:#fff;border:1px solid #C5E6E2}
+.cac-c .btn{padding:0 18px;white-space:nowrap}
+@media (max-width:899px){
+.cac{flex-direction:column;align-items:stretch;gap:16px;padding:18px}
+.cac h2{font-size:16px;line-height:22px}
+.cac-b{padding:16px 0 0;border-left:0;border-top:1px solid #C5E6E2}
+.cac-c .btn{flex:1}
+}

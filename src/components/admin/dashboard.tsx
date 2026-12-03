@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
 import { AdminHead, Who, adminQueue, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
-import { CUSTOMER_STATUS, fmtAgo, naira } from "@/lib/data/view";
+import { CUSTOMER_STATUS, fmtAgo, naira, netPaid } from "@/lib/data/view";
 import { useStore } from "@/lib/store";
 
 const compact = (n: number) => (n >= 1e6 ? `₦${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2)}M` : naira(n));
@@ -29,13 +29,15 @@ export function AdminDashboard() {
     const histBookings = db.admin.history.reduce((s, h) => s + h.bookings, 0);
     const histGmv = db.admin.history.reduce((s, h) => s + h.gmv, 0);
     const monthBookings = 168 + live.length;
-    const monthGmv = 5_120_000 + paid.reduce((s, b) => s + b.payment!.amount, 0);
+    const monthGmv = 5_120_000 + paid.reduce((s, b) => s + netPaid(b.payment), 0);
     const verified = db.admin.providers.filter((p) => p.status === "verified").length + (db.application?.status === "approved" ? 1 : 0);
     const queue = adminQueue(db);
     const last = db.admin.history[db.admin.history.length - 1];
     return {
       totalBookings: histBookings + monthBookings,
       gmv: histGmv + monthGmv,
+      // Commission is earned when held money is released.
+      commission: (histGmv + 5_120_000) * 0.1 + paid.filter((b) => b.payment!.status === "released").reduce((s, b) => s + b.payment!.commission, 0),
       bookingsDelta: Math.round(((monthBookings - last.bookings) / last.bookings) * 100),
       gmvDelta: Math.round(((monthGmv - last.gmv) / last.gmv) * 100),
       activeProviders: 208 + verified,
@@ -57,7 +59,7 @@ export function AdminDashboard() {
   const stats: { label: string; value: string; delta: string; icon: IconName; bg: string; fg: string; href: string }[] = [
     { label: "Total bookings", value: m.totalBookings.toLocaleString("en-NG"), delta: `${m.bookingsDelta >= 0 ? "+" : ""}${m.bookingsDelta}%`, icon: "calendar", bg: "#E6F6F4", fg: "#00A896", href: "/admin/bookings" },
     { label: "Payments (GMV)", value: compact(m.gmv), delta: `${m.gmvDelta >= 0 ? "+" : ""}${m.gmvDelta}%`, icon: "card", bg: "#EAF1FC", fg: "#2D6CDF", href: "/admin/payments" },
-    { label: "Commission (10%)", value: compact(m.gmv * 0.1), delta: `${m.gmvDelta >= 0 ? "+" : ""}${m.gmvDelta}%`, icon: "trend", bg: "#FFF4D6", fg: "#C98A00", href: "/admin/payments" },
+    { label: "Commission (10%)", value: compact(m.commission), delta: `${m.gmvDelta >= 0 ? "+" : ""}${m.gmvDelta}%`, icon: "trend", bg: "#FFF4D6", fg: "#C98A00", href: "/admin/payments" },
     { label: "Active providers", value: String(m.activeProviders), delta: `+${12 + Math.max(0, m.newProviders)}`, icon: "shield", bg: "#E6F6F4", fg: "#00A896", href: "/admin/providers?tab=verified" },
     { label: "Pending verifications", value: String(m.queue.counts.providers), delta: `${m.queue.counts.providers} new`, icon: "shieldClock", bg: "#FDECEC", fg: "#D13438", href: "/admin/providers?tab=pending" },
   ];

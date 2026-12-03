@@ -38,14 +38,14 @@ picks the layout from the user agent and the browser follows the viewport (below
 timeline, payment and review, threads and messages, notifications, complaints, provider account with
 services, documents, banks and wallet). `src/lib/data/seed.ts` generates a realistic Lagos dataset
 relative to today, and `src/lib/store.tsx` holds it in the browser with one action per operation
-(request quote, send quotation, accept, start job, mark done, confirm, pay, review, cancel, complain,
+(request quote, send quotation, accept, pay, start job, mark done, confirm, dispute, review, cancel,
 withdraw…). Customer Ada Okafor and provider Emeka Nwosu share it, so a quotation Emeka sends appears
-in Ada's chat, and Ada's payment credits Emeka's wallet (90%). Other providers reply automatically
+in Ada's chat, and when Ada confirms a job Emeka's wallet is credited (90%). Other providers reply automatically
 a few seconds after a new request. Profile → "Reset demo data" restores the seed.
 
 ## Client demo
 
-Open **`/demo`** for the presentation hub: links to every screen (customer, provider, admin), four
+Open **`/demo`** for the presentation hub: links to every screen (customer, provider, admin), five
 step-by-step demo scripts, and buttons to sign in as Ada, log in to the provider app, or reset the
 sample data. It isn't linked from the product and is excluded from search engines.
 
@@ -123,8 +123,17 @@ page; alt text on every image; images through `next/image` (AVIF / WebP, lazy by
 Every job is paid through Alihome (Paystack), never in cash. The wording lives in `src/lib/policy.ts`.
 
 - A security warning sits at the top of every customer-provider chat, for both parties.
-- After finishing a job, the provider can tap "Ask for payment" (once per 24 hours). The customer gets a chat message and a notification.
+- **Held payments:** the customer pays when accepting the quotation. Alihome holds the money until the customer confirms the job, then keeps 10% and releases 90% to the provider's wallet.
+- **Cancellation:** cancelling before the job starts refunds held money in full.
+- **Disputes:** while the money is held, an unhappy customer can open a dispute (`/help?booking=`) and say what would make it right. The provider responds once. The admin decides in Complaints: release, return to fix, partial refund or full refund.
+- **No response:** if the provider marked the job done and the customer never confirms, the admin can release the payment from Bookings.
+- The provider can send one reminder per 24 hours: "Ask for payment" before the job is booked, "Ask to confirm" after it is done.
 - "Report" opens `/help?reason=off-platform`. The admin sees the complaint marked "Policy breach" with a link to the provider.
+
+## CAC registration
+
+The trust strip sits under the home banner on web and mobile. Fill in `src/lib/company.ts` (RC number, certificate
+image, optional CAC logo) before launch; until then it says the number and certificate are coming soon.
 
 ## Admin desk
 
@@ -140,7 +149,8 @@ Admin works on the same data as the customer and provider apps, so changes show 
 | Turn states, areas or categories on/off | Location pickers, quote forms and home categories (`src/lib/live.ts`) |
 | Edit, pause or upload banners | Home carousel on web and mobile |
 | Hide a review | Leaves the service page |
-| Record a refund / resolve a complaint | Only for paid jobs, up to the amount paid; the customer is notified |
+| Decide a dispute | Moves the held money; the customer and the provider are notified |
+| Record a refund / resolve a complaint | Only for released payments, up to the amount paid; the customer is notified |
 
 ## Offline (PWA)
 

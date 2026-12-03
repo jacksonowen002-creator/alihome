@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 
 const COLS: { title: string; links: [string, string][] }[] = [
-  { title: "Customers", links: [["Browse services", "/services"], ["How it works", "/#how-it-works"], ["Pay after the job", "/#how-it-works"], ["Help centre", "/messages"]] },
+  { title: "Customers", links: [["Browse services", "/services"], ["How it works", "/#how-it-works"], ["Protected payments", "/#how-it-works"], ["Help centre", "/messages"]] },
   { title: "Providers", links: [["Become a provider", "/become-a-provider"], ["Provider log in", "/provider/login"], ["Verification", "/become-a-provider#bp-req"], ["Earnings", "/become-a-provider#bp-earn"]] },
   { title: "Company", links: [["About Alihome", "/#how-it-works"], ["Careers", "/"], ["Contact", "/messages"], ["Press", "/"]] },
   { title: "Legal", links: [["Terms", "/welcome"], ["Privacy", "/welcome"], ["Cookies", "/welcome"]] },
