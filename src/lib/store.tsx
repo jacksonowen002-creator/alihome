@@ -1,5 +1,6 @@
 "use client";
 
+import { ASK_TO_PAY, REMIND_EVERY_MS } from "@/lib/policy";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getListing, getProvider } from "@/lib/catalog";
@@ -462,7 +463,18 @@ export function useActions() {
           const b = bk(db, id);
           b.providerDoneAt = iso();
           b.events.push({ type: "provider_done", at: iso() });
-          notify(db, "customer", { kind: "booking", title: "Emeka marked the job done", body: `Check the work, then confirm and pay ${naira(b.quotation!.amount)}.`, href: `/bookings/${b.id}` });
+          notify(db, "customer", { kind: "booking", title: "Emeka marked the job done", body: `Check the work, then confirm and pay ${naira(b.quotation!.amount)} in Alihome. Never pay in cash.`, href: `/bookings/${b.id}` });
+        }),
+      /** Provider asks the customer to pay in Alihome. One reminder per booking every 24 hours. */
+      remindPayment: (id: string) =>
+        run((db) => {
+          const b = bk(db, id);
+          const due = b.status === "awaiting_payment";
+          if (!due && !(b.status === "in_progress" && b.providerDoneAt)) return;
+          if (b.payRemindedAt && Date.now() - new Date(b.payRemindedAt).getTime() < REMIND_EVERY_MS) return;
+          b.payRemindedAt = iso();
+          post(db, ensureThread(db, b.customerId, b.providerId, b.id).id, "provider", { text: ASK_TO_PAY });
+          notify(db, "customer", { kind: "payment", title: "Payment reminder", body: `${due ? "Pay" : "Confirm the job, then pay"} ${naira(b.quotation!.amount)} for ${b.title} in Alihome. Never pay in cash.`, href: due ? `/checkout?booking=${b.id}` : `/bookings/${b.id}` });
         }),
       /** Admin: settle the provider's oldest pending withdrawal (approve-and-pay or reject). */
       settleWithdrawal: (status: "paid" | "rejected") =>

@@ -470,3 +470,8 @@ a, button, [role="button"], label[for] { -webkit-tap-highlight-color: transparen
 
 /* Admin tables that share the row with a side panel */
 table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
+
+/* Payment safety warning at the top of every chat */
+.chat-warn{display:flex;gap:8px;align-items:flex-start;padding:10px 14px;background:#FFF4D6;color:#6B4E00;font:600 12px/17px 'Plus Jakarta Sans'}
+.chat-warn a{flex:none;color:#B3261E;font-weight:700;text-decoration:underline}
+.m-chat-top .chat-warn{flex:1 0 100%;border-radius:12px}

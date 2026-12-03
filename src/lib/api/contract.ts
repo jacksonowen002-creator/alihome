@@ -74,6 +74,7 @@ export const API = {
   declineRequest: e<{ id: ID; reason?: string }, Booking>({ method: "POST", path: "/bookings/:id/decline", role: "provider", storeAction: "declineRequest" }),
   startJob: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/start", role: "provider", storeAction: "startJob", notes: "scheduled → in_progress" }),
   markDone: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/done", role: "provider", storeAction: "markDone", notes: "Sets providerDoneAt; notifies customer to confirm." }),
+  remindPayment: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/remind-payment", role: "provider", storeAction: "remindPayment", notes: "Only when marked done or awaiting_payment and unpaid. Max one per 24 h (429). Posts a chat message and notifies the customer." }),
   confirmCompletion: e<{ id: ID }, Booking>({ method: "POST", path: "/bookings/:id/confirm", role: "customer", storeAction: "confirmCompletion", notes: "in_progress → awaiting_payment" }),
   cancelBooking: e<{ id: ID; reason: string }, Booking>({ method: "POST", path: "/bookings/:id/cancel", role: "customer", storeAction: "cancel", notes: "Only from requested | quoted | scheduled." }),
   review: e<{ id: ID } & Omit<Review, "at">, Booking>({ method: "POST", path: "/bookings/:id/review", role: "customer", storeAction: "review", notes: "Only when completed and not yet reviewed. Updates provider rating." }),

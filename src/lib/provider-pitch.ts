@@ -3,7 +3,7 @@ import type { IconName } from "@/components/design/ic";
 /** Content for the "Become a provider" page (desktop + mobile), kept in one place. */
 
 export const BENEFITS: { icon: IconName; title: string; body: string }[] = [
-  { icon: "cash", title: "Keep 90% of every job", body: "You set the price on each official quotation. Alihome only takes 10% after the customer pays." },
+  { icon: "wallet", title: "Keep 90% of every job", body: "You set the price on each official quotation. Alihome only takes 10% after the customer pays." },
   { icon: "send", title: "Jobs come to you", body: "Customers in your areas request quotes with photos and details, so you know the job before you price it." },
   { icon: "shield", title: "Paid safely, every time", body: "Customers pay through Paystack. Your 90% lands in your wallet and you withdraw to your bank." },
   { icon: "calendar", title: "Work on your schedule", body: "Choose your areas, working days and hours. Go offline anytime with one switch." },
@@ -15,7 +15,7 @@ export const HOW: { icon: IconName; title: string; body: string }[] = [
   { icon: "user", title: "Apply in 5 minutes", body: "Tell us about you, your service and the areas you cover." },
   { icon: "idcard", title: "Get verified", body: "Upload your NIN and a recent utility bill. Our team reviews within 24 hours." },
   { icon: "receipt", title: "Quote jobs", body: "Receive requests, chat with customers and send official quotations." },
-  { icon: "wallet", title: "Get paid", body: "Customers pay after the job. 90% goes to your wallet, ready to withdraw." },
+  { icon: "wallet", title: "Get paid", body: "Customers pay in Alihome after the job. 90% goes to your wallet, ready to withdraw." },
 ];
 
 export const REQUIREMENTS = [
@@ -36,6 +36,7 @@ export const FAQ = [
   { q: "How much does it cost to join?", a: "Joining is free. Alihome only takes a 10% commission on jobs that customers pay for through the app." },
   { q: "Who sets the price?", a: "You do. There are no fixed prices on Alihome: you chat with the customer, see their photos and send an official quotation for each job." },
   { q: "When do I get paid?", a: "The customer pays through Paystack after confirming the job is done. Your 90% is credited to your Alihome wallet immediately and you can request a withdrawal to your bank anytime." },
+  { q: "Can I take cash from customers?", a: "No. Every job is paid through Alihome. If a customer offers cash or a direct transfer, ask them to pay in the app. Requesting or collecting payment outside Alihome can lead to suspension." },
   { q: "How long does verification take?", a: "Most applications are reviewed within 24 hours. We check your ID and proof of address, then your profile goes live." },
   { q: "Which services can I offer?", a: "Cleaning is live in Lagos now: home, deep, office, kitchen, bathroom, sofa and move-in/move-out cleaning. Plumbing, electrical, AC repair and more are coming soon." },
   { q: "Can I choose where I work?", a: "Yes. Pick the areas you serve (Lekki, Ikoyi, Victoria Island, Ikeja, Yaba, Surulere and more) and change them anytime." },

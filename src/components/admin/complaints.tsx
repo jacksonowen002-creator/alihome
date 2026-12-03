@@ -4,6 +4,8 @@ import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
+import Link from "next/link";
+import { OFF_PLATFORM_REASON } from "@/lib/policy";
 import { AdminHead, Who, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
 import type { Complaint } from "@/lib/data/types";
@@ -76,7 +78,7 @@ export function AdminComplaints() {
                         <td><b>{c.id}</b><div className="small">{c.bookingId} · {fmtAgo(c.at)}</div></td>
                         <td><div className="who"><Who name={cu?.name ?? "Customer"} src={cu?.avatar} /><div><b>{cu?.name}</b></div></div></td>
                         <td>{p?.name}</td>
-                        <td>{c.reason}</td>
+                        <td>{c.reason}{c.reason === OFF_PLATFORM_REASON ? <div style={{ marginTop: 4 }}><span className="badge b-red">Policy breach</span></div> : null}</td>
                         <td><span className={`badge ${STATUS[c.status][1]}`}><i />{STATUS[c.status][0]}</span></td>
                       </tr>
                     );
@@ -153,6 +155,7 @@ export function AdminComplaints() {
             <div className="kv" style={{ fontSize: 13 }}><span>Booking</span><b>{cur.bookingId}{who(cur.bookingId).b?.quotation ? ` · ${naira(who(cur.bookingId).b!.quotation!.amount)}` : ""}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Customer</span><b>{who(cur.bookingId).c?.name}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Reason</span><b>{cur.reason}</b></div>
+            {cur.reason === OFF_PLATFORM_REASON ? <Link href={`/admin/providers?review=${encodeURIComponent(who(cur.bookingId).p?.name ?? "")}`} className="btn o" style={{ height: 40 }}>Review {who(cur.bookingId).p?.name}</Link> : null}
             {cur.refund ? <div className="kv" style={{ fontSize: 13 }}><span>Refund</span><b style={{ color: "#2D6CDF" }}>{naira(cur.refund)}</b></div> : null}
             <p className="small" style={{ fontSize: 13, lineHeight: "19px", color: "#3B4A60" }}>“{cur.details}”</p>
             {cur.photos.length ? (

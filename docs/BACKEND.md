@@ -42,6 +42,9 @@ Anything that serves JSON over HTTPS works. A combination that fits the product:
 11. **Suspensions and blocks:** a suspended or rejected provider is excluded from search and can't receive requests. A blocked customer can't create requests. Existing bookings continue in both cases. Enforce this on the server.
 12. **Refunds:** only for paid bookings, and never more than the amount paid.
 13. **Admin sign-in is a mock:** the frontend accepts any `@alihome.ng` email. Replace it with real authentication and check the admin role on every admin endpoint.
+14. **Payments only through Alihome:** no cash or direct transfers. A booking becomes `completed` only after a verified Paystack payment; no provider or admin action may mark it paid. Wording is in `src/lib/policy.ts`.
+15. **Payment reminders:** a provider can ask for payment on a finished, unpaid job at most once every 24 hours (`payRemindedAt`).
+16. **Off-platform reports:** complaints with the reason "Asked to pay outside Alihome" can be filed on any booking, in any status. The admin sees them as a policy breach and can suspend the provider.
 
 ## 4. Switching the frontend to the API
 
@@ -71,6 +74,7 @@ The screens and components don't need to change, because the entity shapes stay 
 | Quotation sent | in-app, push | — |
 | Quotation accepted or declined | in-app (confirmation) | in-app, push |
 | Job started / marked done | in-app, push | — |
+| Provider asks for payment | in-app, push | — |
 | Payment succeeded | in-app, email receipt | in-app, push (wallet credited) |
 | New chat message | push (if offline) | push (if offline) |
 | Application approved or rejected | — | in-app, email, SMS |

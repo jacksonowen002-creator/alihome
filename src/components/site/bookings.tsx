@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
+import { CUSTOMER_PAY_RULE, reportHref } from "@/lib/policy";
 import { Photo } from "@/components/design/photo";
 import { getProvider } from "@/lib/catalog";
 import type { Booking } from "@/lib/data/types";
@@ -127,8 +128,11 @@ function Detail({ b }: { b: Booking }) {
           <div className="card" style={{ background: "#F7F9FB", display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="kv" style={{ fontSize: 13 }}><span>Quotation</span><b>{b.quotation?.ref ?? "Pending"}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>{b.quotation?.status === "accepted" ? "Approved amount" : "Quoted amount"}</span><b>{b.quotation ? naira(b.quotation.amount) : "—"}</b></div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment ? `Paid · ${b.payment.ref}` : "After completion"}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment ? `Paid · ${b.payment.ref}` : "In Alihome, after the job"}</b></div>
           </div>
+          {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? (
+            <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
+          ) : null}
           {b.status === "completed" ? (
             <div className="card" style={{ background: "#F7F9FB" }}>
               <span className="lbl">{b.review ? "Your review" : `Rate ${p.name.split(" ")[0]}`}</span>

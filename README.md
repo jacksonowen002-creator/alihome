@@ -118,6 +118,14 @@ page; alt text on every image; images through `next/image` (AVIF / WebP, lazy by
 - Signed-in customer: Ada Okafor. Provider: Emeka Nwosu (Sparkle Pro Cleaning). Admin: Ernest.
 - `public/photos` is the earlier photo pack and is not referenced by any screen.
 
+## Payment policy
+
+Every job is paid through Alihome (Paystack), never in cash. The wording lives in `src/lib/policy.ts`.
+
+- A security warning sits at the top of every customer-provider chat, for both parties.
+- After finishing a job, the provider can tap "Ask for payment" (once per 24 hours). The customer gets a chat message and a notification.
+- "Report" opens `/help?reason=off-platform`. The admin sees the complaint marked "Policy breach" with a link to the provider.
+
 ## Admin desk
 
 Sign in at `/admin/login` with any `@alihome.ng` email and a password of 6+ characters (mock only). Don't use a

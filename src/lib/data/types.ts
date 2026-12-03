@@ -73,6 +73,7 @@ export type Booking = {
   payment?: Payment;
   review?: Review;
   providerDoneAt?: ISO;
+  payRemindedAt?: ISO; // last time the provider asked for payment in Alihome
   cancelReason?: string;
 };
 

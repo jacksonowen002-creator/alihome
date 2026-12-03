@@ -1,6 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { ChatWarning } from "@/components/design/chat-warning";
+import { RemindPay } from "@/components/provider/remind-pay";
+import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
@@ -154,9 +157,9 @@ function JobCard({ b }: { b: Booking }) {
   const today = new Date(b.date).toDateString() === new Date().toDateString();
   let action: React.ReactNode = null;
   if (b.status === "scheduled") action = <button type="button" className={`btn ${today ? "p" : "o"}`} style={{ height: 38 }} onClick={() => { startJob(b.id); toast(`Started ${b.title}. ${c.name.split(" ")[0]} has been notified.`); }}>Start job</button>;
-  else if (b.status === "in_progress" && !b.providerDoneAt) action = <button type="button" className="btn p" style={{ height: 38 }} onClick={() => { markDone(b.id); toast(`Marked done. ${c.name.split(" ")[0]} will confirm and pay.`); }}>Mark as done</button>;
-  else if (b.status === "in_progress") action = <span className="small" style={{ fontSize: 13 }}>Waiting for customer</span>;
-  else if (b.status === "awaiting_payment") action = <span className="small" style={{ fontSize: 13 }}>Customer to pay</span>;
+  else if (b.status === "in_progress" && !b.providerDoneAt) action = <button type="button" className="btn p" style={{ height: 38 }} onClick={() => { markDone(b.id); toast(`Marked done. ${c.name.split(" ")[0]} will confirm and pay in Alihome.`); }}>Mark as done</button>;
+  else if (b.status === "in_progress") action = <RemindPay b={b} />;
+  else if (b.status === "awaiting_payment") action = <RemindPay b={b} />;
   else if (b.status === "completed") action = <b style={{ font: "700 13px/18px Plus Jakarta Sans", color: "#00877A" }}>+{naira(b.payment!.amount - b.payment!.commission)}</b>;
   return (
     <li className="m-card" style={{ padding: 16 }}>
@@ -263,7 +266,7 @@ export function PRequest() {
   ) : b.status === "scheduled" ? (
     <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started"); }}>Start job</button>
   ) : b.status === "in_progress" && !b.providerDoneAt ? (
-    <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done"); }}>Mark as done</button>
+    <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer pays in Alihome."); }}>Mark as done</button>
   ) : (
     <Link href={`/provider/messages?with=${c.id}`} className="btn o l">Message {c.name.split(" ")[0]}</Link>
   );
@@ -326,6 +329,7 @@ export function PRequest() {
               <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission (10%)</span><b style={{ color: "#D13438" }}>−{naira(fee)}</b></div>
               <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(value - fee)}</b></div>
             </div>
+            <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
             <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline this request</button>
           </>
         ) : b.quotation ? (
@@ -335,6 +339,8 @@ export function PRequest() {
             <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(b.quotation.amount * 0.9)}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(b.quotation.date)} · {fmtTime(b.quotation.date)}</b></div>
             {b.quotation.notes ? <p className="small" style={{ fontSize: 13 }}>{b.quotation.notes}</p> : null}
+            {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
+            <RemindPay b={b} />
           </div>
         ) : (
           <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>This request was {b.status}.</span></div>
@@ -651,6 +657,7 @@ export function PChat({ customerId }: { customerId: string }) {
           <span className="small" style={{ color: "#00A896" }}>Customer · {c.area}</span>
         </div>
         <IconBtn icon="phone" teal label={`Call ${c.name}`} onClick={() => toast(`Calling ${c.name} through Alihome…`)} />
+        <ChatWarning />
       </header>
       {open ? (
         <Link href={`/provider/requests?id=${open.id}`} className="note t" style={{ margin: "12px 20px 0", alignItems: "center" }}>
@@ -935,7 +942,7 @@ export function PJoin() {
               <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
                 <input type="checkbox" className="sr-only" checked={agree} onChange={(e) => { setAgree(e.target.checked); setErr(""); }} />
                 <span className={`cbox ${agree ? "a" : ""}`} aria-hidden="true">{agree ? <Ic n="check" s={14} c="#FFFFFF" w={2.4} /> : null}</span>
-                <span className="small" style={{ fontSize: 13 }}>I confirm these details are correct and agree to Alihome&apos;s <b style={{ color: "#00A896" }}>Provider Terms</b>.</span>
+                <span className="small" style={{ fontSize: 13 }}>I confirm these details are correct and agree to Alihome&apos;s <b style={{ color: "#00A896" }}>Provider Terms</b>. I will take payment only through Alihome, never in cash or by direct transfer.</span>
               </label>
             ) : null}
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>An admin reviews every provider before your profile goes live.</span></div>

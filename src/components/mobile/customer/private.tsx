@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChatWarning } from "@/components/design/chat-warning";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Star, Verified } from "@/components/design/glyphs";
@@ -11,6 +12,7 @@ import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
 import type { Booking, Notification } from "@/lib/data/types";
 import { CUSTOMER_STATUS, bookingNo, coverOf, eventAt, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, quoteExpiresIn, threadId, timeline } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
+import { CUSTOMER_PAY_RULE, OFF_PLATFORM_REASON, reportHref } from "@/lib/policy";
 import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
 
 /** Shared guard: wait for storage, require sign-in, then render. */
@@ -250,6 +252,7 @@ export function MChat({ providerId }: { providerId: string }) {
           <span className="small" style={{ color: "#00A896" }}>{booking ? `Online · ${booking.title}` : "Online"}</span>
         </div>
         <IconBtn icon="phone" teal label={`Call ${p.name}`} onClick={() => toast(`Calling ${p.name} through Alihome…`)} />
+        <ChatWarning report={reportHref(booking?.id)} />
       </header>
       <main id="main" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }} aria-live="polite">
         {msgs.length === 0 ? <Empty icon="chat" title={`Say hi to ${p.name.split(" ")[0]}`} body="Ask questions about the job before you request a quote." /> : null}
@@ -384,7 +387,7 @@ export function MQuotation({ id }: { id: string }) {
             <p className="p" style={{ fontSize: 13, marginTop: 4 }}>{q.notes}</p>
           </div>
         ) : null}
-        <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>Nothing is charged now. You pay through Paystack only after you confirm the job is done.</span></div>
+        <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>Nothing is charged now. You pay in Alihome through Paystack after you confirm the job is done, never in cash.</span></div>
       </div>
     </MScreen>
   );
@@ -541,8 +544,11 @@ export function MBooking({ id }: { id: string }) {
           <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="kv" style={{ fontSize: 13 }}><span>Quotation</span><Link href={`/bookings/${b.id}/quotation`} style={{ fontWeight: 600, color: "#00A896" }}>{b.quotation.ref}</Link></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Amount</span><b>{naira(b.quotation.amount)}</b></div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment ? `Paid · ${b.payment.ref}` : "After completion"}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment ? `Paid · ${b.payment.ref}` : "In Alihome, after the job"}</b></div>
           </div>
+        ) : null}
+        {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? (
+          <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
         ) : null}
         {b.review ? (
           <div className="m-card" style={{ padding: 16 }}>
@@ -650,6 +656,7 @@ export function MPayment({ id }: { id: string }) {
                 ))}
               </div>
             </div>
+            <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
             <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Payments are processed securely by Paystack. Alihome never stores your card details.</span></div>
           </>
         ) : null}
@@ -746,7 +753,9 @@ export function MReview({ id }: { id: string }) {
 
 /* ================= C14 Get help ================= */
 
-const PROBLEMS = ["Provider did not show up", "Work was incomplete or poor", "Damage to property", "Something else"];
+/** Any booking can be reported (a provider may ask for cash before the job is booked); these are listed first. */
+const STARTED = ["in_progress", "awaiting_payment", "completed", "scheduled"];
+const PROBLEMS = ["Provider did not show up", "Work was incomplete or poor", "Damage to property", OFF_PLATFORM_REASON, "Something else"];
 const CANCEL = ["My plans changed", "Found another provider", "The date doesn't work anymore", "Something else"];
 
 export function MHelp() {
@@ -756,7 +765,7 @@ export function MHelp() {
   const router = useRouter();
   const [tab, setTab] = useState<"cancel" | "complaint">(params.get("tab") === "cancel" ? "cancel" : "complaint");
   const [bookingId, setBookingId] = useState(params.get("booking") ?? "");
-  const [reason, setReason] = useState(PROBLEMS[1]);
+  const [reason, setReason] = useState(params.get("reason") === "off-platform" ? OFF_PLATFORM_REASON : PROBLEMS[1]);
   const [cReason, setCReason] = useState(CANCEL[0]);
   const [details, setDetails] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
@@ -766,7 +775,7 @@ export function MHelp() {
   if (!ready) return <MLoading />;
 
   const mine = db.bookings.filter((b) => b.customerId === ME);
-  const options = tab === "cancel" ? mine.filter((b) => ["requested", "quoted", "scheduled"].includes(b.status)) : mine.filter((b) => ["in_progress", "awaiting_payment", "completed", "scheduled"].includes(b.status));
+  const options = tab === "cancel" ? mine.filter((b) => ["requested", "quoted", "scheduled"].includes(b.status)) : [...mine].sort((a, z) => Number(STARTED.includes(z.status)) - Number(STARTED.includes(a.status)));
   const b = options.find((x) => x.id === bookingId) ?? options[0];
   const p = b ? getProvider(b.providerId) : null;
   const myComplaints = db.complaints.filter((c) => db.bookings.some((b) => b.id === c.bookingId && b.customerId === ME));
@@ -834,7 +843,7 @@ export function MHelp() {
               <>
                 <div>
                   <label className="m-label" htmlFor="h-details">Tell us more</label>
-                  <textarea id="h-details" className="ta" style={{ width: "100%", height: 96, resize: "none", outline: "none", display: "block", borderColor: err ? "#E5484D" : undefined }} value={details} onChange={(e) => { setDetails(e.target.value); setErr(""); }} placeholder="Two cushions still have stains and the provider left early." maxLength={800} />
+                  <textarea id="h-details" className="ta" style={{ width: "100%", height: 96, resize: "none", outline: "none", display: "block", borderColor: err ? "#E5484D" : undefined }} value={details} onChange={(e) => { setDetails(e.target.value); setErr(""); }} placeholder={reason === OFF_PLATFORM_REASON ? "The provider asked me to pay cash after the job." : "Two cushions still have stains and the provider left early."} maxLength={800} />
                   {err ? <p className="err-text">{err}</p> : null}
                 </div>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>

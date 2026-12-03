@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
 import { getProvider } from "@/lib/catalog";
 import { eventAt, fmtShort, fmtTime, naira } from "@/lib/data/view";
+import { CUSTOMER_PAY_RULE, reportHref } from "@/lib/policy";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 const METHODS: { id: "card" | "transfer" | "ussd"; label: string; icon: IconName }[] = [
@@ -104,6 +105,7 @@ export function Checkout() {
                     </button>
                   ))}
                 </div>
+                <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
                 <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Payments are processed securely by Paystack. Alihome never stores your card details.</span></div>
                 <button
                   type="button"

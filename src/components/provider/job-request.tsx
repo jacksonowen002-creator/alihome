@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { CustAvatar } from "@/components/provider/dashboard";
+import { RemindPay } from "@/components/provider/remind-pay";
 import { PageHead } from "@/components/provider/provider-shell";
 import { COMMISSION, PROVIDER_STATUS, customerOf, fmtClock, fmtDay, fmtTime, joinDateTime, naira, threadId } from "@/lib/data/view";
+import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { PRO, useActions, useStore } from "@/lib/store";
 
 const VALIDITY = [24, 48, 168];
@@ -108,6 +111,7 @@ export function JobRequest() {
           </section>
           <section className="wcard shadow" style={{ background: "#F7F9FB", boxShadow: "none", border: "1px solid #E6EBF1", display: "flex", flexDirection: "column", gap: 10 }} aria-label="Recent messages">
             <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>Recent messages</b>
+            <ChatWarning />
             {msgs.length === 0 ? <p className="small">No messages yet.</p> : null}
             {msgs.map((m) => (
               <div key={m.id} style={m.from === "provider" ? { display: "flex", flexDirection: "column", alignItems: "flex-end" } : undefined}>
@@ -164,6 +168,7 @@ export function JobRequest() {
               <div className="hr" />
               <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(value - fee)}</b></div>
             </div>
+            <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
             <button type="submit" className="btn p l pbtn"><Ic n="send" s={18} c="#FFFFFF" />Send quotation</button>
             <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline request</button>
           </form>
@@ -179,7 +184,9 @@ export function JobRequest() {
               </>
             ) : <p className="p">This request was {b.status}.</p>}
             {b.status === "scheduled" ? <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started. The customer has been notified."); }}>Start job</button> : null}
-            {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer will confirm and pay."); }}>Mark as done</button> : null}
+            {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer will confirm and pay in Alihome."); }}>Mark as done</button> : null}
+            {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
+            <RemindPay b={b} large />
             <Link href="/provider/jobs" className="btn o l">All jobs</Link>
           </aside>
         )}

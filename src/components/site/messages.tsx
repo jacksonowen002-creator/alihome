@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Verified } from "@/components/design/glyphs";
+import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { getListing, getProvider, providers } from "@/lib/catalog";
 import { CUSTOMER_STATUS, coverOf, fmtAgo, fmtClock, fmtDayTime, naira, threadId } from "@/lib/data/view";
 import { readImages } from "@/lib/files";
+import { reportHref } from "@/lib/policy";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 /** Desktop frame 07 — conversations, chat with official quotation, request details. */
@@ -106,6 +108,7 @@ export function Messages() {
           <Link href={`/services/${listing?.slug ?? "standard-home-cleaning"}`} className="cbtn" aria-label="Provider profile"><Ic n="more" s={18} c="#0B1F3A" /></Link>
         </div>
 
+        <ChatWarning report={reportHref(booking?.id)} />
         <div ref={scroller} style={{ flex: 1, overflowY: "auto", padding: "24px 40px 112px", display: "flex", flexDirection: "column", gap: 12 }} aria-live="polite">
           <div style={{ alignSelf: "center" }} className="badge b-gray">Conversation</div>
           {msgs.map((m, i) => {
@@ -173,7 +176,7 @@ export function Messages() {
             <div className="kv" style={{ fontSize: 13 }}><span>Address</span><b>{booking.address.short}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${CUSTOMER_STATUS[booking.status].badge}`}><i />{CUSTOMER_STATUS[booking.status].label}</span></div>
             <div className="hr" />
-            <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>Accepting the quote books the job. You pay via Paystack after you confirm it&apos;s done.</span></div>
+            <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>Accepting the quote books the job. You pay in Alihome via Paystack after you confirm it&apos;s done, never in cash.</span></div>
             <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
               <Link href={`/bookings/${booking.id}`} className="btn o  " style={{ height: 46 }}>{booking.status === "quoted" ? "View full quotation" : "Track booking"}</Link>
             </div>
