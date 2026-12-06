@@ -9,7 +9,7 @@ import { Ic } from "@/components/design/ic";
 import { CustAvatar } from "@/components/provider/dashboard";
 import { RemindPay } from "@/components/provider/remind-pay";
 import { PageHead } from "@/components/provider/provider-shell";
-import { COMMISSION, PROVIDER_STATUS, customerOf, fmtClock, fmtDay, fmtTime, joinDateTime, naira, threadId } from "@/lib/data/view";
+import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, customerOf, fmtClock, fmtDay, fmtTime, joinDateTime, naira, threadId } from "@/lib/data/view";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { PRO, useActions, useStore } from "@/lib/store";
 
@@ -185,6 +185,7 @@ export function JobRequest() {
               </>
             ) : <p className="p">This request was {b.status}.</p>}
             {b.payment ? <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment.status === "held" ? "Held by Alihome" : b.payment.status === "released" ? "Released to your wallet" : "Refunded to customer"}</b></div> : null}
+            {autoReleaseAt(b) ? <div className="kv" style={{ fontSize: 13 }}><span>Released by</span><b>{fmtDay(autoReleaseAt(b)!)} · {fmtTime(autoReleaseAt(b)!)}</b></div> : null}
             <DisputeCard key={b.id} b={b} role="provider" />
             {b.status === "scheduled" ? <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started. The customer has been notified."); }}>Start job</button> : null}
             {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer checks and releases the payment."); }}>Mark as done</button> : null}

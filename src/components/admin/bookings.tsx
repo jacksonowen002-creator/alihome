@@ -7,7 +7,7 @@ import { Ic } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
 import type { Booking, BookingStatus } from "@/lib/data/types";
-import { CUSTOMER_STATUS, PAYMENT_STATUS, fmtClock, fmtDay, fmtShort, fmtTime, naira, openDispute, providerNet, threadId, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, fmtClock, fmtDay, fmtShort, fmtTime, naira, openDispute, providerNet, threadId, timeline } from "@/lib/data/view";
 import { useActions, useStore } from "@/lib/store";
 
 const FILTERS: { id: "all" | BookingStatus | "dead"; label: string }[] = [
@@ -154,7 +154,7 @@ export function AdminBookings() {
             {cur.status === "in_progress" && cur.providerDoneAt ? (
               releasing ? (
                 <div role="group" aria-label="Release payment" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  <p className="small">The customer hasn&apos;t confirmed. Releasing {naira(cur.payment?.amount ?? 0)} can&apos;t be undone.</p>
+                  <p className="small">The customer hasn&apos;t confirmed. It is released automatically on {fmtDay(autoReleaseAt(cur) ?? cur.date)}. Releasing {naira(cur.payment?.amount ?? 0)} now can&apos;t be undone.</p>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button type="button" className="btn o" style={{ flex: 1, height: 42 }} onClick={() => setReleasing(false)}>Not yet</button>
                     <button type="button" className="btn p" style={{ flex: 1.4, height: 42 }} onClick={() => { adminRelease(cur.id); setReleasing(false); toast(`Payment for ${cur.id} released`); }}>Yes, release</button>
@@ -195,7 +195,7 @@ export function AdminBookings() {
             }}
           >
             <h2 id="cx-h" className="h2">Cancel {cur.id}?</h2>
-            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. {cur.payment ? `${naira(cur.payment.amount)} is refunded to the customer.` : "Nothing has been charged."}</p>
+            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. {cur.payment ? `${naira(cur.payment.amount)} is refunded to the customer in full. Alihome covers the Paystack fee.` : "Nothing has been charged."}</p>
             <textarea className="ta" autoFocus aria-label="Reason" style={{ height: 80, width: "100%", resize: "none", outline: "none" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Provider unavailable on the booked date." />
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="btn o" style={{ flex: 1, height: 44 }} onClick={() => setCancelling(false)}>Keep booking</button>

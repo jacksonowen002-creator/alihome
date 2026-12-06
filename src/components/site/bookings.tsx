@@ -11,7 +11,7 @@ import { CUSTOMER_PAY_RULE, HOLD_RULE, reportHref } from "@/lib/policy";
 import { Photo } from "@/components/design/photo";
 import { getProvider } from "@/lib/catalog";
 import type { Booking } from "@/lib/data/types";
-import { CUSTOMER_STATUS, cancelNote, canDispute, coverOf, fmtDay, fmtShort, isActive, naira, paymentLine, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, autoReleaseAt, cancelNote, canDispute, coverOf, fmtDay, fmtDayTime, fmtShort, isActive, naira, paymentLine, timeline } from "@/lib/data/view";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 type Tab = "active" | "completed" | "cancelled";
@@ -132,7 +132,7 @@ function Detail({ b }: { b: Booking }) {
             <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{paymentLine(b)}</b></div>
           </div>
           <DisputeCard key={b.id} b={b} role="customer" />
-          {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{HOLD_RULE}</span></div> : null}
+          {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{autoReleaseAt(b) ? `Confirm or open a dispute by ${fmtDayTime(autoReleaseAt(b)!)}. After that the payment is released automatically.` : HOLD_RULE}</span></div> : null}
           {["awaiting_payment", "scheduled"].includes(b.status) ? (
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
           ) : null}

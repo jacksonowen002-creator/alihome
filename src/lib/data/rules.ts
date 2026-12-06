@@ -7,6 +7,7 @@ import type { BookingStatus } from "./types";
  *   requested ──quote──▶ quoted ──accept──▶ awaiting_payment ──pay (held)──▶ scheduled ──start──▶ in_progress
  *
  *   in_progress ──customer confirms──▶ completed (10% commission kept, 90% released to the provider)
+ *   in_progress ──marked done, 3 days without a confirmation or dispute──▶ completed (released automatically)
  *   in_progress ──customer disputes──▶ disputed ──decision──▶ completed   (release, or partial refund)
  *                                                          ├▶ cancelled   (full refund)
  *                                                          └▶ in_progress (provider returns to fix; money stays held)
@@ -41,6 +42,8 @@ export const ACTOR: Partial<Record<BookingStatus, "customer" | "provider" | "sys
 
 /** Platform commission. Deducted server-side when the held money is released; shown to providers before quoting. */
 export const COMMISSION_RATE = 0.1;
+/** Held money is released this many days after the provider marks the job done, unless the customer confirms or disputes first. */
+export const AUTO_RELEASE_DAYS = 3;
 export const MIN_QUOTE = 1000;
 export const MIN_WITHDRAWAL = 5000;
 export const QUOTE_VALIDITY_HOURS = [24, 48, 168] as const;

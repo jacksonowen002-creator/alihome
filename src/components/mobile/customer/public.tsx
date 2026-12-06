@@ -20,7 +20,7 @@ const isBot = () => typeof navigator !== "undefined" && /bot|crawl|spider|lighth
 const SLIDES = [
   { image: "/design/banner_couple.jpg", a: "A cleaner home,", b: "without the ", c: "guesswork", body: "Request a trusted cleaner, chat, approve an official quotation and pay safely.", badge: ["ID-verified pros", "Across Lagos"] },
   { image: "/design/banner_cleaner.jpg", a: "Official quotes,", b: "never ", c: "fixed prices", body: "Describe your job and get an official quotation in chat. You accept it before anyone starts.", badge: ["Free quotations", "No hidden fees"] },
-  { image: "/design/offer_living.jpg", a: "Your money is safe", b: "until the job is ", c: "done", body: "Pay through Paystack when you accept a quote. We release it only after you confirm the work.", badge: ["Paystack secured", "Card, transfer, USSD"] },
+  { image: "/design/offer_living.jpg", a: "Your money is safe", b: "until the job is ", c: "done", body: "Pay through Paystack when you accept a quote. We hold it while the work is done and checked.", badge: ["Paystack secured", "Card, transfer, USSD"] },
 ];
 
 export function MOnboarding() {

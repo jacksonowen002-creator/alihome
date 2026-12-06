@@ -46,10 +46,10 @@ Anything that serves JSON over HTTPS works. A combination that fits the product:
 15. **Payment reminders:** a provider can ask the customer to pay (awaiting_payment) or to confirm (marked done) at most once every 24 hours (`payRemindedAt`).
 16. **Off-platform reports:** complaints with the reason "Asked to pay outside Alihome" can be filed on any booking, in any status. The admin sees them as a policy breach and can suspend the provider.
 17. **Held payments:** `payment.status` is `held` from the verified payment until it is settled as `released` or `refunded`. A provider can't start a job without a held payment. Held money never counts as available balance.
-18. **Cancellation:** cancelling before the job starts refunds the held amount in full through the Paystack refund API.
+18. **Cancellation:** cancelling before the job starts refunds the held amount in full through the Paystack refund API, whatever the timing. Alihome covers Paystack's fees on every refund; never deduct them from the customer or the provider. (Client decision, 3 Dec 2026.)
 19. **Disputes:** only on `in_progress` bookings with a held payment, one open at a time. The provider may respond once. Admin decisions: `release` and `partial` → completed, `full` → cancelled, `fix` → in_progress with `providerDoneAt` cleared and money still held. The customer can also close it by confirming the job. Off-platform reports don't open a dispute.
-20. **Customer never confirms:** the admin can release the payment of a job marked done. An automatic release after N days is not decided yet; ask the client before building it.
-21. **Open question:** confirm with Paystack how long funds may be held, whether the account needs manual settlement, and who bears transaction fees on refunds.
+20. **Customer never confirms:** a scheduled job releases the payment 3 days after `providerDoneAt` (`AUTO_RELEASE_DAYS`) if the booking is still in_progress and the payment is held. An open dispute stops it; a `fix` decision clears `providerDoneAt`, so the 3 days restart when the job is marked done again. Remind the customer 24 hours before. The admin can release earlier. (Client decision, 3 Dec 2026.)
+21. **Open question:** the client is confirming the payment-holding arrangement with Paystack (how long funds may be held, and whether the account needs manual settlement). Don't go live with real payments before that answer.
 
 ## 4. Switching the frontend to the API
 

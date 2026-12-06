@@ -1,5 +1,6 @@
 import type { Booking, BookingStatus, Customer, DB, Payment } from "./types";
 import { getListing, getProvider } from "@/lib/catalog";
+import { AUTO_RELEASE_DAYS } from "@/lib/data/rules";
 
 /* ---------- formatting ---------- */
 
@@ -114,6 +115,8 @@ export function paymentLine(b: Booking) {
 }
 /** What happened to the money on a cancelled or declined booking. */
 export const cancelNote = (b: Booking) => (b.payment?.status === "refunded" ? `${naira(b.payment.amount)} is being refunded to your payment method.` : "Nothing was charged.");
+/** When the held money is released if the customer does nothing. Undefined while disputed or not marked done. */
+export const autoReleaseAt = (b: Booking) => (b.status === "in_progress" && b.providerDoneAt && b.payment?.status === "held" ? new Date(new Date(b.providerDoneAt).getTime() + AUTO_RELEASE_DAYS * 864e5).toISOString() : undefined);
 export const openDispute = (db: DB, b: Booking) => db.complaints.find((c) => c.bookingId === b.id && c.dispute && !c.dispute.decision);
 export const canDispute = (b: Booking) => b.status === "in_progress" && b.payment?.status === "held";
 

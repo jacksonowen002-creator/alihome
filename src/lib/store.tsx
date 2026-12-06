@@ -5,9 +5,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getListing, getProvider } from "@/lib/catalog";
 import { ME, PRO, createSeed } from "@/lib/data/seed";
-import { canMove, COMMISSION_RATE } from "@/lib/data/rules";
+import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
 import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
-import { naira, threadId } from "@/lib/data/view";
+import { autoReleaseAt, fmtDayTime, naira, threadId } from "@/lib/data/view";
 
 /**
  * Client-side store for the frontend milestone. The whole mock database lives here and is
@@ -116,6 +116,14 @@ function settle(db: DB, b: Booking, refund: number) {
     notify(db, "provider", { kind: "payout", title: `+${naira(net)} released`, body: `${b.title} for ${custName(db, b)}. Your 90% is in your wallet.`, href: "/provider/payouts" });
   }
 }
+/** Releases the money of a job marked done that the customer neither confirmed nor disputed. */
+function releaseUnconfirmed(db: DB, b: Booking, by: "admin" | "auto") {
+  if (b.status !== "in_progress" || !b.providerDoneAt || b.payment?.status !== "held" || !move(b, "completed")) return;
+  b.events.push({ type: "confirmed", at: iso(), note: by === "auto" ? "Released automatically" : "Released by Alihome" });
+  settle(db, b, 0);
+  log(db, `Payment for ${b.id} released ${by === "auto" ? `automatically after ${AUTO_RELEASE_DAYS} days` : "by admin"}`);
+  notifyCustomer(db, b, { kind: "payment", title: by === "auto" ? "Payment released automatically" : "Payment released by Alihome", body: `${b.title} was marked done and not disputed.`, href: `/bookings/${b.id}` });
+}
 const abbrev = (name: string) => `${name.split(" ")[0]} ${name.split(" ")[1]?.[0] ?? ""}.`;
 
 /* ---------- context ---------- */
@@ -160,6 +168,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useProviderSimulation(state, dispatch);
+  useAutoRelease(state, dispatch);
 
   const toast = useCallback((text: string) => {
     setToastText(text);
@@ -178,6 +187,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) : null}
     </StoreContext.Provider>
   );
+}
+
+/** Stands in for the backend's scheduled job that releases unconfirmed payments after AUTO_RELEASE_DAYS. */
+function useAutoRelease(state: State, dispatch: React.Dispatch<Action>) {
+  const { hydrated, db } = state;
+  useEffect(() => {
+    if (!hydrated) return;
+    const check = () => {
+      const now = new Date().toISOString();
+      const due = db.bookings.filter((b) => (autoReleaseAt(b) ?? "9") <= now).map((b) => b.id);
+      if (due.length) dispatch({ type: "db", fn: (d) => due.forEach((id) => releaseUnconfirmed(d, bk(d, id), "auto")) });
+    };
+    check();
+    const t = setInterval(check, 60_000);
+    return () => clearInterval(t);
+  }, [hydrated, db, dispatch]);
 }
 
 /**
@@ -418,7 +443,7 @@ export function useActions() {
           const p = getProvider(b.providerId);
           notify(db, "customer", { kind: "payment", title: "Payment received", body: `Your job with ${p.name} is booked. Alihome holds ${naira(amount)} until you confirm the work.`, href: `/bookings/${b.id}` });
           if (b.providerId === PRO) {
-            notify(db, "provider", { kind: "payment", title: `${custName(db, b)} paid, job booked`, body: `${b.title} · ${naira(amount)} is held by Alihome and released when the customer confirms the work.`, href: "/provider/jobs" });
+            notify(db, "provider", { kind: "payment", title: `${custName(db, b)} paid, job booked`, body: `${b.title} · ${naira(amount)} is held by Alihome and released when the customer confirms, or ${AUTO_RELEASE_DAYS} days after you mark the job done.`, href: "/provider/jobs" });
           }
         }),
       review: (id: string, r: Omit<Review, "at">) =>
@@ -494,12 +519,7 @@ export function useActions() {
       /** Admin: the provider marked the job done but the customer never confirmed. */
       adminRelease: (id: string) =>
         run((db) => {
-          const b = bk(db, id);
-          if (b.status !== "in_progress" || !b.providerDoneAt || b.payment?.status !== "held" || !move(b, "completed")) return;
-          b.events.push({ type: "confirmed", at: iso(), note: "Released by Alihome" });
-          settle(db, b, 0);
-          log(db, `Payment for ${id} released by admin`);
-          notifyCustomer(db, b, { kind: "payment", title: "Payment released by Alihome", body: `${b.title} was marked done and not disputed.`, href: `/bookings/${b.id}` });
+          releaseUnconfirmed(db, bk(db, id), "admin");
         }),
       readNotification: (id: string) =>
         run((db) => {
@@ -552,7 +572,7 @@ export function useActions() {
           b.payRemindedAt = undefined;
           b.providerDoneAt = iso();
           b.events.push({ type: "provider_done", at: iso() });
-          notifyCustomer(db, b, { kind: "booking", title: "Emeka marked the job done", body: `Check the work. Confirm to release ${naira(b.quotation!.amount)}, or open a dispute if you're not happy.`, href: `/bookings/${b.id}` });
+          notifyCustomer(db, b, { kind: "booking", title: "Emeka marked the job done", body: `Check the work. Confirm to release ${naira(b.quotation!.amount)}, or open a dispute by ${fmtDayTime(autoReleaseAt(b)!)}. After that it is released automatically.`, href: `/bookings/${b.id}` });
         }),
       /** Provider asks the customer to pay (quote accepted) or to confirm (job marked done). One reminder per booking every 24 hours. */
       remindPayment: (id: string) =>

@@ -13,7 +13,7 @@ import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } 
 import { getListing, getProvider } from "@/lib/catalog";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
 import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
-import { CUSTOMER_STATUS, PAYMENT_STATUS, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, OFF_PLATFORM_REASON, REFUND_RULE, reportHref } from "@/lib/policy";
 import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
@@ -553,7 +553,7 @@ export function MBooking({ id }: { id: string }) {
             <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{paymentLine(b)}</b></div>
           </div>
         ) : null}
-        {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{HOLD_RULE}</span></div> : null}
+        {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{autoReleaseAt(b) ? `Confirm or open a dispute by ${fmtDayTime(autoReleaseAt(b)!)}. After that the payment is released automatically.` : HOLD_RULE}</span></div> : null}
         {["awaiting_payment", "scheduled"].includes(b.status) ? (
           <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
         ) : null}

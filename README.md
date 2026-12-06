@@ -126,7 +126,7 @@ Every job is paid through Alihome (Paystack), never in cash. The wording lives i
 - **Held payments:** the customer pays when accepting the quotation. Alihome holds the money until the customer confirms the job, then keeps 10% and releases 90% to the provider's wallet.
 - **Cancellation:** cancelling before the job starts refunds held money in full.
 - **Disputes:** while the money is held, an unhappy customer can open a dispute (`/help?booking=`) and say what would make it right. The provider responds once. The admin decides in Complaints: release, return to fix, partial refund or full refund.
-- **No response:** if the provider marked the job done and the customer never confirms, the admin can release the payment from Bookings.
+- **No response:** if the customer neither confirms nor disputes, the payment is released automatically 3 days after the provider marks the job done (`AUTO_RELEASE_DAYS`). The admin can release it earlier from Bookings.
 - The provider can send one reminder per 24 hours: "Ask for payment" before the job is booked, "Ask to confirm" after it is done.
 - "Report" opens `/help?reason=off-platform`. The admin sees the complaint marked "Policy breach" with a link to the provider.
 

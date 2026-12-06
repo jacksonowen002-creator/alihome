@@ -5,7 +5,7 @@ export const CUSTOMER_PAY_RULE = "Pay only here in Alihome. If your provider ask
 export const PROVIDER_PAY_RULE = "Customers must pay through Alihome. Don't request or collect cash or direct transfers.";
 export const ASK_TO_PAY = "Please pay in the Alihome app to book this job. Alihome holds the money until you confirm the work. I can't accept cash or direct transfers.";
 export const ASK_TO_CONFIRM = "The job is done. Please check the work and confirm it in the Alihome app.";
-export const HOLD_RULE = "Alihome holds your payment until you confirm the job is done. If you're unhappy with the work, open a dispute before you confirm.";
+export const HOLD_RULE = "Alihome holds your payment until you confirm the job, or for 3 days after the provider marks it done. Unhappy with the work? Open a dispute before then.";
 export const REFUND_RULE = "Cancel before the job starts for a full refund.";
 
 /** Complaint reason for a provider who breaks the rule. */

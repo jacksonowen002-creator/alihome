@@ -43,7 +43,7 @@ export function Payouts() {
 
   return (
     <>
-      <PageHead title="Earnings & wallet" sub="Your 90% is released when the customer confirms the job.">
+      <PageHead title="Earnings & wallet" sub="Your 90% is released when the customer confirms, or 3 days after you mark the job done.">
         <button type="button" className="btn o " style={{ height: 44 }} onClick={statement}><Ic n="download" s={16} c="#0B1F3A" />Statement</button>
       </PageHead>
       <div style={{ display: "flex", gap: 20 }}>
@@ -62,7 +62,7 @@ export function Payouts() {
           <b id="how-h" style={{ font: "700 15px/20px Plus Jakarta Sans" }}>How your payout works</b>
           <div className="kv" style={{ fontSize: 13 }}><span>Customer pays upfront, Alihome holds it</span><b>100%</b></div>
           <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission</span><b style={{ color: "#D13438" }}>10%</b></div>
-          <div className="kv" style={{ fontSize: 13 }}><span>Released after the customer confirms</span><b style={{ color: "#00877A" }}>90%</b></div>
+          <div className="kv" style={{ fontSize: 13 }}><span>Released on confirmation or after 3 days</span><b style={{ color: "#00877A" }}>90%</b></div>
           <div style={{ height: 10, borderRadius: 5, background: "#E6F6F4", overflow: "hidden", display: "flex", marginTop: 4 }} aria-hidden="true">
             <i style={{ width: "90%", background: "#00A896" }} />
             <i style={{ width: "10%", background: "#FFB703" }} />
