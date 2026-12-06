@@ -60,6 +60,13 @@ sample data. It isn't linked from the product and is excluded from search engine
   pending; approving it turns it into the live provider account and opens the dashboard.
 - **`/provider/login`** is the phone and code login. Every other `/provider/*` page requires it.
 
+## Backend (in progress)
+
+The API lives in `server/` (Node, Fastify, PostgreSQL, Socket.IO). Milestone 1, accounts and real-time
+chat, is built and tested; see `server/README.md` to run it and `docs/ARCHITECTURE.md` for the design,
+security, rate limits, caching and the delivery plan. The frontend still runs on mock data until each
+milestone is switched over.
+
 ## Backend handoff
 
 `docs/BACKEND.md` covers the stack, business rules, notifications and the step-by-step switch from
