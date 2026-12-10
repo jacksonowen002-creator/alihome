@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { runMigrations } from "../src/db/migrate.js";
 import { startLocalPostgres } from "./local-pg.js";
-import { seedDemo } from "./seed.js";
+import { seedDemo } from "../src/db/seed.js";
 
 /**
  * `npm run dev:db`: starts a local PostgreSQL (data in server/.pgdata), migrates and seeds it.

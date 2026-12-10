@@ -44,10 +44,12 @@ export async function startServer(env: Record<string, string> = {}) {
     HASH_PEPPER: randomBytes(32).toString("hex"),
     CORS_ORIGINS: ORIGIN,
     LOG_LEVEL: "silent",
+    // Tests run the sweep by hand (bookings.releaseDue, payments.flushRefunds).
+    JOBS_INTERVAL_SECONDS: "0",
     ...env,
   });
   const sms = new TestSms();
-  const { app, deps } = await buildApp(config, { sms, logger: false });
+  const { app, deps, bookings, payments, feedback } = await buildApp(config, { sms, logger: false });
   await app.listen({ port: 0, host: "127.0.0.1" });
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 
@@ -85,7 +87,7 @@ export async function startServer(env: Record<string, string> = {}) {
       s.once("connect_error", (e) => reject(e));
     });
 
-  return { app, deps, base, sms, call, signIn, socket, close: () => app.close() };
+  return { app, deps, bookings, payments, feedback, base, sms, call, signIn, socket, close: () => app.close() };
 }
 
 export const next = <T = unknown>(s: Socket, event: string, ms = 3000) =>

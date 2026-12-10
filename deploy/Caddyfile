@@ -1,0 +1,7 @@
+# WebSockets (chat) are proxied automatically. Caddy replaces any X-Forwarded-For sent by the client,
+# so TRUST_PROXY=1 in the API sees the real client IP for rate limits.
+{$API_DOMAIN} {
+	encode zstd gzip
+	header -Server
+	reverse_proxy api:4000
+}

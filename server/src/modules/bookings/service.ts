@@ -1,0 +1,459 @@
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, lt, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import type { Deps } from "../../deps.js";
+import { addresses, bookingEvents, bookings, complaints, listings, payments, reviews, users, type QuotationRow } from "../../db/schema.js";
+import { badRequest, conflict, forbidden, HttpError, notFound, tooMany } from "../../lib/errors.js";
+import type { AuthUser } from "../auth/tokens.js";
+import type { ChatService, Exec, MessageDTO } from "../chat/service.js";
+import { heldPayment, paymentsFor, settle, type PaymentDTO } from "../payments/ledger.js";
+import type { Charge } from "../payments/paystack.js";
+import type { NotificationKind, NotificationService } from "../notifications/service.js";
+import { assertMove, AUTO_RELEASE_DAYS, MAX_PHOTOS, TABS, type BookingStatus } from "./rules.js";
+
+/** Same shape as the frontend's Booking (src/lib/data/types.ts), plus `ref` and the two people's names. */
+export type BookingDTO = {
+  id: string;
+  ref: string;
+  customerId: string;
+  providerId: string;
+  customer: { id: string; name: string; avatarUrl: string | null };
+  provider: { id: string; name: string; avatarUrl: string | null };
+  listingSlug: string;
+  title: string;
+  description: string;
+  photos: string[];
+  address: { label: string; line: string; short: string };
+  area: string;
+  date: string;
+  status: BookingStatus;
+  quotation?: QuotationRow;
+  events: { type: string; at: string; note?: string }[];
+  payment?: PaymentDTO;
+  review?: { stars: number; tags: string[]; text: string; photos: string[]; at: string; hidden?: boolean };
+  providerDoneAt?: string;
+  /** When held money is released if the customer neither confirms nor disputes (marked done + 3 days). */
+  autoReleaseAt?: string;
+  payRemindedAt?: string;
+  cancelReason?: string;
+  createdAt: string;
+};
+
+/** Ten new requests an hour per customer: plenty for people, a wall for scripts spamming providers. */
+const REQUESTS_PER_HOUR = 10;
+const DAY = 86_400_000;
+const first = (name: string) => name.split(" ")[0] ?? name;
+const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
+const REMIND_EVERY_MS = 24 * 3_600_000;
+/** What the provider receives when the hold ends: paid, minus refund, minus commission. */
+const net = (b: BookingDTO) => (b.payment ? b.payment.amount - (b.payment.refunded ?? 0) - b.payment.commission : 0);
+const at = (b: BookingDTO) => `/bookings/${b.id}`;
+/** The same words as the frontend (src/lib/policy.ts). */
+const ASK_TO_PAY = "Please pay in the Alihome app to book this job. Alihome holds the money until you confirm the work. I can't accept cash or direct transfers.";
+const ASK_TO_CONFIRM = "The job is done. Please check the work and confirm it in the Alihome app.";
+const CHANNEL: Record<string, "card" | "transfer" | "ussd"> = { card: "card", bank_transfer: "transfer", bank: "transfer", ussd: "ussd" };
+
+type Row = typeof bookings.$inferSelect;
+type Ev = { type: string; note?: string };
+/** A notification to one side of the booking, written from the booking as it is after the change. */
+export type BookingNote = { to: "customer" | "provider"; kind: NotificationKind; title: string; body: string; href: string };
+export type Change = {
+  events: Ev[];
+  messages?: (t: { id: string; customerId: string; providerId: string }, exec: Exec) => Promise<MessageDTO[]>;
+  notify?: (b: BookingDTO) => BookingNote[];
+  after?: () => void;
+};
+/** A signed-in person, or the system (Paystack webhook, the 3-day release). */
+type Actor = AuthUser | "system";
+
+/** Queues work that happens outside the transaction (sending refunds to Paystack). */
+export type RefundQueue = { flushRefunds(): Promise<void> };
+
+export function createBookingService(deps: Deps, chat: ChatService, refunds: RefundQueue, notes: NotificationService) {
+  const { db, kv, realtime, config, log } = deps;
+  const cust = alias(users, "c");
+  const prov = alias(users, "p");
+
+  /** Loads bookings with names and events in two queries, whatever the page size. */
+  async function hydrate(exec: Exec, where: ReturnType<typeof and>, opts: { limit?: number } = {}): Promise<BookingDTO[]> {
+    const q = exec
+      .select({ b: bookings, slug: listings.slug, c: { id: cust.id, name: cust.name, avatarUrl: cust.avatarUrl }, p: { id: prov.id, name: prov.name, avatarUrl: prov.avatarUrl } })
+      .from(bookings)
+      .innerJoin(listings, eq(listings.id, bookings.listingId))
+      .innerJoin(cust, eq(cust.id, bookings.customerId))
+      .innerJoin(prov, eq(prov.id, bookings.providerId))
+      .where(where)
+      .orderBy(desc(bookings.createdAt));
+    const rows = await (opts.limit ? q.limit(opts.limit) : q);
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.b.id);
+    const evs = await exec.select().from(bookingEvents).where(inArray(bookingEvents.bookingId, ids)).orderBy(asc(bookingEvents.at), asc(bookingEvents.seq));
+    const pays = await paymentsFor(exec, ids);
+    const revs = await exec.select().from(reviews).where(inArray(reviews.bookingId, ids));
+    return rows.map(({ b, slug, c, p }) => ({
+      id: b.id,
+      ref: b.ref,
+      customerId: b.customerId,
+      providerId: b.providerId,
+      customer: c,
+      provider: p,
+      listingSlug: slug,
+      title: b.title,
+      description: b.description,
+      photos: b.photos,
+      address: b.address,
+      area: b.area,
+      date: b.date.toISOString(),
+      status: b.status,
+      ...(b.quotation ? { quotation: b.quotation } : {}),
+      events: evs.filter((e) => e.bookingId === b.id).map((e) => ({ type: e.type, at: e.at.toISOString(), ...(e.note ? { note: e.note } : {}) })),
+      ...(pays.has(b.id) ? { payment: pays.get(b.id)! } : {}),
+      ...reviewOf(revs.find((r) => r.bookingId === b.id)),
+      ...(b.providerDoneAt ? { providerDoneAt: b.providerDoneAt.toISOString() } : {}),
+      ...(b.providerDoneAt && pays.get(b.id)?.status === "held" ? { autoReleaseAt: new Date(b.providerDoneAt.getTime() + AUTO_RELEASE_DAYS * DAY).toISOString() } : {}),
+      ...(b.payRemindedAt ? { payRemindedAt: b.payRemindedAt.toISOString() } : {}),
+      ...(b.cancelReason ? { cancelReason: b.cancelReason } : {}),
+      createdAt: b.createdAt.toISOString(),
+    }));
+  }
+
+  const reviewOf = (r?: typeof reviews.$inferSelect) =>
+    r ? { review: { stars: r.stars, tags: r.tags, text: r.text, photos: r.photos, at: r.createdAt.toISOString(), ...(r.hidden ? { hidden: true } : {}) } } : {};
+
+  const mine = (user: AuthUser) => (user.role === "provider" ? eq(bookings.providerId, user.id) : eq(bookings.customerId, user.id));
+
+  /** Pushes the new state to both people's devices (every tab and phone they're signed in on). */
+  function publish(b: BookingDTO, msgs: MessageDTO[]) {
+    chat.announce({ customerId: b.customerId, providerId: b.providerId }, msgs);
+    realtime.toUsers([b.customerId, b.providerId], "booking:updated", b);
+  }
+
+  /**
+   * Runs one change on a booking: row-locked, ownership-checked, recorded in the timeline, and committed
+   * together with its chat messages. Someone who isn't on the booking gets 404, like a booking that doesn't exist.
+   */
+  async function change(actor: Actor, id: string, side: "customer" | "provider" | "system", fn: (b: Row, tx: Exec, now: Date) => Promise<Change>) {
+    if (actor === "system" ? side !== "system" : actor.role !== side) throw forbidden();
+    let msgs: MessageDTO[] = [];
+    let after: (() => void) | undefined;
+    let changed = true;
+    let sent: Awaited<ReturnType<NotificationService["insert"]>> = [];
+    const dto = await db.transaction(async (tx) => {
+      const [b] = await tx.select().from(bookings).where(actor === "system" ? eq(bookings.id, id) : and(eq(bookings.id, id), mine(actor))).for("update");
+      if (!b) throw notFound("Booking not found");
+      const now = new Date();
+      const c = await fn(b, tx, now);
+      if (c.events.length) await tx.insert(bookingEvents).values(c.events.map((e) => ({ bookingId: id, type: e.type, note: e.note, actorId: actor === "system" ? null : actor.id, at: now })));
+      if (c.messages) {
+        const t = await chat.ensureThread(tx, b.customerId, b.providerId, b.id);
+        msgs = await c.messages(t, tx);
+      }
+      after = c.after;
+      changed = c.events.length > 0 || !!c.messages;
+      const after_ = (await hydrate(tx, eq(bookings.id, id)))[0]!;
+      if (c.notify) sent = await notes.insert(tx, c.notify(after_).map(({ to, ...n }) => ({ ...n, userId: to === "customer" ? after_.customerId : after_.providerId })));
+      return after_;
+    });
+    if (changed) publish(dto, msgs);
+    notes.emit(sent);
+    after?.();
+    return dto;
+  }
+
+  /** Sends queued refunds now instead of waiting for the next sweep. Failures are retried by the sweep. */
+  const kickRefunds = () => void refunds.flushRefunds().catch((err) => log.error({ err }, "Refund flush failed"));
+
+  /** Posts a message from one side of the booking, in the same transaction as the change. */
+  const say = (from: string, body: string, bookingId: string, now: Date) => async (t: { id: string; customerId: string; providerId: string }, ex: Exec) => [await chat.insertAs(ex, t, from, { kind: "text", body, bookingId }, now)];
+
+  /** Both sides' notifications when held money is released to the provider. */
+  const released =
+    (by: "customer" | "auto" | "admin") =>
+    (d: BookingDTO): BookingNote[] => [
+      { to: "provider", kind: "payout", title: `+${naira(net(d))} released`, body: `${d.title} for ${d.customer.name}. Your 90% is in your wallet.`, href: "/provider/payouts" },
+      {
+        to: "customer",
+        kind: "payment",
+        title: by === "customer" ? "Payment released" : by === "auto" ? "Payment released automatically" : "Payment released by Alihome",
+        body: by === "customer" ? `You confirmed ${d.title}. ${naira(d.payment?.amount ?? 0)} was released to ${d.provider.name}.` : `${d.title} was marked done and not disputed.`,
+        href: at(d),
+      },
+    ];
+
+  /** Photos must already be in Alihome storage (pre-signed uploads). Nothing else is accepted, so no hot-linking or data URLs. */
+  function checkPhotos(photos: string[]) {
+    if (photos.length > MAX_PHOTOS) throw badRequest(`Up to ${MAX_PHOTOS} photos`);
+    const base = config.UPLOAD_PUBLIC_BASE;
+    if (photos.some((p) => !base || !p.startsWith(base.endsWith("/") ? base : base + "/"))) throw badRequest("Upload photos with Alihome first");
+  }
+
+  return {
+    /** For the complaints module: the same locked, recorded, notified change. */
+    transition: change,
+    checkPhotos,
+    kickRefunds,
+
+    async get(user: AuthUser, id: string) {
+      const [b] = await hydrate(db, and(eq(bookings.id, id), mine(user)));
+      if (!b) throw notFound("Booking not found");
+      return b;
+    },
+
+    /** Newest first, 20 a page. Page with `before` (the createdAt of the last booking you have). */
+    async list(user: AuthUser, tab: keyof typeof TABS, before?: string, limit = 20) {
+      const where = and(mine(user), inArray(bookings.status, [...TABS[tab]]), before ? lt(bookings.createdAt, new Date(before)) : undefined);
+      const items = await hydrate(db, where, { limit });
+      return { items, next: items.length === limit ? items.at(-1)!.createdAt : null };
+    },
+
+    /** A customer asks a provider for a quotation: creates the booking, opens the conversation and posts the request in it. */
+    async request(user: AuthUser, input: { listingSlug: string; description: string; photos: string[]; addressId: string; date: string }) {
+      if (user.role !== "customer") throw forbidden("Only customers request quotations");
+      checkPhotos(input.photos);
+      const date = new Date(input.date);
+      if (date.getTime() < Date.now() - 3_600_000 || date.getTime() > Date.now() + 180 * DAY) throw badRequest("Pick a date in the next 6 months");
+
+      const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { status: true } });
+      if (me?.status !== "active") throw new HttpError(403, "blocked", "Your account can't make new requests. Contact Alihome support.");
+      const listing = await db.query.listings.findFirst({ where: eq(listings.slug, input.listingSlug) });
+      const provider = listing && (await db.query.users.findFirst({ where: eq(users.id, listing.providerId) }));
+      if (!listing?.live || provider?.status !== "active") throw notFound("This service isn't available");
+      const address = await db.query.addresses.findFirst({ where: and(eq(addresses.id, input.addressId), eq(addresses.userId, user.id)) });
+      if (!address) throw badRequest("Choose one of your saved addresses");
+      if ((await kv.incr(`rl:booking:${user.id}`, 3600)) > REQUESTS_PER_HOUR) throw tooMany("You've sent a lot of requests. Try again in an hour.", 3600);
+
+      let msgs: MessageDTO[] = [];
+      let sent: Awaited<ReturnType<NotificationService["insert"]>> = [];
+      const dto = await db.transaction(async (tx) => {
+        const [b] = await tx
+          .insert(bookings)
+          .values({ customerId: user.id, providerId: listing.providerId, listingId: listing.id, title: listing.title, description: input.description, photos: input.photos, address: { label: address.label, line: address.line, short: address.short }, area: address.area, date })
+          .returning();
+        await tx.insert(bookingEvents).values({ bookingId: b!.id, type: "requested", actorId: user.id });
+        const t = await chat.ensureThread(tx, user.id, listing.providerId, b!.id);
+        msgs = [await chat.insertAs(tx, t, user.id, { kind: "text", body: `Hi ${first(provider.name)}, ${input.description}`, bookingId: b!.id })];
+        for (const src of input.photos.slice(0, 2)) msgs.push(await chat.insertAs(tx, t, user.id, { kind: "image", attachmentUrl: src, bookingId: b!.id }));
+        const d = (await hydrate(tx, eq(bookings.id, b!.id)))[0]!;
+        sent = await notes.insert(tx, [{ userId: d.providerId, kind: "request", title: `New request from ${d.customer.name}`, body: `${d.title} · ${d.address.short}${d.photos.length ? ` · ${d.photos.length} photos` : ""}`, href: `/provider/requests?id=${d.id}` }]);
+        return d;
+      });
+      publish(dto, msgs);
+      notes.emit(sent);
+      return dto;
+    },
+
+    /** requested → quoted. The provider's official price; the amount is the only number the customer will be charged. */
+    sendQuotation(user: AuthUser, id: string, q: { amount: number; date: string; notes: string; scope?: string; supplies?: string; validHours: 24 | 48 | 168 }) {
+      return change(user, id, "provider", async (b, tx, now) => {
+        assertMove(b.status, "quoted");
+        const start = new Date(q.date);
+        if (start.getTime() <= now.getTime() || start.getTime() > now.getTime() + 180 * DAY) throw badRequest("Pick a start date in the next 6 months");
+        const [{ n }] = (await tx.execute<{ n: string }>(sql`select nextval('quotation_ref_seq') as n`)).rows as [{ n: string }];
+        const quotation: QuotationRow = {
+          ref: `AH-QT-${n}`,
+          amount: q.amount,
+          scope: q.scope?.trim() || b.description.split(/[.\n]/)[0]!.slice(0, 200),
+          notes: q.notes.trim(),
+          supplies: q.supplies?.trim() || "Provided by the provider",
+          date: start.toISOString(),
+          validHours: q.validHours,
+          sentAt: now.toISOString(),
+          status: "pending",
+        };
+        await tx.update(bookings).set({ status: "quoted", quotation, updatedAt: now }).where(eq(bookings.id, id));
+        return {
+          events: [{ type: "quoted" }],
+          messages: async (t, ex) => [await chat.insertAs(ex, t, user.id, { kind: "quote", bookingId: id }, now)],
+          notify: (d) => [{ to: "customer", kind: "quote", title: `${first(d.provider.name)} sent a quotation`, body: `${d.title} · ${naira(q.amount)} · valid for ${q.validHours} hours`, href: at(d) }],
+        };
+      });
+    },
+
+    /** quoted → awaiting_payment (accept) or declined. An expired quotation answers 410. */
+    respond(user: AuthUser, id: string, accept: boolean) {
+      return change(user, id, "customer", async (b, tx, now) => {
+        const q = b.quotation;
+        if (!q || q.status !== "pending") throw new HttpError(409, "conflict", "There's no quotation waiting for an answer.");
+        assertMove(b.status, accept ? "awaiting_payment" : "declined");
+        if (accept && new Date(q.sentAt).getTime() + q.validHours * 3_600_000 < now.getTime()) throw new HttpError(410, "expired", "This quotation has expired. Ask the provider for a new one.");
+        const quotation: QuotationRow = { ...q, status: accept ? "accepted" : "declined" };
+        await tx.update(bookings).set({ status: accept ? "awaiting_payment" : "declined", quotation, ...(accept ? { date: new Date(q.date) } : {}), updatedAt: now }).where(eq(bookings.id, id));
+        const text = accept ? `I've accepted quotation ${q.ref} (${naira(q.amount)}). I'll pay in Alihome.` : `I've declined quotation ${q.ref}, thank you.`;
+        return {
+          events: [{ type: accept ? "accepted" : "declined" }],
+          messages: say(user.id, text, id, now),
+          notify: (d) =>
+            accept
+              ? [
+                  { to: "provider", kind: "booking", title: `${d.customer.name} accepted your quote`, body: `${d.title} · ${naira(q.amount)} · waiting for payment`, href: "/provider/jobs?tab=pay" },
+                  { to: "customer", kind: "payment", title: "Pay to book your job", body: `Pay ${naira(q.amount)} for ${d.title}. Alihome holds it until you confirm the job is done.`, href: `/checkout?booking=${d.id}` },
+                ]
+              : [{ to: "provider", kind: "booking", title: `${d.customer.name} declined your quote`, body: `${d.title} · ${naira(q.amount)}`, href: `/provider/requests?id=${d.id}` }],
+        };
+      });
+    },
+
+    /** The provider can't take a request. */
+    decline(user: AuthUser, id: string, reason?: string) {
+      return change(user, id, "provider", async (b, tx, now) => {
+        // Providers decline new requests only; a quotation already sent is answered by the customer.
+        if (b.status !== "requested") throw new HttpError(409, "conflict", "Only a new request can be declined.");
+        await tx.update(bookings).set({ status: "declined", updatedAt: now }).where(eq(bookings.id, id));
+        return {
+          events: [{ type: "declined", note: reason?.trim() || "Provider unavailable" }],
+          notify: (d) => [{ to: "customer", kind: "booking", title: `${first(d.provider.name)} can't take this job`, body: `${d.title} · try another verified provider.`, href: "/services" }],
+        };
+      });
+    },
+
+    /** The customer cancels before the job starts. A paid (scheduled) booking is refunded in full. */
+    cancel(user: AuthUser, id: string, reason: string) {
+      return change(user, id, "customer", async (b, tx, now) => {
+        assertMove(b.status, "cancelled");
+        const quotation = b.quotation?.status === "pending" ? { ...b.quotation, status: "declined" as const } : b.quotation;
+        await tx.update(bookings).set({ status: "cancelled", cancelReason: reason.trim(), quotation, updatedAt: now }).where(eq(bookings.id, id));
+        const events: Ev[] = [{ type: "cancelled", note: reason.trim() }];
+        const p = b.status === "scheduled" ? await heldPayment(tx, id) : undefined;
+        if (b.status === "scheduled" && !p) throw new Error(`Scheduled booking ${b.ref} has no held payment`);
+        if (p) events.push(...(await settle(tx, b, p, p.amount, now)));
+        return {
+          events,
+          ...(p ? { after: kickRefunds } : {}),
+          notify: (d) => [
+            { to: "provider", kind: "booking", title: `${d.customer.name} cancelled a booking`, body: `${d.title} · ${reason.trim()}`, href: "/provider/jobs" },
+            ...(p ? [{ to: "customer" as const, kind: "payment" as const, title: `Refund of ${naira(p.amount)}`, body: `${d.title} · the refund goes back to the card or account you paid with.`, href: at(d) }] : []),
+          ],
+        };
+      });
+    },
+
+    /** scheduled → in_progress. Only a paid booking can start (the state machine guarantees the money is held). */
+    start(user: AuthUser, id: string) {
+      return change(user, id, "provider", async (b, tx, now) => {
+        assertMove(b.status, "in_progress");
+        await tx.update(bookings).set({ status: "in_progress", updatedAt: now }).where(eq(bookings.id, id));
+        return { events: [{ type: "on_the_way" }, { type: "started" }], notify: (d) => [{ to: "customer", kind: "booking", title: "Job started", body: `${first(d.provider.name)} started your ${d.title}.`, href: at(d) }] };
+      });
+    },
+
+    /** The provider marks the job done: the 3-day clock to confirm or dispute starts. Not a status change. */
+    markDone(user: AuthUser, id: string) {
+      return change(user, id, "provider", async (b, tx, now) => {
+        if (b.status !== "in_progress" || b.providerDoneAt) throw conflict("Only a job in progress can be marked done, once.");
+        await tx.update(bookings).set({ providerDoneAt: now, payRemindedAt: null, updatedAt: now }).where(eq(bookings.id, id));
+        return {
+          events: [{ type: "provider_done" }],
+          messages: say(user.id, ASK_TO_CONFIRM, id, now),
+          notify: (d) => [
+            { to: "customer", kind: "booking", title: `${first(d.provider.name)} marked the job done`, body: `Check the work. Confirm to release ${naira(d.payment?.amount ?? 0)}, or open a dispute within ${AUTO_RELEASE_DAYS} days. After that it is released automatically.`, href: at(d) },
+          ],
+        };
+      });
+    },
+
+    /** in_progress → completed by the customer: the held money is released (10% commission, 90% to the provider). */
+    confirm(user: AuthUser, id: string) {
+      return change(user, id, "customer", async (b, tx, now) => {
+        assertMove(b.status, "completed");
+        const p = await heldPayment(tx, id);
+        if (!p) throw conflict("There's no held payment on this booking.");
+        await tx.update(bookings).set({ status: "completed", updatedAt: now }).where(eq(bookings.id, id));
+        // Confirming during a dispute closes it: the customer is happy after all.
+        if (b.status === "disputed") {
+          await tx
+            .update(complaints)
+            .set({ status: "resolved", decision: { type: "release", refund: 0, note: "The customer confirmed the work and closed the dispute.", at: now.toISOString(), by: "customer" } })
+            .where(and(eq(complaints.bookingId, id), isNotNull(complaints.want), isNull(complaints.decision)));
+        }
+        return { events: [{ type: "confirmed" }, ...(await settle(tx, b, p, 0, now))], notify: released("customer") };
+      });
+    },
+
+    /** The provider asks the customer to pay (quote accepted) or to confirm (marked done). Once every 24 hours. */
+    remind(user: AuthUser, id: string) {
+      return change(user, id, "provider", async (b, tx, now) => {
+        const due = b.status === "awaiting_payment";
+        if (!due && !(b.status === "in_progress" && b.providerDoneAt)) throw conflict("There's nothing to remind the customer about.");
+        if (b.payRemindedAt && now.getTime() - b.payRemindedAt.getTime() < REMIND_EVERY_MS) {
+          throw tooMany("You can send one reminder a day.", Math.ceil((b.payRemindedAt.getTime() + REMIND_EVERY_MS - now.getTime()) / 1000));
+        }
+        await tx.update(bookings).set({ payRemindedAt: now, updatedAt: now }).where(eq(bookings.id, id));
+        return {
+          events: [],
+          messages: say(user.id, due ? ASK_TO_PAY : ASK_TO_CONFIRM, id, now),
+          notify: (d) => [
+            due
+              ? { to: "customer", kind: "payment", title: "Payment reminder", body: `Pay ${naira(d.quotation?.amount ?? 0)} in Alihome to book ${d.title}. Never pay in cash.`, href: `/checkout?booking=${d.id}` }
+              : { to: "customer", kind: "booking", title: "Confirm your job", body: `${d.title} is marked done. Confirm it, or open a dispute if you're not happy.`, href: at(d) },
+          ],
+        };
+      });
+    },
+
+    /**
+     * Paystack confirmed a charge (webhook or verification; both may arrive, in any order, more than once).
+     * awaiting_payment → scheduled with the money held. A charge for a booking that no longer needs it
+     * (paid twice, or after cancelling) is refunded in full. Returns false when there was nothing to do.
+     */
+    async markPaid(charge: Charge) {
+      const [ref] = await db.select({ bookingId: payments.bookingId }).from(payments).where(eq(payments.reference, charge.reference));
+      if (!ref) {
+        log.warn({ reference: charge.reference }, "Paystack charge for an unknown reference");
+        return false;
+      }
+      let done = false;
+      await change("system", ref.bookingId, "system", async (b, tx, now) => {
+        const [p] = await tx.select().from(payments).where(eq(payments.reference, charge.reference)).for("update");
+        if (!p || p.status !== "initialized" || charge.status !== "success") return { events: [] };
+        if (charge.currency !== "NGN" || charge.amount !== p.amount * 100) {
+          log.error({ reference: p.reference, expected: p.amount * 100, got: charge.amount, currency: charge.currency }, "Paystack amount mismatch: not marking paid");
+          return { events: [] };
+        }
+        const paidAt = charge.paid_at ? new Date(charge.paid_at) : now;
+        const channel = CHANNEL[charge.channel ?? ""] ?? p.channel;
+        done = true;
+        if (b.status !== "awaiting_payment") {
+          log.warn({ reference: p.reference, booking: b.ref, status: b.status }, "Charge for a booking that no longer needs it: refunding in full");
+          await tx.update(payments).set({ status: "refunded", duplicate: true, paidAt, channel, refunded: p.amount, commission: 0, settledAt: now, refundState: "pending" }).where(eq(payments.id, p.id));
+          return { events: [], after: kickRefunds };
+        }
+        await tx.update(payments).set({ status: "held", paidAt, channel }).where(eq(payments.id, p.id));
+        await tx.update(bookings).set({ status: "scheduled", payRemindedAt: null, updatedAt: now }).where(eq(bookings.id, b.id));
+        return {
+          events: [{ type: "paid" }],
+          messages: say(b.customerId, `I've paid ${naira(p.amount)} in Alihome for ${b.ref}. Alihome holds it until the job is done.`, b.id, now),
+          notify: (d) => [
+            { to: "customer", kind: "payment", title: "Payment received", body: `Your job with ${d.provider.name} is booked. Alihome holds ${naira(p.amount)} until you confirm the work.`, href: at(d) },
+            { to: "provider", kind: "payment", title: `${d.customer.name} paid, job booked`, body: `${d.title} · ${naira(p.amount)} is held by Alihome and released when the customer confirms, or ${AUTO_RELEASE_DAYS} days after you mark the job done.`, href: "/provider/jobs" },
+          ],
+        };
+      });
+      return done;
+    },
+
+    /**
+     * Releases held money for jobs marked done ${AUTO_RELEASE_DAYS} days ago that the customer neither confirmed
+     * nor disputed. Run by the sweep; safe to run twice or on several servers at once (each booking is re-checked under its lock).
+     */
+    async releaseDue(now = new Date()) {
+      const cutoff = new Date(now.getTime() - AUTO_RELEASE_DAYS * DAY);
+      const due = await db.select({ id: bookings.id }).from(bookings).where(and(eq(bookings.status, "in_progress"), lte(bookings.providerDoneAt, cutoff))).limit(100);
+      let count = 0;
+      for (const { id } of due) {
+        try {
+          await change("system", id, "system", async (b, tx, now) => {
+            if (b.status !== "in_progress" || !b.providerDoneAt || b.providerDoneAt > cutoff) throw conflict("No longer due");
+            const p = await heldPayment(tx, id);
+            if (!p) throw conflict("No held payment");
+            await tx.update(bookings).set({ status: "completed", updatedAt: now }).where(eq(bookings.id, id));
+            return { events: [{ type: "confirmed", note: "Released automatically" }, ...(await settle(tx, b, p, 0, now))], notify: released("auto") };
+          });
+          count++;
+        } catch (err) {
+          if (!(err instanceof HttpError)) log.error({ err, booking: id }, "Auto-release failed");
+        }
+      }
+      return count;
+    },
+  };
+}
+export type BookingService = ReturnType<typeof createBookingService>;

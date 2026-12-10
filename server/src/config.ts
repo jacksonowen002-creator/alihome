@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { normalizeNgPhone } from "./lib/phone.js";
 
 /**
  * Every setting comes from the environment and is validated once at start-up.
@@ -38,25 +39,63 @@ const schema = z.object({
   TERMII_SENDER_ID: z.string().optional(),
   TERMII_BASE_URL: z.string().url().default("https://api.ng.termii.com"),
 
+  /** Public base URL of uploaded files (storage bucket). Booking photos must start with it. Unset: no photos accepted. */
+  UPLOAD_PUBLIC_BASE: z.string().url().optional(),
+
+  /** Paystack secret key. sk_test_ on staging, sk_live_ in production. Unset: checkout answers 503 "not switched on". */
+  PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_[A-Za-z0-9]{20,}$/, "PAYSTACK_SECRET_KEY must look like sk_test_… or sk_live_…").optional(),
+  PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
+  /** The site page Paystack returns the customer to, e.g. https://alihome.ng/checkout/done. It calls /v1/payments/verify. */
+  PAYSTACK_CALLBACK_URL: z.string().url().optional(),
+  /** How often the background sweep runs (auto-release after 3 days, refund retries). 0 turns it off (tests). */
+  JOBS_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(60),
+
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+
+  /**
+   * production: the live service. staging: a production build shown to the client before launch; it may
+   * print codes in the log (no SMS account yet) and accept a fixed code for the seeded demo numbers.
+   */
+  APP_ENV: z.enum(["production", "staging"]).default("production"),
+  /** Staging only. Comma-separated demo numbers that sign in with DEMO_CODE instead of an SMS. */
+  DEMO_PHONES: z.string().optional(),
+  DEMO_CODE: z
+    .string()
+    .regex(/^\d{6}$/, "DEMO_CODE must be 6 digits")
+    .refine((c) => !/^(\d)\1{5}$/.test(c) && !["123456", "654321", "012345"].includes(c), "DEMO_CODE is too easy to guess")
+    .optional(),
 });
 
-export type Config = z.infer<typeof schema> & { corsOrigins: string[]; isProd: boolean };
+export type Config = z.infer<typeof schema> & { corsOrigins: string[]; isProd: boolean; demoPhones: Set<string> };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const parsed = schema.safeParse(env);
+  // An empty variable (e.g. `DEMO_CODE=` in a compose file) means "not set".
+  const parsed = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, v]) => v !== "")));
   if (!parsed.success) {
     const lines = parsed.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid environment:\n${lines}`);
   }
   const c = parsed.data;
   const isProd = c.NODE_ENV === "production";
+  const staging = isProd && c.APP_ENV === "staging";
+  const demoPhones = new Set<string>();
+  for (const raw of (c.DEMO_PHONES ?? "").split(",").map((s) => s.trim()).filter(Boolean)) {
+    const phone = normalizeNgPhone(raw);
+    if (!phone) throw new Error(`Invalid environment:\n  DEMO_PHONES: ${raw} is not a Nigerian mobile number`);
+    demoPhones.add(phone);
+  }
   if (isProd) {
     const problems: string[] = [];
     if (!c.REDIS_URL) problems.push("REDIS_URL is required in production");
-    if (c.SMS_PROVIDER === "console") problems.push("SMS_PROVIDER=console is not allowed in production");
+    if (c.SMS_PROVIDER === "console" && !staging) problems.push("SMS_PROVIDER=console is not allowed in production");
     if (c.SMS_PROVIDER === "termii" && (!c.TERMII_API_KEY || !c.TERMII_SENDER_ID)) problems.push("TERMII_API_KEY and TERMII_SENDER_ID are required");
+    // Staging must never take real money, and production must never run on test keys.
+    if (c.PAYSTACK_SECRET_KEY?.startsWith("sk_live_") && staging) problems.push("A live Paystack key is not allowed on staging (use sk_test_)");
+    if (c.PAYSTACK_SECRET_KEY?.startsWith("sk_test_") && !staging) problems.push("A test Paystack key is not allowed in production (use sk_live_)");
+    if (!c.PAYSTACK_BASE_URL.startsWith("https://")) problems.push("PAYSTACK_BASE_URL must be https");
+    if ((c.DEMO_CODE || demoPhones.size) && !staging) problems.push("DEMO_PHONES and DEMO_CODE are allowed only with APP_ENV=staging");
     if (problems.length) throw new Error(`Invalid production configuration:\n  ${problems.join("\n  ")}`);
   }
-  return { ...c, isProd, corsOrigins: c.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean) };
+  if (demoPhones.size && !c.DEMO_CODE) throw new Error("Invalid environment:\n  DEMO_CODE is required with DEMO_PHONES");
+  return { ...c, isProd, demoPhones: c.DEMO_CODE ? demoPhones : new Set(), corsOrigins: c.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean) };
 }

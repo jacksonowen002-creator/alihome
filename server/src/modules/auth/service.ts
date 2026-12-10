@@ -54,13 +54,16 @@ export function createAuthService(deps: Deps) {
           return;
         }
       }
-      const code = otpCode();
+      // Staging demo numbers use the fixed DEMO_CODE (config refuses this outside staging and development).
+      const demo = config.demoPhones.has(phone) && config.DEMO_CODE;
+      const code = demo || otpCode();
       await db.transaction(async (tx) => {
         // Only the newest code works.
         await tx.update(otpCodes).set({ consumedAt: new Date() }).where(and(eq(otpCodes.phone, phone), eq(otpCodes.role, role), isNull(otpCodes.consumedAt)));
         await tx.insert(otpCodes).values({ phone, role, codeHash: hashCode(phone, role, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
       });
-      await sms.sendOtp(phone, code);
+      if (demo) log.info({ phone: maskPhone(phone) }, "Demo number: fixed code, no SMS");
+      else await sms.sendOtp(phone, code);
     },
 
     async verifyOtp(input: { phone: string; role: Exclude<Role, "admin">; code: string; name?: string }, userAgent?: string) {

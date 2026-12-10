@@ -130,8 +130,11 @@ flushing Redis.
   Migrations are additive first (expand, then contract) so deploys don't need downtime.
 - Money is stored in whole naira as integers, never floats. Every payment state change happens in one
   transaction with a row lock, and Paystack webhooks are idempotent by reference.
-- Scheduled work (auto-release after 3 days, reminders, quotation expiry) runs on BullMQ queues in Redis
-  (milestone 3), retried with backoff and safe to run twice.
+- Scheduled work (auto-release after 3 days, refund retries) runs in a once-a-minute sweep inside the API.
+  Every item is re-checked under a row lock and claimed before any call to Paystack, so it is safe to run
+  twice or on several servers at once. No extra queue service to run.
+- The provider wallet is a ledger (`wallet_entries`): earnings in, withdrawals out, never edited or deleted.
+  Unique indexes allow one held payment and one earning per booking, whatever retries or races happen.
 
 ## 7. Operations
 
@@ -153,8 +156,8 @@ Each milestone is deployed to staging and shown to the client before the next st
 | # | Milestone | What the client sees |
 | --- | --- | --- |
 | 1 | **Accounts and real-time chat** (built, tested) | Real phone sign-in; two phones chatting live; typing and read receipts |
-| 2 | Requests, quotations and bookings; photo uploads | A real request with photos, an official quotation, accept and track |
-| 3 | Payments: Paystack, held money, 3-day auto-release, refunds, wallet, withdrawals | Paying in test mode, money held and released, wallet balance |
-| 4 | Disputes, complaints, reviews; notifications (SMS, email, push) | The full unhappy-customer flow; alerts on the phone |
+| 2 | Requests, quotations and bookings (API built and tested; photo uploads wait for the storage account) | A real request, an official quotation, accept and track |
+| 3 | Payments: Paystack, held money, 3-day auto-release, refunds, wallet, withdrawals (API built and tested; waits for Paystack test keys) | Paying in test mode, money held and released, wallet balance |
+| 4 | Disputes, complaints, reviews; notifications (SMS, email, push) (disputes, reviews and in-app notifications built and tested; SMS, email and push wait for the accounts) | The full unhappy-customer flow; alerts on the phone |
 | 5 | Admin desk on real data, provider onboarding and KYC, banners and locations, audit log | Ernest running the platform with 2FA |
 | 6 | Hardening and launch: load test, security review, backups drill, monitoring | Go-live checklist signed off |

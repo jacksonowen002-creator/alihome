@@ -1,9 +1,9 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgSequence, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 /*
- * Milestone 1: accounts, sessions and chat. Bookings, payments, disputes and the admin desk are added in
- * later milestones with their own migrations (see docs/ARCHITECTURE.md). Field names follow the frontend
+ * Milestone 1: accounts, sessions and chat. Milestone 2: listings, addresses and bookings. Milestone 3: payments and the wallet.
+ * Milestone 4: complaints, disputes, reviews, notifications. The admin desk is added in milestone 5 with their own migrations (see docs/ARCHITECTURE.md). Field names follow the frontend
  * model in src/lib/data/types.ts so the switch-over is mechanical.
  */
 
@@ -118,3 +118,284 @@ export const categories = pgTable("categories", {
   live: boolean("live").notNull().default(false),
   sort: integer("sort").notNull().default(0),
 });
+
+/* ---------- milestone 2: listings, addresses, bookings ---------- */
+
+/** A provider's service page. No price by design: the only amount is the provider's quotation. */
+export const listings = pgTable(
+  "listings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: varchar("slug", { length: 80 }).notNull().unique(),
+    providerId: uuid("provider_id").notNull().references(() => users.id),
+    title: varchar("title", { length: 100 }).notNull(),
+    category: varchar("category", { length: 60 }).notNull(),
+    about: text("about").notNull().default(""),
+    includes: text("includes").array().notNull().default(sql`'{}'::text[]`),
+    areas: text("areas").array().notNull().default(sql`'{}'::text[]`),
+    image: text("image"),
+    gallery: text("gallery").array().notNull().default(sql`'{}'::text[]`),
+    rating: integer("rating_x10").notNull().default(0),
+    reviews: integer("reviews").notNull().default(0),
+    live: boolean("live").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("listings_provider_idx").on(t.providerId)],
+);
+
+export const addressIcon = pgEnum("address_icon", ["home", "building", "heart"]);
+
+export const addresses = pgTable(
+  "addresses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    label: varchar("label", { length: 40 }).notNull(),
+    line: varchar("line", { length: 200 }).notNull(),
+    short: varchar("short", { length: 80 }).notNull(),
+    area: varchar("area", { length: 60 }).notNull(),
+    icon: addressIcon("icon").notNull().default("home"),
+    primary: boolean("is_primary").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("addresses_user_idx").on(t.userId)],
+);
+
+export const bookingStatus = pgEnum("booking_status", ["requested", "quoted", "awaiting_payment", "scheduled", "in_progress", "disputed", "completed", "cancelled", "declined"]);
+
+/** Readable references shown to people (AH-BK-1100, AH-QT-20600). Ids in URLs stay UUIDs. */
+export const bookingRefSeq = pgSequence("booking_ref_seq", { startWith: 1100 });
+export const quotationRefSeq = pgSequence("quotation_ref_seq", { startWith: 20600 });
+
+/** Written only by the server. The amount is what the customer will pay (milestone 3). */
+export type QuotationRow = {
+  ref: string;
+  amount: number;
+  scope: string;
+  notes: string;
+  supplies: string;
+  date: string;
+  validHours: 24 | 48 | 168;
+  sentAt: string;
+  status: "pending" | "accepted" | "declined";
+};
+
+export const bookings = pgTable(
+  "bookings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ref: varchar("ref", { length: 20 }).notNull().unique().default(sql`'AH-BK-' || nextval('booking_ref_seq')`),
+    customerId: uuid("customer_id").notNull().references(() => users.id),
+    providerId: uuid("provider_id").notNull().references(() => users.id),
+    listingId: uuid("listing_id").notNull().references(() => listings.id),
+    title: varchar("title", { length: 100 }).notNull(),
+    description: text("description").notNull(),
+    photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
+    address: jsonb("address").$type<{ label: string; line: string; short: string }>().notNull(),
+    area: varchar("area", { length: 60 }).notNull(),
+    /** Preferred start; becomes the quoted start when the quotation is accepted. */
+    date: timestamp("date", { withTimezone: true }).notNull(),
+    status: bookingStatus("status").notNull().default("requested"),
+    quotation: jsonb("quotation").$type<QuotationRow>(),
+    providerDoneAt: timestamp("provider_done_at", { withTimezone: true }),
+    payRemindedAt: timestamp("pay_reminded_at", { withTimezone: true }),
+    cancelReason: varchar("cancel_reason", { length: 300 }),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("bookings_customer_idx").on(t.customerId, t.createdAt),
+    index("bookings_provider_idx").on(t.providerId, t.createdAt),
+    check("bookings_description_len", sql`char_length(${t.description}) <= 2000`),
+  ],
+);
+
+/** Every change to a booking, in order: the timeline people see and the audit trail. */
+export const bookingEvents = pgTable(
+  "booking_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** Insertion order: several events can share one timestamp (paid in one transaction), and must keep their order. */
+    seq: bigint("seq", { mode: "number" }).generatedAlwaysAsIdentity(),
+    bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
+    type: varchar("type", { length: 20 }).notNull(),
+    actorId: uuid("actor_id").references(() => users.id),
+    note: varchar("note", { length: 300 }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("booking_events_booking_idx").on(t.bookingId, t.at)],
+);
+
+/* ---------- milestone 3: payments, wallet, withdrawals ---------- */
+
+/**
+ * initialized: checkout opened, not paid. held: paid, Alihome holds the money until the job is confirmed.
+ * released: settled to the provider's wallet (minus commission). refunded: all of it went back to the customer.
+ */
+export const paymentStatus = pgEnum("payment_status", ["initialized", "held", "released", "refunded"]);
+export const paymentChannel = pgEnum("payment_channel", ["card", "transfer", "ussd"]);
+
+export const payments = pgTable(
+  "payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
+    customerId: uuid("customer_id").notNull().references(() => users.id),
+    /** Our reference, sent to Paystack. Webhooks and verification are matched (and made idempotent) by it. */
+    reference: varchar("reference", { length: 40 }).notNull().unique(),
+    /** Whole naira, copied from the accepted quotation when checkout opens. Paystack is charged amount × 100 kobo. */
+    amount: integer("amount").notNull(),
+    channel: paymentChannel("channel").notNull(),
+    status: paymentStatus("status").notNull().default("initialized"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    /** 10% of what was not refunded, set when the hold ends. */
+    commission: integer("commission"),
+    refunded: integer("refunded"),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    /**
+     * pending: Paystack still has to be asked. sending: one server is asking now. sent: Paystack accepted it.
+     * processed / failed: from the refund webhook.
+     */
+    refundState: varchar("refund_state", { length: 12 }),
+    refundAttempts: integer("refund_attempts").notNull().default(0),
+    /** When a server last claimed the refund. A claim older than a few minutes (crashed mid-call) is retried. */
+    refundTryAt: timestamp("refund_try_at", { withTimezone: true }),
+    /** Paid when the booking no longer needed it (a second checkout tab, or paid after cancelling). Always refunded in full. */
+    duplicate: boolean("duplicate").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payments_booking_idx").on(t.bookingId),
+    // A booking is paid at most once. A second successful charge (two checkout tabs) is refunded, never held.
+    uniqueIndex("payments_one_paid_per_booking_uq").on(t.bookingId).where(sql`status in ('held', 'released') or (status = 'refunded' and not duplicate)`),
+    index("payments_refund_queue_idx").on(t.refundState).where(sql`refund_state in ('pending', 'sending')`),
+    check("payments_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/** Provider payout accounts. The holder name comes from the bank (Paystack account lookup), not from the provider. */
+export const bankAccounts = pgTable(
+  "bank_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    providerId: uuid("provider_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    bankCode: varchar("bank_code", { length: 12 }).notNull(),
+    bankName: varchar("bank_name", { length: 80 }).notNull(),
+    accountNumber: varchar("account_number", { length: 10 }).notNull(),
+    holder: varchar("holder", { length: 120 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("bank_accounts_provider_number_uq").on(t.providerId, t.bankCode, t.accountNumber)],
+);
+
+export const walletKind = pgEnum("wallet_kind", ["earning", "withdrawal"]);
+export const walletStatus = pgEnum("wallet_status", ["credited", "pending", "paid", "rejected"]);
+export const withdrawalRefSeq = pgSequence("withdrawal_ref_seq", { startWith: 200 });
+
+/**
+ * The provider's wallet as a ledger: earnings are positive, withdrawals negative. The balance is the sum of
+ * everything not rejected, so a pending withdrawal already reserves its money. Rows are never deleted.
+ */
+export const walletEntries = pgTable(
+  "wallet_entries",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    providerId: uuid("provider_id").notNull().references(() => users.id),
+    kind: walletKind("kind").notNull(),
+    status: walletStatus("status").notNull(),
+    title: varchar("title", { length: 160 }).notNull(),
+    ref: varchar("ref", { length: 20 }).notNull(),
+    /** Signed, whole naira, net to the wallet. */
+    amount: integer("amount").notNull(),
+    gross: integer("gross"),
+    commission: integer("commission"),
+    bookingId: uuid("booking_id").references(() => bookings.id),
+    bankAccountId: uuid("bank_account_id").references(() => bankAccounts.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("wallet_provider_idx").on(t.providerId, t.createdAt),
+    // One earning per booking, whatever retries or races happen.
+    uniqueIndex("wallet_one_earning_per_booking_uq").on(t.bookingId).where(sql`kind = 'earning'`),
+    check("wallet_sign", sql`(${t.kind} = 'earning' and ${t.amount} > 0) or (${t.kind} = 'withdrawal' and ${t.amount} < 0)`),
+  ],
+);
+
+/* ---------- milestone 4: complaints and disputes, reviews, in-app notifications ---------- */
+
+export const complaintStatus = pgEnum("complaint_status", ["open", "investigating", "refund_recorded", "resolved"]);
+export const disputeWant = pgEnum("dispute_want", ["fix", "partial", "full"]);
+export const complaintRefSeq = pgSequence("complaint_ref_seq", { startWith: 120 });
+
+export type DisputeResponse = { text: string; photos: string[]; at: string };
+export type DisputeDecisionRow = { type: "release" | "fix" | "partial" | "full"; refund: number; note: string; at: string; by: "admin" | "customer" };
+
+/**
+ * A customer's complaint about a booking. With `want` (opened on a job in progress whose money is held) it is
+ * a dispute: the booking moves to disputed, the money stays held and the provider can answer once.
+ */
+export const complaints = pgTable(
+  "complaints",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ref: varchar("ref", { length: 20 }).notNull().unique().default(sql`'AH-CP-' || nextval('complaint_ref_seq')`),
+    bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
+    customerId: uuid("customer_id").notNull().references(() => users.id),
+    providerId: uuid("provider_id").notNull().references(() => users.id),
+    reason: varchar("reason", { length: 80 }).notNull(),
+    details: text("details").notNull(),
+    photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
+    status: complaintStatus("status").notNull().default("open"),
+    want: disputeWant("want"),
+    response: jsonb("response").$type<DisputeResponse>(),
+    decision: jsonb("decision").$type<DisputeDecisionRow>(),
+    refund: integer("refund"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("complaints_customer_idx").on(t.customerId, t.createdAt),
+    index("complaints_provider_idx").on(t.providerId, t.createdAt),
+    // At most one undecided dispute per booking.
+    uniqueIndex("complaints_one_open_dispute_uq").on(t.bookingId).where(sql`want is not null and decision is null`),
+    check("complaints_details_len", sql`char_length(${t.details}) <= 2000`),
+  ],
+);
+
+/** One review per completed booking. The listing's rating is recalculated from visible reviews. */
+export const reviews = pgTable(
+  "reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").notNull().unique().references(() => bookings.id, { onDelete: "cascade" }),
+    listingId: uuid("listing_id").notNull().references(() => listings.id),
+    providerId: uuid("provider_id").notNull().references(() => users.id),
+    customerId: uuid("customer_id").notNull().references(() => users.id),
+    stars: integer("stars").notNull(),
+    tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+    text: text("text").notNull().default(""),
+    photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
+    /** Hidden by the admin (abuse, contact details). Hidden reviews don't count towards the rating. */
+    hidden: boolean("hidden").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("reviews_listing_idx").on(t.listingId, t.createdAt), check("reviews_stars", sql`${t.stars} between 1 and 5`), check("reviews_text_len", sql`char_length(${t.text}) <= 1000`)],
+);
+
+export const notificationKind = pgEnum("notification_kind", ["quote", "message", "booking", "payment", "offer", "review", "request", "payout", "complaint"]);
+
+/** In-app notifications (the bell). SMS, email and push copies are sent from the same rows once those accounts exist. */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: notificationKind("kind").notNull(),
+    title: varchar("title", { length: 120 }).notNull(),
+    body: varchar("body", { length: 300 }).notNull(),
+    href: varchar("href", { length: 200 }).notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt), index("notifications_unread_idx").on(t.userId).where(sql`read_at is null`)],
+);

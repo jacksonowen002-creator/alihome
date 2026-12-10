@@ -1,0 +1,110 @@
+# Alihome API on one VPS: API + PostgreSQL + Redis, with Caddy for HTTPS.
+# Usage (on the server, in this folder): cp .env.example .env, fill it, then `docker compose up -d --build`.
+name: alihome
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: alihome
+      POSTGRES_USER: alihome
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U alihome -d alihome"]
+      interval: 5s
+      retries: 20
+    networks: [backend]
+    # Not published to the host: only the API can reach it.
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+    # noeviction: rate-limit counters and (later) job queues must never be dropped silently. Cache keys have TTLs.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      retries: 20
+    networks: [backend]
+
+  api:
+    build: ../server
+    image: alihome-api
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    environment:
+      NODE_ENV: production
+      APP_ENV: ${APP_ENV:-staging}
+      PORT: "4000"
+      HOST: 0.0.0.0
+      # 1 behind Caddy/nginx. 0 when the API is published directly on IP:port (otherwise X-Forwarded-For could be spoofed).
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      DATABASE_URL: postgres://alihome:${POSTGRES_PASSWORD}@postgres:5432/alihome
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+      HASH_PEPPER: ${HASH_PEPPER:?set HASH_PEPPER in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS in .env}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+      COOKIE_DOMAIN: ${COOKIE_DOMAIN:-}
+      SMS_PROVIDER: ${SMS_PROVIDER:-console}
+      TERMII_API_KEY: ${TERMII_API_KEY:-}
+      TERMII_SENDER_ID: ${TERMII_SENDER_ID:-}
+      DEMO_PHONES: ${DEMO_PHONES:-}
+      DEMO_CODE: ${DEMO_CODE:-}
+      PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
+      PAYSTACK_CALLBACK_URL: ${PAYSTACK_CALLBACK_URL:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    # Default: host only (behind Caddy or nginx). API_BIND=0.0.0.0 publishes it on IP:port (staging without a domain).
+    ports:
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-4000}:4000"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4000/ready | grep -q true"]
+      interval: 10s
+      retries: 6
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    networks: [backend, edge]
+
+  # HTTPS with automatic Let's Encrypt certificates. Leave out (COMPOSE_PROFILES=) if the VPS already runs nginx on 80/443.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [caddy]
+    restart: unless-stopped
+    depends_on: [api]
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  backend:
+    internal: true
+  edge:

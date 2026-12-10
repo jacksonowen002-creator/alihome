@@ -1,4 +1,5 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
+import type { DB } from "../../db/client.js";
 import type { Deps } from "../../deps.js";
 import { messages, threads, users } from "../../db/schema.js";
 import { badRequest, forbidden, notFound, tooMany } from "../../lib/errors.js";
@@ -22,6 +23,9 @@ const SEND_LIMIT = 10;
 const SEND_WINDOW = 10;
 /** Nigerian phone numbers, emails and 10-digit (NUBAN) account numbers. Flagged for the admin, never blocked. */
 const CONTACT = /(\+?234|\b0)[789][01]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b\d{10}\b|[\w.+-]+@[\w-]+\.[\w.]+/;
+
+/** The database or an open transaction, so booking changes and their chat messages commit together. */
+export type Exec = DB | Parameters<Parameters<DB["transaction"]>[0]>[0];
 
 export function createChatService(deps: Deps) {
   const { db, kv, realtime } = deps;
@@ -59,6 +63,31 @@ export function createChatService(deps: Deps) {
 
   return {
     participant,
+
+    /**
+     * The conversation for a customer-provider pair, created if needed, pointed at the booking it is now about.
+     * Used by the bookings module inside its transaction.
+     */
+    async ensureThread(exec: Exec, customerId: string, providerId: string, bookingId: string) {
+      await exec.insert(threads).values({ customerId, providerId, bookingId }).onConflictDoUpdate({ target: [threads.customerId, threads.providerId], set: { bookingId } });
+      const t = await exec.query.threads.findFirst({ where: and(eq(threads.customerId, customerId), eq(threads.providerId, providerId)), columns: { id: true, customerId: true, providerId: true } });
+      return t!;
+    },
+
+    /**
+     * A message written by the server on someone's behalf (the request text, a quotation card).
+     * Not rate-limited (the booking routes are); text that looks like contact details is still flagged. Call `announce` after commit.
+     */
+    async insertAs(exec: Exec, t: Members & { id: string }, senderId: string, v: { kind: "text" | "image" | "quote" | "system"; body?: string; attachmentUrl?: string; bookingId?: string }, at = new Date()) {
+      const [row] = await exec.insert(messages).values({ threadId: t.id, senderId, kind: v.kind, body: v.body, flagged: v.kind === "text" && !!v.body && CONTACT.test(v.body), attachmentUrl: v.attachmentUrl, bookingId: v.bookingId, createdAt: at }).returning();
+      const side = senderId === t.customerId ? { lastMessageAt: at, customerReadAt: at } : { lastMessageAt: at, providerReadAt: at };
+      await exec.update(threads).set(side).where(eq(threads.id, t.id));
+      return toDTO(row!, t);
+    },
+
+    announce(t: Members, dtos: MessageDTO[]) {
+      for (const dto of dtos) realtime.toUsers([t.customerId, t.providerId], "message:new", dto);
+    },
 
     /** The user's conversations, newest first, with the other person, the last message and an unread count. */
     async list(user: AuthUser) {

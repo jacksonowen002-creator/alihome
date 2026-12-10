@@ -49,6 +49,31 @@ describe("HTTP hardening", () => {
     expect(() => loadConfig({ ...base, JWT_SECRET: "short" })).toThrow(/JWT_SECRET/);
   });
 
+  it("allows the log SMS sender and demo codes only on staging", () => {
+    const base = { NODE_ENV: "production", DATABASE_URL: "postgres://x@y/z", JWT_SECRET: "a".repeat(64), HASH_PEPPER: "b".repeat(40), REDIS_URL: "redis://r:6379" };
+    const demo = { DEMO_PHONES: "08034127790", DEMO_CODE: "482915" };
+    expect(() => loadConfig({ ...base, ...demo, SMS_PROVIDER: "termii", TERMII_API_KEY: "k", TERMII_SENDER_ID: "Alihome" })).toThrow(/APP_ENV=staging/);
+    expect(loadConfig({ ...base, ...demo, APP_ENV: "staging" }).demoPhones.has("+2348034127790")).toBe(true);
+    expect(() => loadConfig({ ...base, APP_ENV: "staging", DEMO_PHONES: "08034127790", DEMO_CODE: "123456" })).toThrow(/too easy/);
+    expect(() => loadConfig({ ...base, APP_ENV: "staging", DEMO_PHONES: "08034127790" })).toThrow(/DEMO_CODE is required/);
+  });
+
+  it("signs demo numbers in with the fixed code without sending an SMS", async () => {
+    const demo = await startServer({ DEMO_PHONES: "08034127790", DEMO_CODE: "482915" });
+    try {
+      expect((await demo.call("POST", "/v1/auth/otp/request", { body: { phone: "08034127790", role: "customer" } })).status).toBe(202);
+      expect(demo.sms.sent).toHaveLength(0);
+      const ok = await demo.call("POST", "/v1/auth/otp/verify", { body: { phone: "08034127790", role: "customer", code: "482915", name: "Ada" } });
+      expect(ok.status).toBe(200);
+      // Other numbers still get a random code by SMS.
+      await demo.call("POST", "/v1/auth/otp/request", { body: { phone: "08125560100", role: "customer" } });
+      expect(demo.sms.last("+2348125560100")).toMatch(/^\d{6}$/);
+      expect(demo.sms.last("+2348125560100")).not.toBe("482915");
+    } finally {
+      await demo.close();
+    }
+  });
+
   it("reports readiness", async () => {
     expect((await s.call("GET", "/ready")).body).toEqual({ ok: true });
   });

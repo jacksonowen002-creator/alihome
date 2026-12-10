@@ -14,12 +14,23 @@ import { createRedis, MemoryKV, RedisKV } from "./lib/kv.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { createSms, type SmsSender } from "./modules/auth/sms.js";
 import { createTokenService } from "./modules/auth/tokens.js";
+import { bookingRoutes } from "./modules/bookings/routes.js";
+import { createBookingService } from "./modules/bookings/service.js";
 import { catalogRoutes } from "./modules/catalog/routes.js";
 import { attachRealtime } from "./modules/chat/realtime.js";
 import { chatRoutes } from "./modules/chat/routes.js";
 import { createChatService } from "./modules/chat/service.js";
+import { meRoutes } from "./modules/me/routes.js";
+import { createPaystack, type Paystack } from "./modules/payments/paystack.js";
+import { paymentRoutes } from "./modules/payments/routes.js";
+import { createPaymentService } from "./modules/payments/service.js";
+import { startJobs } from "./jobs.js";
+import { feedbackRoutes } from "./modules/feedback/routes.js";
+import { createFeedbackService } from "./modules/feedback/service.js";
+import { notificationRoutes } from "./modules/notifications/routes.js";
+import { createNotificationService } from "./modules/notifications/service.js";
 
-export async function buildApp(config: Config, overrides: { sms?: SmsSender; logger?: FastifyServerOptions["logger"] } = {}) {
+export async function buildApp(config: Config, overrides: { sms?: SmsSender; paystack?: Paystack; logger?: FastifyServerOptions["logger"] } = {}) {
   const app = Fastify({
     logger: overrides.logger ?? {
       level: config.LOG_LEVEL,
@@ -110,13 +121,25 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; log
   await authRoutes(app, deps);
   await chatRoutes(app, deps, chat);
   await catalogRoutes(app, deps);
+  await meRoutes(app, deps);
+  const payments = createPaymentService(deps, overrides.paystack ?? createPaystack(config, app.log));
+  const notes = createNotificationService(deps);
+  const bookings = createBookingService(deps, chat, payments, notes);
+  const feedback = createFeedbackService(deps, bookings);
+  payments.attach(bookings);
+  await bookingRoutes(app, bookings);
+  await paymentRoutes(app, payments);
+  await feedbackRoutes(app, feedback);
+  await notificationRoutes(app, notes);
+  const stopJobs = startJobs(deps, bookings, payments);
 
   const io = attachRealtime(app.server, deps, chat, redis);
   app.addHook("onClose", async () => {
+    stopJobs();
     await io.close();
     await kv.close();
     await pool.end();
   });
 
-  return { app, deps };
+  return { app, deps, bookings, payments, feedback };
 }
