@@ -59,7 +59,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
   const notes = db.notifications.filter((n) => n.audience === "provider" && !n.read).length;
 
   return (
-    <div className="web pshell" style={{ minHeight: "max(100vh, 1024px)", display: "flex" }}>
+    <div className="web pshell app-shell">
       <aside className="pside" aria-label="Provider navigation">
         <div style={{ padding: "0 8px 20px", display: "flex", alignItems: "center", gap: 10 }}>
           <Logo scale={1.05} href="/provider" label="Alihome provider dashboard" />
@@ -93,7 +93,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
           Log out
         </button>
       </aside>
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+      <div className="app-col">
         <header className="ptop">
           <form
             role="search"

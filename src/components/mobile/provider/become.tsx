@@ -11,6 +11,7 @@ import { AppBar, Avatar, BackButton, MScreen } from "@/components/mobile/kit";
 import { Earnings, useProviderCta } from "@/components/site/become-provider";
 import { naira } from "@/lib/data/view";
 import { AVG_JOB, BENEFITS, FAQ, HOW, REQUIREMENTS, STORIES } from "@/lib/provider-pitch";
+import { ApiError, LIVE, requestCode, verifyCode } from "@/lib/api/client";
 import { useActions, useStore } from "@/lib/store";
 
 /** "Become a provider" — mobile PWA version. */
@@ -43,7 +44,7 @@ export function MBecomeProvider() {
       </div>
       <div className="m-body" style={{ paddingTop: 18, gap: 24 }}>
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-          {[["214", "Providers"], ["90%", "Your share"], ["24h", "Verification"]].map(([v, l]) => (
+          {[LIVE ? ["Free", "To join"] : ["214", "Providers"], ["90%", "Your share"], ["24h", "Verification"]].map(([v, l]) => (
             <div key={l} className="m-card" style={{ padding: "12px 10px", textAlign: "center" }}>
               <b style={{ display: "block", font: "800 18px/24px Plus Jakarta Sans" }}>{v}</b>
               <span className="small">{l}</span>
@@ -88,6 +89,7 @@ export function MBecomeProvider() {
             {REQUIREMENTS.map((r) => <li key={r} className="ckl" style={{ fontSize: 13, padding: "10px 14px", alignItems: "flex-start" }}><Ic n="check" s={18} c="#00A896" w={2.2} />{r}</li>)}
           </ul>
         </section>
+        {LIVE ? null : (
         <section>
           <h2 className="m-sec-t" style={{ marginBottom: 12 }}>Provider stories</h2>
           <div className="m-scroll-x" style={{ gap: 12 }}>
@@ -103,6 +105,7 @@ export function MBecomeProvider() {
             ))}
           </div>
         </section>
+        )}
         <section style={{ paddingBottom: 8 }}>
           <h2 className="m-sec-t" style={{ marginBottom: 12 }}>FAQ</h2>
           <div className="m-card m-list" style={{ overflow: "hidden" }}>
@@ -133,24 +136,46 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
   const [step, setStep] = useState<"phone" | "code">("phone");
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const digits = phone.replace(/\D/g, "");
 
   const body = (
     <form
       noValidate
       style={{ display: "flex", flexDirection: "column", gap: 18, width: "100%" }}
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
         if (step === "phone") {
           if (!/^[789][01]\d{8}$/.test(digits)) return setErr("Enter the phone number on your provider account, like 812 556 0193.");
           setErr("");
+          if (LIVE) {
+            setBusy(true);
+            try {
+              await requestCode({ phone: `0${digits}` }, "provider");
+            } catch (x) {
+              return setErr(x instanceof ApiError ? x.message : "Couldn't send the code. Try again.");
+            } finally {
+              setBusy(false);
+            }
+          }
           setStep("code");
           toast("Code sent by SMS");
           return;
         }
         if (!/^\d{6}$/.test(code)) return setErr("Enter the 6-digit code.");
+        let name = state.db.provider.name;
+        if (LIVE) {
+          setBusy(true);
+          try {
+            name = (await verifyCode({ phone: `0${digits}` }, "provider", code)).name;
+          } catch (x) {
+            return setErr(x instanceof ApiError ? x.message : "Couldn't check the code. Try again.");
+          } finally {
+            setBusy(false);
+          }
+        }
         providerSignIn();
-        toast(`Welcome back, ${state.db.provider.name.split(" ")[0]}`);
+        toast(`Welcome back, ${name.split(" ")[0]}`);
         router.push(next);
       }}
     >
@@ -176,7 +201,7 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
         </div>
       )}
       {err ? <p className="err-text" role="alert" style={{ marginTop: -8 }}>{err}</p> : null}
-      <button type="submit" className="btn p l pbtn">{step === "phone" ? "Send code" : "Log in"}</button>
+      <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>{busy ? "Please wait…" : step === "phone" ? "Send code" : "Log in"}</button>
       <p className="small" style={{ textAlign: "center", fontSize: 13 }}>
         New to Alihome? <Link href="/become-a-provider" style={{ color: "#00A896", fontWeight: 700 }}>Become a provider</Link>
       </p>

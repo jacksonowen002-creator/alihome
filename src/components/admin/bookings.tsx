@@ -83,7 +83,7 @@ export function AdminBookings() {
                 const qb = b.quotation ? QUOTE_BADGE[b.quotation.status] : null;
                 return (
                   <tr key={b.id} style={{ background: b.id === cur?.id ? "#F2FBFA" : undefined, cursor: "pointer" }} onClick={() => setSel(b.id)} aria-selected={b.id === cur?.id}>
-                    <td><b>{b.id}</b><div className="small">{b.quotation?.ref ?? "—"}</div></td>
+                    <td><b>{b.ref ?? b.id}</b><div className="small">{b.quotation?.ref ?? "—"}</div></td>
                     <td><div className="who"><Who name={cust(b).name} src={cust(b).avatar} /><div><b>{cust(b).name}</b></div></div></td>
                     <td>{getProvider(b.providerId).name}</td>
                     <td>{b.title}<div className="small">{b.area} · {fmtShort(b.date)}</div></td>

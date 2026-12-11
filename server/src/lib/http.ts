@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import { badRequest, forbidden, unauthorized } from "./errors.js";
@@ -21,6 +22,13 @@ export function requireUser(req: FastifyRequest, ...roles: Role[]): AuthUser {
   if (!req.user) throw unauthorized();
   if (roles.length && !roles.includes(req.user.role)) throw forbidden();
   return req.user;
+}
+
+/** The visitor's IP for rate limits: from CLIENT_IP_HEADER when configured (first address), otherwise the socket's. */
+export function clientIp(req: FastifyRequest, header?: string) {
+  const raw = header ? req.headers[header] : undefined;
+  const first = (Array.isArray(raw) ? raw[0] : raw)?.split(",")[0]?.trim();
+  return first && isIP(first) ? first : req.ip;
 }
 
 export const noStore = (reply: FastifyReply) => reply.header("cache-control", "no-store");

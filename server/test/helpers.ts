@@ -5,6 +5,7 @@ import { io, type Socket } from "socket.io-client";
 import { inject } from "vitest";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import type { MailSender } from "../src/modules/auth/mail.js";
 import type { SmsSender } from "../src/modules/auth/sms.js";
 
 export const ORIGIN = "http://127.0.0.1:4317";
@@ -17,6 +18,17 @@ export class TestSms implements SmsSender {
   }
   last(phone: string) {
     return this.sent.filter((s) => s.phone === phone).at(-1)?.code;
+  }
+}
+
+/** Captures codes instead of sending email. */
+export class TestMail implements MailSender {
+  sent: { email: string; code: string }[] = [];
+  async sendOtp(email: string, code: string) {
+    this.sent.push({ email, code });
+  }
+  last(email: string) {
+    return this.sent.filter((s) => s.email === email).at(-1)?.code;
   }
 }
 
@@ -49,7 +61,8 @@ export async function startServer(env: Record<string, string> = {}) {
     ...env,
   });
   const sms = new TestSms();
-  const { app, deps, bookings, payments, feedback } = await buildApp(config, { sms, logger: false });
+  const mail = new TestMail();
+  const { app, deps, bookings, payments, feedback } = await buildApp(config, { sms, mail, logger: false });
   await app.listen({ port: 0, host: "127.0.0.1" });
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 
@@ -87,7 +100,19 @@ export async function startServer(env: Record<string, string> = {}) {
       s.once("connect_error", (e) => reject(e));
     });
 
-  return { app, deps, bookings, payments, feedback, base, sms, call, signIn, socket, close: () => app.close() };
+  /** Signs in a customer by email (new accounts are created with `name`). */
+  const signInEmail = async (email: string, name = "Test User") => {
+    const r1 = await call("POST", "/v1/auth/otp/request", { body: { email } });
+    if (r1.status !== 202) throw new Error(`otp request ${r1.status} ${JSON.stringify(r1.body)}`);
+    const code = mail.last(email.trim().toLowerCase());
+    if (!code) throw new Error(`no code for ${email}`);
+    const r2 = await call("POST", "/v1/auth/otp/verify", { body: { email, code, name } });
+    if (r2.status !== 200) throw new Error(`verify ${r2.status} ${JSON.stringify(r2.body)}`);
+    const cookie = r2.headers.get("set-cookie")!.split(";")[0]!;
+    return { token: r2.body.accessToken as string, user: r2.body.user as { id: string; role: string; name: string; email: string | null; phone: string | null }, cookie };
+  };
+
+  return { app, deps, bookings, payments, feedback, base, sms, mail, call, signIn, signInEmail, socket, close: () => app.close() };
 }
 
 export const next = <T = unknown>(s: Socket, event: string, ms = 3000) =>

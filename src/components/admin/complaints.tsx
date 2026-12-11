@@ -98,7 +98,7 @@ export function AdminComplaints() {
                     const cu = db.customers.find((x) => x.id === b.customerId)!;
                     return (
                       <tr key={b.id}>
-                        <td><b>{b.id}</b><div className="small">{b.title}</div></td>
+                        <td><b>{b.ref ?? b.id}</b><div className="small">{b.title}</div></td>
                         <td><div className="who"><Who name={cu.name} src={cu.avatar} /><div><b>{cu.name}</b></div></div></td>
                         <td>{getProvider(b.providerId).name}</td>
                         <td>{b.status === "declined" ? "Declined" : b.cancelReason ?? "Cancelled"}</td>
@@ -138,7 +138,7 @@ export function AdminComplaints() {
                     </div>
                     <div className="stars" role="img" aria-label={`${r.stars} out of 5`}>{[1, 2, 3, 4, 5].map((n) => (n <= r.stars ? <Star key={n} s={12} /> : <Ic key={n} n="starO" s={12} c="#D5DCE4" w={1.6} />))}</div>
                     <div className="small" style={{ fontSize: 12, marginTop: 4, whiteSpace: "normal" }}>{r.text}</div>
-                    <div className="small" style={{ marginTop: 2 }}>{b.title} · {b.id}</div>
+                    <div className="small" style={{ marginTop: 2 }}>{b.title} · {b.ref ?? b.id}</div>
                   </div>
                   <button type="button" className={`sbtn ${r.flagged && !r.hidden ? "d" : "o"}`} style={{ alignSelf: "center" }} onClick={() => { setReviewHidden(b.id, !r.hidden); toast(r.hidden ? "Review is visible again" : "Review hidden from the provider profile"); }}>
                     <Ic n={r.hidden ? "eye" : "eyeOff"} s={14} c={r.flagged && !r.hidden ? "#D13438" : "#0B1F3A"} />

@@ -1,8 +1,10 @@
 "use client";
 
+import { LIVE } from "@/lib/api/client";
 import Link from "next/link";
 import { DisputeCard } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
+import { AddBank } from "@/components/provider/add-bank";
 import { RemindPay } from "@/components/provider/remind-pay";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -14,7 +16,7 @@ import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } 
 import { NotificationList } from "@/components/mobile/customer/private";
 import { useCategories } from "@/lib/live";
 import type { Booking, ProviderService } from "@/lib/data/types";
-import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId } from "@/lib/data/view";
+import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId, rate } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { PRO, uid, useActions, useStore, walletSummary } from "@/lib/store";
 
@@ -89,7 +91,7 @@ export function PHome() {
           {[
             [String(requests.filter((b) => b.status === "requested").length), "New requests", "/provider/jobs?tab=requests"],
             [String(active.length), "Active jobs", "/provider/jobs"],
-            [String(p.rating), "Rating", "/provider/profile"],
+            [rate(p.rating), "Rating", "/provider/profile"],
           ].map(([v, l, href]) => (
             <Link key={l} href={href} className="m-card" style={{ padding: "12px 14px" }}>
               <b style={{ display: "block", font: "800 22px/28px Plus Jakarta Sans" }}>{v}</b>
@@ -421,6 +423,7 @@ export function PAddService() {
     setErrors(e);
     if (Object.keys(e).length) return;
     saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: desc.trim(), photos, areas, status, updatedAt: new Date().toISOString() });
+    if (LIVE) return; // the live action explains why it isn't saved yet
     toast(status === "live" ? "Service published. Customers can now request quotes." : "Draft saved");
     router.push("/provider/services");
   };
@@ -493,9 +496,10 @@ export function PWallet() {
   const [sheet, setSheet] = useState(false);
   const [all, setAll] = useState(false);
   const [amount, setAmount] = useState("");
-  const [bank, setBank] = useState(p.bank[0].id);
+  const [picked, setBank] = useState<string | null>(null);
   const [err, setErr] = useState("");
   if (!ready) return <MLoading tabs="provider" />;
+  const bank = picked && p.bank.some((b) => b.id === picked) ? picked : (p.bank[0]?.id ?? "");
   const w = walletSummary(db);
   const latest = jobs.filter((b) => b.payment?.status === "released").sort((a, b) => b.payment!.settledAt!.localeCompare(a.payment!.settledAt!))[0];
   const tx = p.wallet.filter((t) => t.ref !== "OPENING");
@@ -583,6 +587,7 @@ export function PWallet() {
           </div>
           <div>
             <span className="m-label">To bank account</span>
+            {!p.bank.length ? <AddBank compact /> : null}
             <div className="list">
               {p.bank.map((x) => (
                 <button key={x.id} type="button" className={`row ${bank === x.id ? "sel" : ""}`} onClick={() => setBank(x.id)}>
@@ -727,7 +732,7 @@ export function PProfile() {
           <div>
             <h2 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{p.name}</h2>
             <div className="small" style={{ fontSize: 13 }}>{p.business}</div>
-            <div className="r" style={{ marginTop: 2 }}><Star s={13} /><b>{p.rating}</b>({p.reviews} reviews) · {done} paid jobs</div>
+            <div className="r" style={{ marginTop: 2 }}><Star s={13} /><b>{rate(p.rating)}</b>({p.reviews} reviews) · {done} paid jobs</div>
           </div>
         </div>
         <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>

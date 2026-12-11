@@ -22,6 +22,8 @@ export function attachRealtime(server: HttpServer, deps: Deps, chat: ChatService
   const { config, tokens, log, kv } = deps;
   const io = new Server(server, {
     path: "/realtime",
+    // Also answers /realtime?EIO=… (no slash): the site proxies this path and Next.js strips trailing slashes.
+    addTrailingSlash: false,
     cors: { origin: config.corsOrigins, credentials: false },
     // Small frames only: chat text is capped at 2,000 characters and photos go to storage, not the socket.
     maxHttpBufferSize: 16 * 1024,

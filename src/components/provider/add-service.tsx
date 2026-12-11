@@ -1,5 +1,7 @@
 "use client";
 
+import { LIVE } from "@/lib/api/client";
+import { rate } from "@/lib/data/view";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Star, Verified } from "@/components/design/glyphs";
@@ -54,6 +56,7 @@ export function AddService() {
     setErrors(e);
     if (Object.keys(e).length) return;
     saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: description.trim(), photos: pics, areas, status, updatedAt: new Date().toISOString() });
+    if (LIVE) return; // the live action explains why it isn't saved yet
     toast(status === "live" ? "Service published. Customers can now request quotes." : "Draft saved");
     if (status === "live") router.push("/provider");
   }
@@ -135,7 +138,7 @@ export function AddService() {
                   <Photo src={p.avatar} alt="" className="avs" style={{ width: 24, height: 24 }} sizes="24px" />
                   <span style={{ color: "#0B1F3A", fontWeight: 600, fontSize: 13 }}>{p.name}</span>
                 </div>
-                <div className="r"><Star s={14} /><b>{p.rating}</b>({p.reviews} reviews)</div>
+                <div className="r"><Star s={14} /><b>{rate(p.rating)}</b>({p.reviews} reviews)</div>
                 <div className="r"><Ic n="pin" s={14} c="#6B7A90" />{areaLabel}</div>
               </div>
               <div style={{ display: "flex", gap: 8 }}>

@@ -4,7 +4,7 @@ import { AUTO_RELEASE_DAYS } from "@/lib/data/rules";
 
 /* ---------- formatting ---------- */
 
-export const naira = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
+export const naira = (n: number) => `₦${(Math.round(n) || 0).toLocaleString("en-NG")}`; // `|| 0` turns -0 into 0
 
 const d = (iso: string) => new Date(iso);
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -56,6 +56,8 @@ export const shortName = (name: string) => {
   const [a, b] = name.split(" ");
   return b ? `${a} ${b[0]}.` : a;
 };
+/** "4.9", or "New" while there are no reviews yet. */
+export const rate = (rating: number) => (rating > 0 ? rating.toFixed(1) : "New");
 export const bookingNo = (id: string) => `#${id.split("-").pop()}`;
 
 /* ---------- status ---------- */

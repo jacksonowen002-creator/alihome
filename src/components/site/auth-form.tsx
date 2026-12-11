@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { GoogleMark } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
+import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
 import { useActions, useStore } from "@/lib/store";
 
 type Mode = "phone" | "email";
@@ -22,7 +23,8 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
 
-  const [mode, setMode] = useState<Mode>("phone");
+  // Live: email first (SMS codes start once the SMS account is ready; the demo numbers work by phone).
+  const [mode, setMode] = useState<Mode>(LIVE ? "email" : "phone");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -31,6 +33,9 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const [code, setCode] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [seconds, setSeconds] = useState(0);
+  const [busy, setBusy] = useState(false);
+  /** Live: the code was right but there is no account yet, so ask for a name on the code step. */
+  const [needName, setNeedName] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -44,6 +49,38 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   }, [seconds]);
 
   const digits = phone.replace(/\D/g, "");
+  const target = (): Target => (mode === "phone" ? { phone: `0${digits}` } : { email: email.trim() });
+
+  /** Live: asks the API to send a code. Returns false (with the reason shown) if it couldn't. */
+  async function send() {
+    if (!LIVE) return true;
+    setBusy(true);
+    try {
+      await requestCode(target(), "customer");
+      return true;
+    } catch (e) {
+      setErrors({ contact: e instanceof ApiError ? e.message : "Couldn't send the code. Try again." });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Live: checks the code. A new account needs a name first. */
+  async function verify() {
+    setBusy(true);
+    try {
+      const user = await verifyCode(target(), "customer", code, name.trim() || undefined);
+      finish({ name: user.name });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "name_required") {
+        setNeedName(true);
+        setErrors({ name: "Welcome! Tell us your name to create your account." });
+      } else setErrors({ code: e instanceof ApiError ? (e.fields.name ?? e.message) : "Couldn't check the code. Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   function validate() {
     const e: Record<string, string> = {};
@@ -72,6 +109,11 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
             setErrors({ code: "Enter the 6-digit code." });
             return;
           }
+          if (needName && name.trim().length < 2) {
+            setErrors({ name: "Enter your full name." });
+            return;
+          }
+          if (LIVE) return void verify();
           finish();
         }}
       >
@@ -104,19 +146,28 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
             />
           </div>
           {errors.code ? <p id="otp-err" className="err-text">{errors.code}</p> : null}
+          {needName ? (
+            <div style={{ marginTop: 16 }}>
+              <label className="lbl" htmlFor="newname">Full name</label>
+              <div className={`inp${errors.name ? " err" : ""}`}>
+                <input id="newname" autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Ada Okafor" />
+              </div>
+              {errors.name ? <p className="err-text">{errors.name}</p> : null}
+            </div>
+          ) : null}
           <p className="small" style={{ marginTop: 8 }}>
             {seconds > 0 ? (
               <>Resend code in 0:{String(seconds).padStart(2, "0")}</>
             ) : (
-              <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => { setSeconds(30); toast("A new code is on its way"); }}>
+              <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={async () => { if (!(await send())) return setErrors((x) => ({ ...x, code: "Couldn't send a new code. Wait a minute and try again." })); setSeconds(60); toast("A new code is on its way"); }}>
                 Resend code
               </button>
             )}
           </p>
         </div>
-        <button type="submit" className="btn p l pbtn">
+        <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>
           <Ic n="check" s={18} c="#FFFFFF" />
-          Verify and continue
+          {busy ? "Checking…" : "Verify and continue"}
         </button>
       </form>
     );
@@ -126,12 +177,13 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
     <form
       noValidate
       style={{ width: W, display: "flex", flexDirection: "column", gap: mobile ? 18 : 22 }}
-      onSubmit={(e) => {
+      onSubmit={async (e) => {
         e.preventDefault();
-        if (!validate()) return;
+        if (!validate() || !(await send())) return;
         setStep("code");
-        setSeconds(30);
+        setSeconds(LIVE ? 60 : 30);
         setCode("");
+        setNeedName(false);
         setErrors({});
       }}
     >
@@ -200,7 +252,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
           <p id="contact-help" className="err-text">{errors.contact}</p>
         ) : (
           <p id="contact-help" className="small" style={{ marginTop: 8 }}>
-            {mode === "phone" ? "We'll send a 6-digit code by SMS to verify your number." : "We'll email you a 6-digit code to verify your address."}
+            {mode === "phone" ? (LIVE ? "SMS codes start soon. For now please use Email (demo numbers still work here)." : "We'll send a 6-digit code by SMS to verify your number.") : "We'll email you a 6-digit code to verify your address."}
           </p>
         )}
       </div>
@@ -225,9 +277,9 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
         </label>
         {errors.agree ? <p className="err-text">{errors.agree}</p> : null}
       </div>
-      <button type="submit" className="btn p l pbtn">
+      <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>
         <Ic n="arrowRight" s={18} c="#FFFFFF" />
-        Continue
+        {busy ? "Sending code…" : "Continue"}
       </button>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }} className="small">
         <div className="hr" style={{ flex: 1 }} />
@@ -235,7 +287,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
         <div className="hr" style={{ flex: 1 }} />
       </div>
       <div style={{ display: "flex", gap: 12 }}>
-        <button type="button" className="btn o l " style={{ flex: 1 }} onClick={() => finish({ name: "Ada Okafor", phone: "+234 803 412 7790", email: "ada.okafor@gmail.com" })}>
+        <button type="button" className="btn o l " style={{ flex: 1 }} onClick={() => (LIVE ? toast("Google sign-in comes later. Use your email for now.") : finish({ name: "Ada Okafor", phone: "+234 803 412 7790", email: "ada.okafor@gmail.com" }))}>
           <GoogleMark />
           Google
         </button>

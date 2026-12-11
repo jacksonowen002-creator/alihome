@@ -6,9 +6,10 @@ import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { Adaptive } from "@/components/device";
 import { MServiceDetail } from "@/components/mobile/customer/public";
-import { DetailActions, Gallery, ReviewList } from "@/components/site/service-detail";
+import { DetailActions, Gallery, ListingStats, ProviderRating, ReviewList } from "@/components/site/service-detail";
 import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, getListing, getProvider, listings, reviews } from "@/lib/catalog";
+import { LIVE } from "@/lib/mode";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -21,7 +22,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!l) return {};
   const p = getProvider(l.providerId);
   const title = `${l.title} in ${l.areas.slice(0, 2).join(" & ")}, Lagos · ${p.name}`;
-  const description = `${l.title} by ${p.name}, an ID-verified Alihome provider rated ${l.rating}/5 from ${l.reviews} reviews. Serving ${l.areas.join(", ")}. Free official quotation, protected payment.`;
+  const rated = l.reviews ? ` rated ${l.rating}/5 from ${l.reviews} reviews` : "";
+  const description = `${l.title} by ${p.name}, an ID-verified Alihome provider${rated}. Serving ${l.areas.join(", ")}. Free official quotation, protected payment.`;
   return {
     title,
     description,
@@ -62,8 +64,9 @@ export default async function Page({ params }: Props) {
               image: `${SITE.url}${l.image}`,
               areaServed: l.areas.map((a) => ({ "@type": "Place", name: `${a}, Lagos` })),
               provider: { "@type": "LocalBusiness", name: p.name, image: `${SITE.url}${p.avatar}`, address: { "@type": "PostalAddress", addressLocality: "Lagos", addressCountry: "NG" } },
-              aggregateRating: { "@type": "AggregateRating", ratingValue: l.rating, reviewCount: l.reviews, bestRating: 5 },
-              review: reviews.map((r) => ({ "@type": "Review", author: { "@type": "Person", name: r.name }, reviewRating: { "@type": "Rating", ratingValue: 5, bestRating: 5 }, reviewBody: r.text })),
+              // Live mode: ratings come from real reviews loaded in the browser, so none are claimed here.
+              ...(LIVE ? {} : { aggregateRating: { "@type": "AggregateRating", ratingValue: l.rating, reviewCount: l.reviews, bestRating: 5 } }),
+              review: (LIVE ? [] : reviews).map((r) => ({ "@type": "Review", author: { "@type": "Person", name: r.name }, reviewRating: { "@type": "Rating", ratingValue: 5, bestRating: 5 }, reviewBody: r.text })),
             },
           ],
         }}
@@ -92,9 +95,7 @@ export default async function Page({ params }: Props) {
               </div>
               <h1 className="wh1" style={{ fontSize: 32, lineHeight: "40px", marginTop: 10 }}>{l.title}</h1>
               <div className="r" style={{ marginTop: 8, fontSize: 14 }}>
-                <Star s={16} />
-                <b style={{ fontSize: 14 }}>{l.rating}</b>
-                {l.reviews} reviews · {p.jobs} jobs done ·{" "}
+                <ListingStats slug={l.slug} />
                 <Ic n="pin" s={14} c="#6B7A90" />
                 {l.areas.join(", ")}
               </div>
@@ -116,7 +117,7 @@ export default async function Page({ params }: Props) {
                 </ul>
               </section>
             </div>
-            <ReviewList count={l.reviews} slug={l.slug} />
+            <ReviewList slug={l.slug} />
           </article>
 
           <aside className="wcard shadow" style={{ width: 380, flex: "none", display: "flex", flexDirection: "column", gap: 16 }} aria-label={`About ${p.name}`}>
@@ -132,7 +133,7 @@ export default async function Page({ params }: Props) {
                 <div className="small" style={{ fontSize: 13 }}>ID verified · Since {p.since}</div>
                 <div className="r" style={{ marginTop: 4 }}>
                   <Star s={13} />
-                  <b>{p.rating}</b>· {p.replies}
+                  <ProviderRating id={p.id} />· {p.replies}
                 </div>
               </div>
             </div>

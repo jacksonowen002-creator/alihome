@@ -1,5 +1,6 @@
 "use client";
 
+import { LIVE } from "@/lib/api/client";
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -7,12 +8,33 @@ import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { useListingReviews, useUnavailableProviders } from "@/lib/live";
+import { getListing, getProvider } from "@/lib/catalog";
+import { rate } from "@/lib/data/view";
 import { useStore } from "@/lib/store";
 
 const MORE_REVIEWS = [
   { name: "Tolu A.", avatar: "/design/av2.jpg", when: "3 weeks ago", text: "Quote came in within the hour and the price matched what we agreed. Will book again." },
   { name: "Ngozi E.", avatar: "/design/av1.jpg", when: "1 month ago", text: "Brought her own supplies and left everything spotless. Very respectful in our home." },
 ];
+
+/** Listing rating line. Client side so live numbers (applied after the API loads) show up. */
+export function ListingStats({ slug }: { slug: string }) {
+  useStore();
+  const l = getListing(slug)!;
+  const p = getProvider(l.providerId);
+  return (
+    <>
+      <Star s={16} />
+      <b style={{ fontSize: 14 }}>{rate(l.rating)}</b>
+      {l.reviews} {l.reviews === 1 ? "review" : "reviews"} · {p.jobs} jobs done ·{" "}
+    </>
+  );
+}
+
+export function ProviderRating({ id }: { id: string }) {
+  useStore();
+  return <b>{rate(getProvider(id).rating)}</b>;
+}
 
 /** 2:1 photo grid (340 tall) with a lightbox behind "All N photos". */
 export function Gallery({ images, total, title }: { images: [string, string, string]; total: number; title: string }) {
@@ -71,20 +93,23 @@ export function Gallery({ images, total, title }: { images: [string, string, str
   );
 }
 
-export function ReviewList({ count, slug }: { count: number; slug: string }) {
+export function ReviewList({ slug }: { slug: string }) {
   const [all, setAll] = useState(false);
+  useStore();
+  const count = getListing(slug)?.reviews ?? 0;
   const reviews = useListingReviews(slug);
-  const shown = all ? [...reviews, ...MORE_REVIEWS.map((r) => ({ ...r, stars: 5 }))] : reviews.slice(0, 3);
+  const shown = all ? [...reviews, ...(LIVE ? [] : MORE_REVIEWS.map((r) => ({ ...r, stars: 5 })))] : reviews.slice(0, 3);
   return (
     <section id="reviews" className="wcard shadow" style={{ padding: "20px 24px" }} aria-labelledby="rev-h">
       <div className="sh">
         <h2 id="rev-h" style={{ font: "600 18px/24px Plus Jakarta Sans", letterSpacing: "-.005em" }}>
-          Reviews <span style={{ color: "#6B7A90", fontWeight: 500 }}>({count + Math.max(0, reviews.length - 3)})</span>
+          Reviews <span style={{ color: "#6B7A90", fontWeight: 500 }}>({LIVE ? count : count + Math.max(0, reviews.length - 3)})</span>
         </h2>
         <button type="button" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }} onClick={() => setAll((v) => !v)} aria-expanded={all}>
           {all ? "Show less" : "See all"}
         </button>
       </div>
+      {!shown.length ? <p className="p" style={{ padding: "16px 0", fontSize: 14 }}>No reviews yet. Reviews appear here after customers finish a job.</p> : null}
       <ul style={{ listStyle: "none" }}>
         {shown.map((r) => (
           <li key={r.name + r.text} style={{ display: "flex", gap: 12, padding: "16px 0", borderBottom: "1px solid #EEF2F6" }}>

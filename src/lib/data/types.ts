@@ -71,7 +71,9 @@ export type Payment = {
 export type Review = { stars: number; tags: string[]; text: string; photos: string[]; at: ISO; hidden?: boolean; flagged?: boolean };
 
 export type Booking = {
-  id: ID; // AH-BK-1042
+  id: ID; // AH-BK-1042 (demo), or the API's id
+  /** Live mode: the reference shown to people (AH-BK-1100); the id is the API's. */
+  ref?: string;
   customerId: ID;
   providerId: ID;
   listingSlug: string;
@@ -147,6 +149,8 @@ export type Dispute = {
 
 export type Complaint = {
   id: ID;
+  /** Live mode: the reference shown to people (AH-CP-120). */
+  ref?: string;
   bookingId: ID;
   reason: string;
   details: string;

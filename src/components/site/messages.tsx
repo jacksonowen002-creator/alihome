@@ -8,7 +8,7 @@ import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { getListing, getProvider, providers } from "@/lib/catalog";
-import { CUSTOMER_STATUS, coverOf, fmtAgo, fmtClock, fmtDayTime, naira, threadId } from "@/lib/data/view";
+import { CUSTOMER_STATUS, coverOf, fmtAgo, fmtClock, fmtDayTime, naira, threadId, rate } from "@/lib/data/view";
 import { readImages } from "@/lib/files";
 import { HOLD_RULE, reportHref } from "@/lib/policy";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
@@ -44,7 +44,19 @@ export function Messages() {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
   }, [msgs.length, tId]);
 
-  if (!state.hydrated || !me || !activeId) return <div style={{ height: 948 }} />;
+  if (!state.hydrated || !me) return <div style={{ height: "calc(100dvh / var(--dz, 1) - 76px)" }} />;
+  if (!activeId) {
+    return (
+      <div style={{ height: "calc(100dvh / var(--dz, 1) - 76px)", minHeight: 480, display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <div className="wcard shadow" style={{ width: 480, padding: 40, display: "flex", flexDirection: "column", alignItems: "center", gap: 12, textAlign: "center" }}>
+          <div className="ibox" style={{ width: 60, height: 60, borderRadius: "50%" }}><Ic n="chat" s={26} c="#00A896" /></div>
+          <h1 className="h2" style={{ fontSize: 22 }}>No messages yet</h1>
+          <p className="p">When you request a quote, your conversation with the provider starts here.</p>
+          <Link href="/services" className="btn p l pbtn" style={{ padding: "0 28px", marginTop: 6 }}>Find a cleaner</Link>
+        </div>
+      </div>
+    );
+  }
   const provider = getProvider(activeId);
   const list = mine.filter(({ t }) => getProvider(t.providerId).name.toLowerCase().includes(q.toLowerCase()));
   const listing = booking ? getListing(booking.listingSlug) : null;
@@ -57,7 +69,7 @@ export function Messages() {
   }
 
   return (
-    <div style={{ display: "flex", height: "calc(100vh - 76px)", minHeight: 948 }}>
+    <div style={{ display: "flex", height: "calc(100dvh / var(--dz, 1) - 76px)", minHeight: 560 }}>
       <aside style={{ width: 340, flex: "none", background: "#fff", borderRight: "1px solid #E6EBF1", padding: "20px 12px", display: "flex", flexDirection: "column", gap: 6 }} aria-label="Conversations">
         <div style={{ padding: "0 8px 8px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h1 className="h2">Messages</h1>
@@ -185,7 +197,7 @@ export function Messages() {
         ) : (
           <>
             <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>About {provider.name.split(" ")[0]}</b>
-            <div className="kv" style={{ fontSize: 13 }}><span>Rating</span><b>{provider.rating} ★</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Rating</span><b>{rate(provider.rating)} ★</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Jobs done</span><b>{provider.jobs}</b></div>
             <Link href="/services" className="btn p l pbtn" style={{ marginTop: "auto" }}><Ic n="send" s={18} c="#FFFFFF" />Request a quote</Link>
           </>

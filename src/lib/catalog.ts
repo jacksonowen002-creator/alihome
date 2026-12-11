@@ -1,4 +1,5 @@
 import type { IconName } from "@/components/design/ic";
+import { LIVE } from "@/lib/mode";
 
 /** Public catalog content, taken from the Phase 1 design frames. Replace with API reads later. */
 
@@ -252,3 +253,36 @@ export const reviews = [
   { name: "Funmi A.", avatar: "/design/av3.jpg", when: "1 week ago", text: "Came on time, sent a clear quote and finished in one visit." },
   { name: "Zainab B.", avatar: "/design/av5.jpg", when: "2 weeks ago", text: "Professional and friendly. The bathroom tiles look brand new." },
 ];
+
+/**
+ * Live mode: ratings and review counts come from the API (real reviews only). The catalog keeps the
+ * copy, photos and layout; these numbers are overwritten in place after each load.
+ */
+export type LiveListing = { slug: string; rating: number; reviews: number; provider: { id: string } };
+// Live mode starts from zero (shown as "New") until the API says otherwise, so no made-up numbers
+// flash on first paint or on the server render.
+if (LIVE) {
+  for (const l of listings) Object.assign(l, { rating: 0, reviews: 0 });
+  for (const p of providers) Object.assign(p, { rating: 0, jobs: 0 });
+}
+
+export function applyLiveListings(live: LiveListing[]) {
+  const totals = new Map<string, { stars: number; count: number }>();
+  for (const x of live) {
+    const l = listings.find((y) => y.slug === x.slug);
+    if (!l) continue;
+    l.rating = x.reviews ? x.rating : 0;
+    l.reviews = x.reviews;
+    const t = totals.get(l.providerId) ?? { stars: 0, count: 0 };
+    t.stars += l.rating * x.reviews;
+    t.count += x.reviews;
+    totals.set(l.providerId, t);
+  }
+  for (const [id, t] of totals) {
+    const p = providers.find((x) => x.id === id);
+    if (!p) continue;
+    p.rating = t.count ? Math.round((t.stars / t.count) * 10) / 10 : 0;
+    // Every review belongs to a finished job, so this never overstates the work done on Alihome.
+    p.jobs = t.count;
+  }
+}

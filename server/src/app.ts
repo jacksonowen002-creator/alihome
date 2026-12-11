@@ -10,9 +10,11 @@ import { createDb } from "./db/client.js";
 import type { Deps } from "./deps.js";
 import { Cache } from "./lib/cache.js";
 import { HttpError } from "./lib/errors.js";
+import { clientIp } from "./lib/http.js";
 import { createRedis, MemoryKV, RedisKV } from "./lib/kv.js";
 import { authRoutes } from "./modules/auth/routes.js";
 import { createSms, type SmsSender } from "./modules/auth/sms.js";
+import { createMail, type MailSender } from "./modules/auth/mail.js";
 import { createTokenService } from "./modules/auth/tokens.js";
 import { bookingRoutes } from "./modules/bookings/routes.js";
 import { createBookingService } from "./modules/bookings/service.js";
@@ -30,7 +32,7 @@ import { createFeedbackService } from "./modules/feedback/service.js";
 import { notificationRoutes } from "./modules/notifications/routes.js";
 import { createNotificationService } from "./modules/notifications/service.js";
 
-export async function buildApp(config: Config, overrides: { sms?: SmsSender; paystack?: Paystack; logger?: FastifyServerOptions["logger"] } = {}) {
+export async function buildApp(config: Config, overrides: { sms?: SmsSender; mail?: MailSender; paystack?: Paystack; logger?: FastifyServerOptions["logger"] } = {}) {
   const app = Fastify({
     logger: overrides.logger ?? {
       level: config.LOG_LEVEL,
@@ -57,6 +59,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; pay
     kv,
     cache: new Cache(kv),
     sms: overrides.sms ?? createSms(config, app.log),
+    mail: overrides.mail ?? createMail(config, app.log),
     tokens: createTokenService(config),
     realtime: { toUsers: () => undefined },
     log: app.log,
@@ -84,7 +87,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; pay
     timeWindow: "1 minute",
     ...(redis ? { redis, nameSpace: "rl:http:" } : {}),
     // Per user when signed in (shared IPs are common on Nigerian mobile networks), per IP otherwise.
-    keyGenerator: (req) => (req.user ? `u:${req.user.id}` : `ip:${req.ip}`),
+    keyGenerator: (req) => (req.user ? `u:${req.user.id}` : `ip:${clientIp(req, config.CLIENT_IP_HEADER)}`),
     errorResponseBuilder: (_req, ctx) => new HttpError(429, "rate_limited", "Too many requests. Please slow down.", { retryAfterSeconds: Math.ceil(ctx.ttl / 1000) }),
   });
 

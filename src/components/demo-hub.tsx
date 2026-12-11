@@ -1,5 +1,6 @@
 "use client";
 
+import { LIVE } from "@/lib/api/client";
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 import { Ic, type IconName } from "@/components/design/ic";
@@ -132,17 +133,17 @@ export function DemoHub() {
         <header style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <Logo scale={1.1} />
           <span className="badge b-navy">Phase 1 · frontend demo</span>
-          <p className="small" style={{ marginLeft: "auto", fontSize: 13 }}>All data is sample data stored in this browser. Open a phone or narrow the window to see the mobile app.</p>
+          <p className="small" style={{ marginLeft: "auto", fontSize: 13 }}>{LIVE ? "Live system: accounts and data come from the Alihome server. The admin desk still uses sample data until milestone 5." : "All data is sample data stored in this browser. Open a phone or narrow the window to see the mobile app."}</p>
         </header>
 
         <section style={{ ...card, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }} aria-label="Demo accounts">
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>Customer · Ada Okafor</b>
+            <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{LIVE ? "Customer" : "Customer · Ada Okafor"}</b>
             <span className="small">{state.hydrated ? (state.signedIn ? `Signed in · ${unreadC} unread notifications` : "Signed out") : "…"}</span>
             {state.signedIn ? (
               <button type="button" className="btn o" onClick={() => { a.signOut(); a.toast("Customer signed out"); }}>Sign out</button>
             ) : (
-              <button type="button" className="btn p" onClick={() => { a.signIn({}); a.toast("Signed in as Ada"); }}>Sign in as Ada</button>
+              LIVE ? <Link href="/welcome" className="btn p">Sign in</Link> : <button type="button" className="btn p" onClick={() => { a.signIn({}); a.toast("Signed in as Ada"); }}>Sign in as Ada</button>
             )}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -151,7 +152,7 @@ export function DemoHub() {
             {state.providerSignedIn ? (
               <button type="button" className="btn o" onClick={() => { a.providerSignOut(); a.toast("Provider signed out"); }}>Log out</button>
             ) : (
-              <button type="button" className="btn p" onClick={() => { a.providerSignIn(); a.toast(`Provider app: signed in as ${db.provider.name}`); }}>Log in as provider</button>
+              LIVE ? <Link href="/provider/login" className="btn p">Log in as provider</Link> : <button type="button" className="btn p" onClick={() => { a.providerSignIn(); a.toast(`Provider app: signed in as ${db.provider.name}`); }}>Log in as provider</button>
             )}
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -171,11 +172,11 @@ export function DemoHub() {
             <span className="small">{app ? `${app.name || "Draft"} · ${app.status}` : "None yet"}</span>
             <Link href={app && app.status !== "draft" ? "/provider/verification" : "/become-a-provider"} className="btn o">{app && app.status !== "draft" ? "View status" : "Start one"}</Link>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {!LIVE ? (<div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>Sample data</b>
             <span className="small">Restore bookings, chats, wallet and remove the application.</span>
             <button type="button" className="btn d" onClick={() => { a.resetDemo(); a.toast("Demo data restored"); }}>Reset demo data</button>
-          </div>
+          </div>) : null}
         </section>
 
         <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(300px,1fr))", gap: 16 }} aria-label="Demo scripts">

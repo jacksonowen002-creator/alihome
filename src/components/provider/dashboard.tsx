@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { PageHead } from "@/components/provider/provider-shell";
-import { customerOf, fmtDay, fmtTime, initials, naira, PROVIDER_STATUS } from "@/lib/data/view";
+import { customerOf, fmtDay, fmtTime, initials, naira, PROVIDER_STATUS, rate } from "@/lib/data/view";
 import { PRO, useActions, useStore, walletSummary } from "@/lib/store";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -40,7 +40,7 @@ export function ProviderDashboard() {
     { label: "New requests", value: String(newOnes.length), sub: byArea || "No new requests", icon: "send", bg: "#FFF4D6", fg: "#C98A00", href: "/provider/requests" },
     { label: "Active jobs", value: String(upcoming.length), sub: upcoming[0] ? `Next: ${fmtDay(upcoming[0].date)} ${fmtTime(upcoming[0].date)}` : "Nothing scheduled", icon: "briefcase", bg: "#E6F6F4", fg: "#00A896", href: "/provider/jobs" },
     { label: "Wallet balance", value: naira(w.available), sub: `${naira(w.held)} held until jobs are confirmed`, icon: "wallet", bg: "#EAF1FC", fg: "#2D6CDF", href: "/provider/payouts" },
-    { label: "Rating", value: String(p.rating), sub: `${p.reviews} reviews`, icon: "starO", bg: "#FFF4D6", fg: "#C98A00", href: "/provider/profile" },
+    { label: "Rating", value: rate(p.rating), sub: `${p.reviews} reviews`, icon: "starO", bg: "#FFF4D6", fg: "#C98A00", href: "/provider/profile" },
   ];
 
   return (

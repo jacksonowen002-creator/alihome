@@ -13,6 +13,12 @@ const schema = z.object({
   CORS_ORIGINS: z.string().default("http://127.0.0.1:4317,http://localhost:4317"),
   /** Number of proxies in front of the API (load balancer = 1). Needed for the real client IP in rate limits. */
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+  /**
+   * Staging behind the site's proxy (Vercel): the header carrying the visitor's IP, e.g. x-forwarded-for.
+   * Used only to share rate limits fairly; anyone calling the API directly could set it, so per-number and
+   * per-session limits stay in place. Leave empty when the API has its own proxy (TRUST_PROXY).
+   */
+  CLIENT_IP_HEADER: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim().toLowerCase() : undefined), z.string().regex(/^[a-z0-9-]+$/).optional()),
 
   DATABASE_URL: z.string().url(),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
@@ -38,6 +44,15 @@ const schema = z.object({
   TERMII_API_KEY: z.string().optional(),
   TERMII_SENDER_ID: z.string().optional(),
   TERMII_BASE_URL: z.string().url().default("https://api.ng.termii.com"),
+
+  /** console: log codes (staging and development only). smtp: send real email (any SMTP service or the business mailbox). */
+  MAIL_PROVIDER: z.enum(["console", "smtp"]).default("console"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  /** Sender shown to people, e.g. "Alihome <no-reply@alihome.ng>". */
+  MAIL_FROM: z.string().optional(),
 
   /** Public base URL of uploaded files (storage bucket). Booking photos must start with it. Unset: no photos accepted. */
   UPLOAD_PUBLIC_BASE: z.string().url().optional(),
@@ -89,6 +104,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (!c.REDIS_URL) problems.push("REDIS_URL is required in production");
     if (c.SMS_PROVIDER === "console" && !staging) problems.push("SMS_PROVIDER=console is not allowed in production");
     if (c.SMS_PROVIDER === "termii" && (!c.TERMII_API_KEY || !c.TERMII_SENDER_ID)) problems.push("TERMII_API_KEY and TERMII_SENDER_ID are required");
+    if (c.MAIL_PROVIDER === "console" && !staging) problems.push("MAIL_PROVIDER=console is not allowed in production");
+    if (c.MAIL_PROVIDER === "smtp" && (!c.SMTP_HOST || !c.SMTP_USER || !c.SMTP_PASS || !c.MAIL_FROM)) problems.push("SMTP_HOST, SMTP_USER, SMTP_PASS and MAIL_FROM are required with MAIL_PROVIDER=smtp");
     // Staging must never take real money, and production must never run on test keys.
     if (c.PAYSTACK_SECRET_KEY?.startsWith("sk_live_") && staging) problems.push("A live Paystack key is not allowed on staging (use sk_test_)");
     if (c.PAYSTACK_SECRET_KEY?.startsWith("sk_test_") && !staging) problems.push("A test Paystack key is not allowed in production (use sk_live_)");

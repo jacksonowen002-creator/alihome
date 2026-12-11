@@ -19,23 +19,30 @@ export const users = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     role: userRole("role").notNull(),
     status: userStatus("status").notNull().default("active"),
-    /** E.164, e.g. +2348034127790. One account per phone and role. */
-    phone: varchar("phone", { length: 16 }).notNull(),
+    /** E.164, e.g. +2348034127790. One account per phone and role. Empty for accounts that signed up by email. */
+    phone: varchar("phone", { length: 16 }),
     name: varchar("name", { length: 80 }).notNull(),
+    /** Lower case. Only a verified email signs in; an unverified one (typed at checkout) is just for receipts. */
     email: varchar("email", { length: 254 }),
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     avatarUrl: text("avatar_url"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("users_phone_role_uq").on(t.phone, t.role)],
+  (t) => [
+    uniqueIndex("users_phone_role_uq").on(t.phone, t.role),
+    uniqueIndex("users_verified_email_role_uq").on(t.email, t.role).where(sql`${t.emailVerifiedAt} is not null`),
+    check("users_has_login", sql`${t.phone} is not null or ${t.emailVerifiedAt} is not null`),
+  ],
 );
 
-/** One-time login codes. Only a peppered hash is stored. */
+/** One-time login codes, sent to a phone or an email. Only a peppered hash is stored. */
 export const otpCodes = pgTable(
   "otp_codes",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    phone: varchar("phone", { length: 16 }).notNull(),
+    phone: varchar("phone", { length: 16 }),
+    email: varchar("email", { length: 254 }),
     role: userRole("role").notNull(),
     codeHash: varchar("code_hash", { length: 64 }).notNull(),
     attempts: integer("attempts").notNull().default(0),
@@ -43,7 +50,11 @@ export const otpCodes = pgTable(
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (t) => [index("otp_phone_role_idx").on(t.phone, t.role, t.createdAt)],
+  (t) => [
+    index("otp_phone_role_idx").on(t.phone, t.role, t.createdAt),
+    index("otp_email_role_idx").on(t.email, t.role, t.createdAt),
+    check("otp_codes_one_target", sql`num_nonnulls(${t.phone}, ${t.email}) = 1`),
+  ],
 );
 
 /**

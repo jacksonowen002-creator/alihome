@@ -25,9 +25,9 @@ export function DisputeCard({ b, role }: { b: Booking; role: "customer" | "provi
   const pics = (list: string[]) => (list.length ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{list.map((src, i) => <div key={i} className="thumb" role="img" aria-label={`Evidence ${i + 1}`} style={{ width: 56, height: 56, borderRadius: 12, backgroundImage: `url(${src})` }} />)}</div> : null);
 
   return (
-    <section className="m-card" style={{ background: "#fff", border: "1px solid #F3C9C9", borderRadius: 18, padding: 16, display: "flex", flexDirection: "column", gap: 10 }} aria-label={`Dispute ${c.id}`}>
+    <section className="m-card" style={{ background: "#fff", border: "1px solid #F3C9C9", borderRadius: 18, padding: 16, display: "flex", flexDirection: "column", gap: 10 }} aria-label={`Dispute ${c.ref ?? c.id}`}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>Dispute {c.id}</b>
+        <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>Dispute {c.ref ?? c.id}</b>
         <span className={`badge ${decision ? "b-gray" : "b-red"}`}><i />{decision ? "Decided" : "Under review"}</span>
       </div>
       <div style={line}><b>{c.reason}</b><br />“{c.details}”</div>

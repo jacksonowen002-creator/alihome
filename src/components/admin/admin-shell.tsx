@@ -122,7 +122,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   return (
     <SearchCtx.Provider value={q}>
-      <div className="adm" style={{ minHeight: "max(100vh, 1024px)", height: "auto" }}>
+      <div className="adm app-shell">
         <aside className="side" aria-label="Admin navigation">
           <div style={{ padding: "0 8px 18px" }}>
             <Logo scale={1.05} word="#FFFFFF" accent="#2DD4BF" href="/admin" label="Alihome admin dashboard" />
@@ -156,7 +156,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </aside>
-        <div className="main">
+        <div className="main app-col">
           <header className="topb">
             <label className="tsearch">
               <Ic n="search" s={18} c="#98A4B5" />

@@ -1,5 +1,6 @@
 "use client";
 
+import { rate } from "@/lib/data/view";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -240,7 +241,7 @@ export function ServicesBrowser() {
                         </div>
                         <div className="r">
                           <Star s={14} />
-                          <b>{l.rating}</b>({l.reviews} reviews)
+                          <b>{rate(l.rating)}</b>({l.reviews} reviews)
                         </div>
                         <div className="r">
                           <Ic n="pin" s={14} c="#6B7A90" />

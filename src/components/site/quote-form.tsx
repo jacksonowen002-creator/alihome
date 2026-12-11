@@ -7,8 +7,9 @@ import { Star, Verified } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { getListing, getProvider } from "@/lib/catalog";
+import { FirstAddress } from "@/components/site/first-address";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
-import { fmtDayTime, joinDateTime } from "@/lib/data/view";
+import { fmtDayTime, joinDateTime, rate } from "@/lib/data/view";
 import { readImages } from "@/lib/files";
 import { useActions, useRequireUser, useStore } from "@/lib/store";
 
@@ -50,6 +51,7 @@ export function QuoteForm() {
   const [date, setDate] = useState(days[0].iso);
   const [time, setTime] = useState("9:00 AM");
   const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
   const [drag, setDrag] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -63,7 +65,7 @@ export function QuoteForm() {
     setPics((p) => [...p, ...urls]);
   }
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (blocked) return setError("Your account can't send new requests right now. Contact support@alihome.ng.");
     if (paused) return setError(`${provider.name} isn't taking new requests right now. Pick another provider.`);
@@ -71,12 +73,22 @@ export function QuoteForm() {
       setError("Tell the provider a little about the job (rooms, bathrooms, what needs attention).");
       return;
     }
-    const id = requestQuote({ slug: listing.slug, description: description.trim(), photos: pics, addressId: address.id, area: areaValue, date: joinDateTime(date, time) });
+    setSending(true);
+    const id = await requestQuote({ slug: listing.slug, description: description.trim(), photos: pics, addressId: address.id, area: areaValue, date: joinDateTime(date, time) });
+    setSending(false);
+    if (!id) return;
     toast("Request sent. You'll get an official quotation in chat.");
     router.push(`/messages?with=${provider.id}&booking=${id}`);
   }
 
-  if (!address) return null;
+  if (!address) {
+    return (
+      <div className="wrap" style={{ paddingTop: 24, paddingBottom: 64, display: "flex", flexDirection: "column", gap: 20 }}>
+        <h1 className="wh1" style={{ fontSize: 32, lineHeight: "40px" }}>Request a quote</h1>
+        <FirstAddress />
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={submit} className="wrap" style={{ paddingTop: 24, paddingBottom: 64, display: "flex", flexDirection: "column", gap: 20 }} noValidate>
@@ -192,7 +204,7 @@ export function QuoteForm() {
               <Photo src={provider.avatar} alt={provider.name} className="avs" style={{ width: 52, height: 52 }} sizes="52px" />
               <div style={{ flex: 1 }}>
                 <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{provider.name}</b>
-                <div className="r"><Star s={13} /><b>{listing.rating}</b>({listing.reviews}) · {listing.areas[0]}</div>
+                <div className="r"><Star s={13} /><b>{rate(listing.rating)}</b>({listing.reviews}) · {listing.areas[0]}</div>
               </div>
               <Verified s={22} />
             </div>
@@ -202,7 +214,7 @@ export function QuoteForm() {
             <div className="kv" style={{ fontSize: 13 }}><span>Address</span><b>{address.short}</b></div>
           </div>
           <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Sending a request is free. You&apos;ll get an official quotation in chat and nothing is charged until you accept it.</span></div>
-          <button type="submit" className="btn p l pbtn"><Ic n="send" s={18} c="#FFFFFF" />Send request</button>
+          <button type="submit" className="btn p l pbtn" disabled={sending} aria-busy={sending}><Ic n="send" s={18} c="#FFFFFF" />{sending ? "Sending…" : "Send request"}</button>
         </aside>
       </div>
     </form>

@@ -1,14 +1,29 @@
+import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import type { Deps } from "../../deps.js";
 import { badRequest, forbidden } from "../../lib/errors.js";
-import { noStore, parse, requireUser } from "../../lib/http.js";
+import { clientIp, noStore, parse, requireUser } from "../../lib/http.js";
 import { normalizeNgPhone } from "../../lib/phone.js";
 import { createAuthService } from "./service.js";
 
-export const REFRESH_COOKIE = "ah_rt";
+/**
+ * One refresh cookie per role, so the customer app and the provider app can stay signed in side by side
+ * in one browser (the demo is often tried that way).
+ */
+export const REFRESH_COOKIE = { customer: "ah_rt", provider: "ah_rt_p" } as const;
 const phone = z.string().max(20).transform((v, ctx) => normalizeNgPhone(v) ?? (ctx.addIssue({ code: "custom", message: "Enter a valid Nigerian mobile number" }), z.NEVER));
+const email = z.string().trim().toLowerCase().max(254).pipe(z.email({ message: "Enter a valid email address" }));
 const role = z.enum(["customer", "provider"]);
+/** Exactly one of phone or email (errors keep the field name, so the form can show them in place). */
+const oneTarget = (v: { phone?: string; email?: string }, ctx: z.RefinementCtx) => {
+  if (!v.phone === !v.email) ctx.addIssue({ code: "custom", path: [v.phone ? "email" : "phone"], message: v.phone ? "Use your phone number or your email, not both" : "Enter your phone number or email" });
+};
+const requestBody = z.object({ role: role.default("customer"), phone: phone.optional(), email: email.optional() }).superRefine(oneTarget);
+const verifyBody = z
+  .object({ role: role.default("customer"), phone: phone.optional(), email: email.optional(), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"), name: z.string().trim().min(2).max(80).optional() })
+  .superRefine(oneTarget);
+const roleQuery = z.object({ role: role.default("customer") });
 
 /**
  * Cookie-authenticated endpoints need this header. A cross-site form can't send it, and a cross-site
@@ -21,10 +36,23 @@ function requireAppHeader(req: FastifyRequest) {
 export async function authRoutes(app: FastifyInstance, deps: Deps) {
   const auth = createAuthService(deps);
   const { config } = deps;
-  const strict = { rateLimit: { max: 20, timeWindow: "15 minutes" } };
+  // Codes: 20 tries per 15 minutes per visitor (on top of the per-number limits in the service).
+  const strict = { rateLimit: { max: 20, timeWindow: "15 minutes", keyGenerator: (req: FastifyRequest) => `otp:${clientIp(req, config.CLIENT_IP_HEADER)}` } };
+  // Refresh: per session (hash of its cookie), so people behind one shared address don't use up each other's limit.
+  const perSession = {
+    rateLimit: {
+      max: 30,
+      timeWindow: "15 minutes",
+      keyGenerator: (req: FastifyRequest) => {
+        const { role: r } = roleQuery.safeParse(req.query).data ?? { role: "customer" as const };
+        const token = req.cookies[REFRESH_COOKIE[r]];
+        return token ? `rt:${createHash("sha256").update(token).digest("hex").slice(0, 32)}` : `rt-ip:${clientIp(req, config.CLIENT_IP_HEADER)}`;
+      },
+    },
+  };
 
-  const setRefresh = (reply: FastifyReply, token: string, expires: Date) =>
-    reply.setCookie(REFRESH_COOKIE, token, {
+  const setRefresh = (reply: FastifyReply, r: keyof typeof REFRESH_COOKIE, token: string, expires: Date) =>
+    reply.setCookie(REFRESH_COOKIE[r], token, {
       httpOnly: true,
       secure: config.isProd,
       sameSite: config.COOKIE_SAMESITE,
@@ -34,39 +62,39 @@ export async function authRoutes(app: FastifyInstance, deps: Deps) {
     });
 
   app.post("/v1/auth/otp/request", { config: strict }, async (req, reply) => {
-    const body = parse(z.object({ phone, role: role.default("customer") }), req.body);
-    await auth.requestOtp(body.phone, body.role);
-    return noStore(reply).code(202).send({ ok: true, message: "If the number can sign in, a code is on its way." });
+    const { role: r, ...t } = parse(requestBody, req.body);
+    await auth.requestOtp(t.phone ? { phone: t.phone } : { email: t.email! }, r);
+    return noStore(reply).code(202).send({ ok: true, message: `If the ${t.phone ? "number" : "email"} can sign in, a code is on its way.` });
   });
 
   app.post("/v1/auth/otp/verify", { config: strict }, async (req, reply) => {
-    const body = parse(
-      z.object({ phone, role: role.default("customer"), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"), name: z.string().trim().min(2).max(80).optional() }),
-      req.body,
-    );
-    const s = await auth.verifyOtp(body, req.headers["user-agent"]);
-    setRefresh(reply, s.refreshToken, s.refreshTokenExpiresAt);
+    const body = parse(verifyBody, req.body);
+    const s = await auth.verifyOtp(body.phone ? { ...body, phone: body.phone, email: undefined } : { ...body, email: body.email!, phone: undefined }, req.headers["user-agent"]);
+    setRefresh(reply, body.role, s.refreshToken, s.refreshTokenExpiresAt);
     return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt });
   });
 
-  app.post("/v1/auth/refresh", { config: strict }, async (req, reply) => {
+  // `?role=provider` uses the provider app's cookie; the default is the customer's.
+  app.post("/v1/auth/refresh", { config: perSession }, async (req, reply) => {
     requireAppHeader(req);
-    const token = req.cookies[REFRESH_COOKIE];
+    const { role: r } = parse(roleQuery, req.query);
+    const token = req.cookies[REFRESH_COOKIE[r]];
     if (!token) throw badRequest("No session");
     try {
-      const s = await auth.refresh(token, req.headers["user-agent"]);
-      setRefresh(reply, s.refreshToken, s.refreshTokenExpiresAt);
+      const s = await auth.refresh(token, r, req.headers["user-agent"]);
+      setRefresh(reply, r, s.refreshToken, s.refreshTokenExpiresAt);
       return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt });
     } catch (e) {
-      reply.clearCookie(REFRESH_COOKIE, { path: "/v1/auth", domain: config.COOKIE_DOMAIN || undefined });
+      reply.clearCookie(REFRESH_COOKIE[r], { path: "/v1/auth", domain: config.COOKIE_DOMAIN || undefined });
       throw e;
     }
   });
 
   app.post("/v1/auth/logout", async (req, reply) => {
     requireAppHeader(req);
-    await auth.logout(req.cookies[REFRESH_COOKIE]);
-    reply.clearCookie(REFRESH_COOKIE, { path: "/v1/auth", domain: config.COOKIE_DOMAIN || undefined });
+    const { role: r } = parse(roleQuery, req.query);
+    await auth.logout(req.cookies[REFRESH_COOKIE[r]]);
+    reply.clearCookie(REFRESH_COOKIE[r], { path: "/v1/auth", domain: config.COOKIE_DOMAIN || undefined });
     return noStore(reply).send({ ok: true });
   });
 

@@ -1,11 +1,15 @@
+"use client";
+
 import Link from "next/link";
+import { rate } from "@/lib/data/view";
 import { Ic } from "@/components/design/ic";
 import { Star, Verified } from "@/components/design/glyphs";
 import { Photo } from "@/components/design/photo";
 import { HeroBanner } from "@/components/site/hero-banner";
 import { LandingCategories } from "@/components/site/landing-categories";
 import { RegisteredBusiness } from "@/components/site/registered-business";
-import { offers, popular, steps, topProviders } from "@/lib/catalog";
+import { offers, steps } from "@/lib/catalog";
+import { usePopular, useTopProviders } from "@/lib/live";
 
 const H2 = { font: "800 26px/34px Plus Jakarta Sans", letterSpacing: "-.02em" } as const;
 
@@ -24,6 +28,8 @@ function SectionHead({ id, title, href }: { id: string; title: string; href: str
 
 /** Landing, design frame 01 (1440 × 2794). Also the backdrop for the location picker (frame 03). */
 export function Landing() {
+  const popular = usePopular();
+  const topProviders = useTopProviders();
   return (
     <>
       <HeroBanner />
@@ -83,7 +89,7 @@ export function Landing() {
                   </h3>
                   <div className="r">
                     <Star s={14} />
-                    <b>{p.rating}</b>({p.reviews} reviews)
+                    <b>{rate(p.rating)}</b>({p.reviews} reviews)
                   </div>
                   <div className="r">
                     <Ic n="pin" s={14} c="#6B7A90" />
@@ -116,7 +122,7 @@ export function Landing() {
                 </h3>
                 <div className="pr">
                   <Star s={12} />
-                  {p.rating}
+                  {rate(p.rating)}
                   <span>· {p.area}</span>
                 </div>
               </div>

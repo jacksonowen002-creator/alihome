@@ -146,3 +146,17 @@ describe("real time", () => {
     }
   });
 });
+
+describe("realtime through the site's proxy", () => {
+  it("connects by long-polling on /realtime without a trailing slash", async () => {
+    const { io } = await import("socket.io-client");
+    const a = await s.signIn("09031112233", "customer", "Proxy Test");
+    const sock = io(s.base, { path: "/realtime", addTrailingSlash: false, transports: ["polling"], auth: { token: a.token }, reconnection: false, extraHeaders: { origin: "http://127.0.0.1:4317" } });
+    await new Promise<void>((resolve, reject) => {
+      sock.once("connect", () => resolve());
+      sock.once("connect_error", reject);
+    });
+    expect(sock.io.engine.transport.name).toBe("polling");
+    sock.close();
+  });
+});

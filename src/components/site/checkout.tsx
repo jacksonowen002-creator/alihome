@@ -7,6 +7,8 @@ import { Ic, type IconName } from "@/components/design/ic";
 import { getProvider } from "@/lib/catalog";
 import { PAYMENT_STATUS, fmtShort, fmtTime, naira } from "@/lib/data/view";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, REFUND_RULE, reportHref } from "@/lib/policy";
+import { LIVE } from "@/lib/api/client";
+import { usePaystackReturn } from "@/lib/api/paystack-return";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 const METHODS: { id: "card" | "transfer" | "ussd"; label: string; icon: IconName }[] = [
@@ -23,7 +25,8 @@ export function Checkout() {
   const params = useSearchParams();
   const [method, setMethod] = useState<"card" | "transfer" | "ussd">("card");
   const [busy, setBusy] = useState(false);
-  if (!state.hydrated || !me) return <div style={{ height: 700 }} />;
+  const returning = usePaystackReturn();
+  if (!state.hydrated || !me || returning) return <div style={{ height: 700 }} />;
 
   const mine = state.db.bookings.filter((b) => b.customerId === ME);
   const b = mine.find((x) => x.id === params.get("booking")) ?? mine.find((x) => x.status === "awaiting_payment");
@@ -49,7 +52,7 @@ export function Checkout() {
         <nav className="crumb" aria-label="Breadcrumb">
           <Link href="/bookings">My bookings</Link>
           <Ic n="chevronRight" s={14} c="#98A4B5" />
-          <Link href={`/bookings/${b.id}`}>{b.id}</Link>
+          <Link href={`/bookings/${b.id}`}>{b.ref ?? b.id}</Link>
           <Ic n="chevronRight" s={14} c="#98A4B5" />
           <b aria-current="page">Payment</b>
         </nav>
@@ -70,7 +73,7 @@ export function Checkout() {
             <div className="kv"><span>Service</span><b>{b.title}</b></div>
             <div className="kv"><span>Provider</span><b>{p.name}</b></div>
             <div className="kv"><span>Quotation</span><b>{b.quotation.ref}</b></div>
-            <div className="kv"><span>Booking</span><b>{b.id}</b></div>
+            <div className="kv"><span>Booking</span><b>{b.ref ?? b.id}</b></div>
             <div className="kv"><span>Address</span><b>{b.address.line}</b></div>
             <div className="hr" />
             <div className="kv">
@@ -115,7 +118,8 @@ export function Checkout() {
                   aria-busy={busy}
                   onClick={() => {
                     setBusy(true);
-                    // Paystack inline checkout opens here once the API issues an access code.
+                    // Live: the API starts the Paystack payment and the page goes to Paystack.
+                    if (LIVE) return void Promise.resolve(pay(b.id, method)).finally(() => setBusy(false));
                     setTimeout(() => {
                       pay(b.id, method);
                       setBusy(false);

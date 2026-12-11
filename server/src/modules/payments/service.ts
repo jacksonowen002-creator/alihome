@@ -61,12 +61,13 @@ export function createPaymentService(deps: Deps, paystack: Paystack) {
       const [b] = await db.select().from(bookings).where(and(eq(bookings.id, input.bookingId), eq(bookings.customerId, user.id)));
       if (!b) throw notFound("Booking not found");
       if (b.status !== "awaiting_payment" || b.quotation?.status !== "accepted") throw conflict("This booking isn't waiting for payment.");
-      const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { email: true, status: true } });
+      const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { email: true, emailVerifiedAt: true, status: true } });
       if (me?.status !== "active") throw new HttpError(403, "blocked", "Your account can't make payments. Contact Alihome support.");
       const email = input.email ?? me.email;
       if (!email) throw new HttpError(400, "email_required", "Add your email address for the payment receipt.");
       if ((await kv.incr(`rl:checkout:${user.id}`, 3600)) > CHECKOUTS_PER_HOUR) throw tooMany("Too many payment attempts. Try again in an hour.", 3600);
-      if (input.email && input.email !== me.email) await db.update(users).set({ email: input.email, updatedAt: new Date() }).where(eq(users.id, user.id));
+      // A verified email signs the person in, so a receipt address typed here never replaces it.
+      if (input.email && input.email !== me.email && !me.emailVerifiedAt) await db.update(users).set({ email: input.email, updatedAt: new Date() }).where(eq(users.id, user.id));
 
       const reference = `AH-PY-${randomBytes(8).toString("hex").toUpperCase()}`;
       const amount = b.quotation.amount;

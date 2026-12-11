@@ -5,11 +5,12 @@
  * categories, home banners, provider suspensions, blocked customers and published reviews.
  * With the backend these map to GET /settings, GET /listings and GET /listings/:slug/reviews.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { IconName } from "@/components/design/ic";
-import { LAGOS_AREAS, categories as CATALOG_CATEGORIES, reviews as CATALOG_REVIEWS } from "@/lib/catalog";
+import { LIVE, api } from "@/lib/api/client";
+import { LAGOS_AREAS, categories as CATALOG_CATEGORIES, getProvider, listings as CATALOG_LISTINGS, popular as CATALOG_POPULAR, providers as CATALOG_PROVIDERS, reviews as CATALOG_REVIEWS, topProviders as CATALOG_TOP } from "@/lib/catalog";
 import { fmtAgo } from "@/lib/data/view";
-import { ME, useStore } from "@/lib/store";
+import { ME, PRO, useStore } from "@/lib/store";
 
 export function useStates() {
   return useStore().state.db.settings.states;
@@ -32,10 +33,18 @@ export function useBanners() {
   return useStore().state.db.settings.banners.filter((b) => b.status === "active");
 }
 
-/** Provider ids that customers can't book right now (suspended or rejected by admin). */
+/**
+ * Provider ids that customers can't book right now (suspended or rejected by admin). Live mode: every
+ * catalog provider without live listings in the API (only real accounts can receive requests).
+ */
 export function useUnavailableProviders(): Set<string> {
-  const list = useStore().state.db.admin.providers;
-  return useMemo(() => new Set(list.filter((p) => p.status === "suspended" || p.status === "rejected").map((p) => p.id)), [list]);
+  const { state } = useStore();
+  const list = state.db.admin.providers;
+  const live = state.liveProviders;
+  return useMemo(() => {
+    if (LIVE) return new Set(CATALOG_PROVIDERS.map((p) => p.id).filter((id) => !(live ?? [PRO]).includes(id)));
+    return new Set(list.filter((p) => p.status === "suspended" || p.status === "rejected").map((p) => p.id));
+  }, [list, live]);
 }
 
 export function useBlocked(): boolean {
@@ -45,10 +54,25 @@ export function useBlocked(): boolean {
 
 export type PublicReview = { name: string; avatar?: string; when: string; text: string; stars: number };
 
-/** Published (not hidden) reviews for a listing, newest first, padded with the catalog's sample reviews. */
+/**
+ * Published (not hidden) reviews for a listing, newest first. Demo mode pads them with the catalog's sample
+ * reviews; live mode shows only real reviews from the API.
+ */
 export function useListingReviews(slug: string): PublicReview[] {
   const { state } = useStore();
   const db = state.db;
+  const [fromApi, setFromApi] = useState<PublicReview[]>([]);
+  useEffect(() => {
+    if (!LIVE) return;
+    let alive = true;
+    api<{ reviews: { id: string; stars: number; text: string; at: string; by: string }[] }>(null, "GET", `/v1/catalog/listings/${encodeURIComponent(slug)}/reviews`)
+      .then((r) => alive && setFromApi(r.reviews.map((x) => ({ name: x.by, when: fmtAgo(x.at), text: x.text, stars: x.stars }))))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [slug]);
+  if (LIVE) return fromApi;
   const live = db.bookings
     .filter((b) => b.listingSlug === slug && b.review && !b.review.hidden)
     .sort((a, b) => b.review!.at.localeCompare(a.review!.at))
@@ -59,4 +83,22 @@ export function useListingReviews(slug: string): PublicReview[] {
     });
   const seen = new Set(live.map((r) => r.text));
   return [...live, ...CATALOG_REVIEWS.filter((r) => !seen.has(r.text)).map((r) => ({ ...r, stars: 5 }))];
+}
+
+/** Home page "Popular services". Live mode: the services that can really be booked, with their real ratings. */
+export function usePopular() {
+  const off = useUnavailableProviders();
+  if (!LIVE) return CATALOG_POPULAR;
+  return CATALOG_LISTINGS.filter((l) => !off.has(l.providerId)).map((l) => ({ title: l.title, rating: l.rating, reviews: l.reviews, areas: l.areaLabel, image: l.image, slug: l.slug }));
+}
+
+/** Home page "Top providers". Live mode: providers with live services only. */
+export function useTopProviders() {
+  const off = useUnavailableProviders();
+  if (!LIVE) return CATALOG_TOP;
+  const seen = new Set<string>();
+  return CATALOG_LISTINGS.filter((l) => !off.has(l.providerId) && !seen.has(l.providerId) && seen.add(l.providerId)).map((l) => {
+    const p = getProvider(l.providerId);
+    return { name: p.short, avatar: p.avatar, rating: p.rating, area: l.areas[0], slug: l.slug };
+  });
 }

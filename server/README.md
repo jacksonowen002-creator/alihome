@@ -17,7 +17,9 @@ No Docker or PostgreSQL install is needed locally: `dev:db` runs PostgreSQL from
 Redis is optional locally (an in-memory store is used without `REDIS_URL`).
 
 Demo accounts (seeded): customer Ada Okafor `08034127790` (with a Lekki address), provider Emeka Nwosu `08125560193` (with two live services).
-Sign-in codes appear in the API log while `SMS_PROVIDER=console`.
+Sign-in codes appear in the API log while `SMS_PROVIDER=console` / `MAIL_PROVIDER=console`.
+Customers can sign up with an email instead of a phone. Only an email proved by a code signs anyone in;
+an email typed at checkout (for the Paystack receipt) is never used to sign in.
 
 ## Test
 
@@ -30,10 +32,10 @@ npm run typecheck
 
 | Method | Path | Who | Notes |
 | --- | --- | --- | --- |
-| POST | `/v1/auth/otp/request` | anyone | `{ phone, role }` → 202 |
-| POST | `/v1/auth/otp/verify` | anyone | `{ phone, role, code, name? }` → access token + refresh cookie |
-| POST | `/v1/auth/refresh` | cookie | header `X-Requested-With: alihome`; rotates the cookie |
-| POST | `/v1/auth/logout` | cookie | same header |
+| POST | `/v1/auth/otp/request` | anyone | `{ phone \| email, role }` → 202. Code by SMS or email |
+| POST | `/v1/auth/otp/verify` | anyone | `{ phone \| email, role, code, name? }` → access token + refresh cookie. A new email account is verified by the code |
+| POST | `/v1/auth/refresh?role=customer\|provider` | cookie | header `X-Requested-With: alihome`; rotates the cookie. One cookie per app (`ah_rt`, `ah_rt_p`) |
+| POST | `/v1/auth/logout?role=…` | cookie | same header |
 | GET | `/v1/me` | signed in | |
 | GET | `/v1/threads` | customer, provider | with unread counts and last message |
 | POST | `/v1/threads` | customer | `{ providerId }` → opens or returns the conversation |

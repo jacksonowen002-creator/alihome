@@ -84,7 +84,7 @@ export function AdminPayments() {
                 <tr key={b.id}>
                   <td>
                     <b style={{ fontSize: 12, display: "flex", alignItems: "center", gap: 6 }}><Verified s={14} />{b.payment!.ref}</b>
-                    <div className="small">{b.id} · {b.payment!.method}</div>
+                    <div className="small">{b.ref ?? b.id} · {b.payment!.method}</div>
                     <div className="small">{fmtShort(b.payment!.at)}, {fmtTime(b.payment!.at)}</div>
                   </td>
                   <td>{db.customers.find((c) => c.id === b.customerId)!.name}</td>

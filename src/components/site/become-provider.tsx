@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { LIVE } from "@/lib/mode";
 import { Star, Verified } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
@@ -97,7 +98,7 @@ export function BecomeProvider() {
         </div>
         <div style={{ display: "flex", gap: 16, marginTop: 20 }}>
           {[
-            ["214", "verified providers earning on Alihome"],
+            LIVE ? ["Free", "to join, no monthly fee"] : ["214", "verified providers earning on Alihome"],
             [naira(AVG_JOB), "average cleaning quotation"],
             ["90%", "of every job goes to you"],
             ["24 hrs", "typical verification time"],
@@ -166,7 +167,8 @@ export function BecomeProvider() {
         </div>
       </section>
 
-      <section className="wrap" style={{ paddingTop: 72 }} aria-labelledby="bp-stories">
+      {/* Sample stories are demo content; live mode shows them once real providers have shared theirs. */}
+      {LIVE ? null : <section className="wrap" style={{ paddingTop: 72 }} aria-labelledby="bp-stories">
         <div style={KICK}>PROVIDER STORIES</div>
         <h2 id="bp-stories" style={{ ...H2, marginTop: 8, marginBottom: 24 }}>Cleaners already growing with Alihome</h2>
         <div style={{ display: "flex", gap: 20 }}>
@@ -188,7 +190,7 @@ export function BecomeProvider() {
             </figure>
           ))}
         </div>
-      </section>
+      </section>}
 
       <section className="wrap" style={{ paddingTop: 72 }} aria-labelledby="bp-faq">
         <div style={{ display: "flex", gap: 48 }}>
@@ -215,7 +217,7 @@ export function BecomeProvider() {
         <div style={{ borderRadius: 32, padding: "48px 56px", background: "linear-gradient(135deg,#00A896 0%,#0B1F3A 70%)", color: "#fff", display: "flex", alignItems: "center", gap: 32 }}>
           <div style={{ flex: 1 }}>
             <h2 style={{ ...H2, color: "#fff" }}>Your next customer is already looking</h2>
-            <p style={{ font: "400 16px/26px Plus Jakarta Sans", color: "rgba(255,255,255,.8)", marginTop: 8 }}>Join 214 verified providers across Lagos. Free to join, paid after every job.</p>
+            <p style={{ font: "400 16px/26px Plus Jakarta Sans", color: "rgba(255,255,255,.8)", marginTop: 8 }}>{LIVE ? "Join verified providers across Lagos." : "Join 214 verified providers across Lagos."} Free to join, paid after every job.</p>
           </div>
           <Link href={cta.href} className="btn" style={{ background: "#fff", color: "#0B1F3A", height: 56, padding: "0 28px", fontSize: 15 }}>{cta.label}<Ic n="arrowRight" s={18} c="#0B1F3A" /></Link>
         </div>

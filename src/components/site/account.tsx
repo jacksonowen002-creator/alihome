@@ -1,5 +1,7 @@
 "use client";
 
+import { initials } from "@/lib/data/view";
+import { LIVE } from "@/lib/api/client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -113,7 +115,7 @@ export function Account() {
 
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 20 }}>
           <section className="wcard shadow" style={{ display: "flex", gap: 20, alignItems: "center" }} aria-label="Profile">
-            <Photo src="/design/cust_ada.jpg" alt={u.name} className="avs" style={{ width: 80, height: 80 }} sizes="80px" />
+            {LIVE ? <span className="avs" role="img" aria-label={u.name} style={{ width: 80, height: 80, display: "grid", placeItems: "center", background: "#E6F6F4", color: "#00877A", fontWeight: 700, fontSize: 26 }}>{initials(u.name || "?")}</span> : <Photo src="/design/cust_ada.jpg" alt={u.name} className="avs" style={{ width: 80, height: 80 }} sizes="80px" />}
             <div style={{ flex: 1 }}>
               <h2 className="h2" style={{ fontSize: 24 }}>{u.name}</h2>
               <div className="small" style={{ fontSize: 14, marginTop: 2 }}>{u.phone} · {u.email} · {state.location}</div>

@@ -11,7 +11,7 @@ import { CUSTOMER_PAY_RULE, HOLD_RULE, reportHref } from "@/lib/policy";
 import { Photo } from "@/components/design/photo";
 import { getProvider } from "@/lib/catalog";
 import type { Booking } from "@/lib/data/types";
-import { CUSTOMER_STATUS, autoReleaseAt, cancelNote, canDispute, coverOf, fmtDay, fmtDayTime, fmtShort, isActive, naira, paymentLine, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, autoReleaseAt, cancelNote, canDispute, coverOf, fmtDay, fmtDayTime, fmtShort, isActive, naira, paymentLine, timeline, rate } from "@/lib/data/view";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 type Tab = "active" | "completed" | "cancelled";
@@ -94,7 +94,7 @@ function Detail({ b }: { b: Booking }) {
       <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
         <div className="ph" style={{ width: 72, height: 72, borderRadius: 18, backgroundImage: `url(${coverOf(b)})`, flex: "none" }} />
         <div style={{ flex: 1 }}>
-          <div className="small">{b.id}</div>
+          <div className="small">{b.ref ?? b.id}</div>
           <h2 id="bk-title" className="h2" style={{ fontSize: 22 }}>{b.title}</h2>
           <div className="small" style={{ fontSize: 13 }}>{fmtDay(b.date)} · {b.address.line}</div>
         </div>
@@ -121,7 +121,7 @@ function Detail({ b }: { b: Booking }) {
             <Photo src={p.avatar} alt="" className="avs" style={{ width: 44, height: 44 }} sizes="44px" />
             <div style={{ flex: 1 }}>
               <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{p.name}</b>
-              <div className="r"><Star s={12} /><b style={{ fontSize: 12 }}>{p.rating}</b>· Provider</div>
+              <div className="r"><Star s={12} /><b style={{ fontSize: 12 }}>{rate(p.rating)}</b>· Provider</div>
             </div>
             <Link href={`/messages?with=${p.id}`} className="cbtn" aria-label={`Chat with ${p.name}`}><Ic n="chat" s={18} c="#00A896" /></Link>
             <button type="button" className="cbtn t" aria-label={`Call ${p.name}`} onClick={() => toast(`Calling ${p.name} through Alihome…`)}><Ic n="phone" s={18} c="#FFFFFF" /></button>

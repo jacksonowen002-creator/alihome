@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Ic } from "@/components/design/ic";
+import { AddBank } from "@/components/provider/add-bank";
 import { PageHead } from "@/components/provider/provider-shell";
 import { fmtShort, naira } from "@/lib/data/view";
 import { useActions, useStore, walletSummary } from "@/lib/store";
@@ -13,7 +14,8 @@ export function Payouts() {
   const p = state.db.provider;
   const [filter, setFilter] = useState<"all" | "earning" | "withdrawal">("all");
   const [amount, setAmount] = useState("");
-  const [bank, setBank] = useState(p.bank[0].id);
+  const [picked, setBank] = useState<string | null>(null);
+  const bank = picked && p.bank.some((b) => b.id === picked) ? picked : (p.bank[0]?.id ?? "");
   const [err, setErr] = useState("");
 
   const w = walletSummary(state.db);
@@ -25,6 +27,7 @@ export function Payouts() {
     e.preventDefault();
     if (value < 5000) return setErr("The minimum withdrawal is ₦5,000.");
     if (value > w.available) return setErr(`You can withdraw up to ${naira(w.available)}.`);
+    if (!bank) return setErr("Add a bank account first.");
     setErr("");
     withdraw(value, bank);
     setAmount("");
@@ -105,6 +108,7 @@ export function Payouts() {
             </div>
             {err ? <p className="err-text">{err}</p> : <div className="small" style={{ marginTop: 6 }}>Available: {naira(w.available)}</div>}
           </div>
+          {!p.bank.length ? <AddBank compact /> : (
           <div>
             <label className="lbl" htmlFor="wd-bank">To bank account</label>
             <div className="inp" style={{ height: 60, position: "relative" }}>
@@ -117,6 +121,7 @@ export function Payouts() {
               <Ic n="chevronDown" s={16} c="#6B7A90" />
             </div>
           </div>
+          )}
           <div className="note"><Ic n="clock" s={18} c="#C98A00" /><span>Requests are reviewed by the admin before payout. You&apos;ll be notified in-app and by email.</span></div>
           <button type="submit" className="btn p l pbtn"><Ic n="upload" s={18} c="#FFFFFF" />Request withdrawal</button>
         </form>

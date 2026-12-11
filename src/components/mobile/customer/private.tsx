@@ -13,9 +13,12 @@ import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } 
 import { getListing, getProvider } from "@/lib/catalog";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
 import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
-import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline } from "@/lib/data/view";
+import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline, rate } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, OFF_PLATFORM_REASON, REFUND_RULE, reportHref } from "@/lib/policy";
+import { FirstAddress } from "@/components/site/first-address";
+import { LIVE } from "@/lib/api/client";
+import { usePaystackReturn } from "@/lib/api/paystack-return";
 import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
 
 /** Shared guard: wait for storage, require sign-in, then render. */
@@ -47,6 +50,7 @@ export function MQuote() {
     return out;
   }, []);
   const [desc, setDesc] = useState("");
+  const [sending, setSending] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [addressId, setAddressId] = useState<string | null>(null);
   const [area, setArea] = useState(state.area);
@@ -61,6 +65,14 @@ export function MQuote() {
 
   if (!ready) return <MLoading />;
   const address = db.addresses.find((a) => a.id === addressId) ?? db.addresses.find((a) => a.primary) ?? db.addresses[0];
+  if (!address) {
+    return (
+      <MScreen label="Request a quote">
+        <AppBar title="Request a quote" back={`/services/${l.slug}`} />
+        <div className="m-body" style={{ paddingTop: 10 }}><FirstAddress mobile /></div>
+      </MScreen>
+    );
+  }
 
   return (
     <MScreen
@@ -69,7 +81,9 @@ export function MQuote() {
         <button
           type="button"
           className="btn p l pbtn"
-          onClick={() => {
+          disabled={sending}
+          aria-busy={sending}
+          onClick={async () => {
             if (blocked) return setErr("Your account can't send new requests right now. Contact support@alihome.ng.");
             if (paused) return setErr(`${p.name} isn't taking new requests right now. Pick another provider.`);
             if (desc.trim().length < 10) {
@@ -77,7 +91,10 @@ export function MQuote() {
               document.getElementById("q-desc")?.focus();
               return;
             }
-            const id = requestQuote({ slug: l.slug, description: desc.trim(), photos, addressId: address.id, area: area || address.area, date: joinDateTime(date, time) });
+            setSending(true);
+            const id = await requestQuote({ slug: l.slug, description: desc.trim(), photos, addressId: address.id, area: area || address.area, date: joinDateTime(date, time) });
+            setSending(false);
+            if (!id) return;
             toast("Request sent. You'll get an official quotation in chat.");
             router.push(`/messages?with=${p.id}&booking=${id}`);
           }}
@@ -452,7 +469,7 @@ export function MBookings() {
                       <b style={{ font: "600 14px/20px Plus Jakarta Sans" }}>{b.title}</b>
                       <Badge label={b.status === "in_progress" && b.providerDoneAt ? "Check & confirm" : st.label} cls={st.badge} />
                     </div>
-                    <div className="small" style={{ marginTop: 2 }}>{p.name} · {bookingNo(b.id)}</div>
+                    <div className="small" style={{ marginTop: 2 }}>{p.name} · {bookingNo(b.ref ?? b.id)}</div>
                   </div>
                 </Link>
                 <div className="hr" style={{ margin: "12px 0" }} />
@@ -511,8 +528,8 @@ export function MBooking({ id }: { id: string }) {
   const note = b.status === "in_progress" ? (b.providerDoneAt ? `${p.name.split(" ")[0]} marked the job done. Check the work, then confirm.` : "Only confirm once you are happy with the work.") : b.status === "disputed" ? "Problem solved? Confirming closes the dispute." : undefined;
 
   return (
-    <MScreen label={`Booking ${b.id}`} bottom={bottom} bottomNote={note}>
-      <AppBar title={`Booking ${b.id}`} back="/bookings" end={<IconBtn icon="more" label="More" onClick={() => setMenu(true)} />} />
+    <MScreen label={`Booking ${b.ref ?? b.id}`} bottom={bottom} bottomNote={note}>
+      <AppBar title={`Booking ${b.ref ?? b.id}`} back="/bookings" end={<IconBtn icon="more" label="More" onClick={() => setMenu(true)} />} />
       <div className="m-body" style={{ paddingTop: 6 }}>
         <div className="m-card" style={{ padding: 14, display: "flex", gap: 12, alignItems: "center" }}>
           <div className="ph" style={{ width: 60, height: 60, borderRadius: 14, backgroundImage: `url(${coverOf(b)})`, flex: "none" }} />
@@ -541,7 +558,7 @@ export function MBooking({ id }: { id: string }) {
           <Avatar src={p.avatar} name={p.name} size={44} />
           <div style={{ flex: 1 }}>
             <b style={{ font: "600 14px/20px Plus Jakarta Sans" }}>{p.name}</b>
-            <div className="r"><Star s={12} /><b style={{ fontSize: 12 }}>{p.rating}</b>· Your provider</div>
+            <div className="r"><Star s={12} /><b style={{ fontSize: 12 }}>{rate(p.rating)}</b>· Your provider</div>
           </div>
           <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}`} />
           <IconBtn icon="phone" teal label={`Call ${p.name}`} onClick={() => toast(`Calling ${p.name} through Alihome…`)} />
@@ -570,7 +587,7 @@ export function MBooking({ id }: { id: string }) {
           </div>
         ) : null}
       </div>
-      <Sheet open={menu} onClose={() => setMenu(false)} title={b.id}>
+      <Sheet open={menu} onClose={() => setMenu(false)} title={b.ref ?? b.id}>
         <div className="m-card m-list" style={{ boxShadow: "none", border: "1px solid #EEF2F6" }}>
           <Row icon="chat" title="Message provider" href={`/messages?with=${p.id}`} />
           {b.quotation ? <Row icon="receipt" title="View quotation" href={`/bookings/${b.id}/quotation`} /> : null}
@@ -589,7 +606,8 @@ export function MPayment({ id }: { id: string }) {
   const { pay, toast } = useActions();
   const [method, setMethod] = useState<"card" | "transfer" | "ussd">("card");
   const [busy, setBusy] = useState(false);
-  if (!ready) return <MLoading />;
+  const returning = usePaystackReturn();
+  if (!ready || returning) return <MLoading />;
   const b = db.bookings.find((x) => x.id === id && x.customerId === ME) ?? db.bookings.find((x) => x.customerId === ME && x.status === "awaiting_payment");
   if (!b || !b.quotation) return <NotFound what="payment" />;
   const p = getProvider(b.providerId);
@@ -611,7 +629,8 @@ export function MPayment({ id }: { id: string }) {
             aria-busy={busy}
             onClick={() => {
               setBusy(true);
-              // Paystack inline checkout opens here once the API issues an access code.
+              // Live: the API starts the Paystack payment and the page goes to Paystack.
+              if (LIVE) return void Promise.resolve(pay(b.id, method)).finally(() => setBusy(false));
               setTimeout(() => {
                 pay(b.id, method);
                 setBusy(false);
@@ -643,7 +662,7 @@ export function MPayment({ id }: { id: string }) {
           <div className="kv" style={{ fontSize: 14 }}><span>Service</span><b>{b.title}</b></div>
           <div className="kv" style={{ fontSize: 14 }}><span>Provider</span><b>{p.name}</b></div>
           <div className="kv" style={{ fontSize: 14 }}><span>Quotation</span><b>{b.quotation.ref}</b></div>
-          <div className="kv" style={{ fontSize: 14 }}><span>Booking</span><b>{b.id}</b></div>
+          <div className="kv" style={{ fontSize: 14 }}><span>Booking</span><b>{b.ref ?? b.id}</b></div>
           {b.payment ? <div className="kv" style={{ fontSize: 14 }}><span>Payment</span><Badge label={PAYMENT_STATUS[b.payment.status].label} cls={PAYMENT_STATUS[b.payment.status].badge} /></div> : null}
           <div className="hr" />
           <div className="kv"><b style={{ fontSize: 15 }}>{paid ? "Total paid" : "Total to pay"}</b><b style={{ font: "800 22px/28px Plus Jakarta Sans" }}>{naira(amount)}</b></div>
@@ -791,11 +810,12 @@ export function MHelp() {
   /** Unhappy with a job whose payment is still held: the complaint becomes a dispute. */
   const dispute = Boolean(b && tab === "complaint" && canDispute(b) && reason !== OFF_PLATFORM_REASON);
 
-  const submit = () => {
+  const submit = async () => {
     if (!b) return;
     if (tab === "complaint") {
       if (details.trim().length < 10) return setErr("Tell us what happened so we can help quickly.");
-      const id = complain({ bookingId: b.id, reason, details: details.trim(), photos, want: dispute ? want : undefined });
+      const id = await complain({ bookingId: b.id, reason, details: details.trim(), photos, want: dispute ? want : undefined });
+      if (!id) return;
       if (dispute) {
         toast(`Dispute ${id} opened. Your payment stays held.`);
         return router.push(`/bookings/${b.id}`);
@@ -805,7 +825,7 @@ export function MHelp() {
       setPhotos([]);
     } else {
       cancel(b.id, cReason);
-      toast(`${b.id} cancelled. ${b.payment ? `${naira(b.payment.amount)} will be refunded.` : "Nothing was charged."}`);
+      toast(`${b.ref ?? b.id} cancelled. ${b.payment ? `${naira(b.payment.amount)} will be refunded.` : "Nothing was charged."}`);
       router.push("/bookings?tab=cancelled");
     }
   };
@@ -836,7 +856,7 @@ export function MHelp() {
               <div className="ph" style={{ width: 52, height: 52, borderRadius: 12, backgroundImage: `url(${coverOf(b)})`, flex: "none" }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <b style={{ font: "600 14px/20px Plus Jakarta Sans" }}>{b.title}</b>
-                <div className="small">{b.id} · {p.name}</div>
+                <div className="small">{b.ref ?? b.id} · {p.name}</div>
               </div>
               {options.length > 1 ? <Ic n="chevronDown" s={18} c="#6B7A90" /> : null}
             </button>

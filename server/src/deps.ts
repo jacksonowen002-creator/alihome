@@ -3,6 +3,7 @@ import type { Config } from "./config.js";
 import type { DB } from "./db/client.js";
 import type { Cache } from "./lib/cache.js";
 import type { KV } from "./lib/kv.js";
+import type { MailSender } from "./modules/auth/mail.js";
 import type { SmsSender } from "./modules/auth/sms.js";
 import type { TokenService } from "./modules/auth/tokens.js";
 
@@ -18,6 +19,7 @@ export type Deps = {
   kv: KV;
   cache: Cache;
   sms: SmsSender;
+  mail: MailSender;
   tokens: TokenService;
   realtime: Realtime;
   log: FastifyBaseLogger;

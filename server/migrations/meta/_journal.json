@@ -29,6 +29,13 @@
       "when": 1796925092546,
       "tag": "0003_disputes_reviews_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796935893098,
+      "tag": "0004_email_login",
+      "breakpoints": true
     }
   ]
 }

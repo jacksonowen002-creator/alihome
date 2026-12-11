@@ -1,5 +1,6 @@
 "use client";
 
+import { rate } from "@/lib/data/view";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,8 +10,8 @@ import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit";
 import { RegisteredBusiness } from "@/components/site/registered-business";
-import { AREA_COUNTS, SERVICE_TYPES, getListing, getProvider, listings, popular, steps, topProviders, type Area, type ServiceType } from "@/lib/catalog";
-import { useBanners, useCategories, useListingReviews, useStates, useUnavailableProviders } from "@/lib/live";
+import { AREA_COUNTS, SERVICE_TYPES, getListing, getProvider, listings, steps, type Area, type ServiceType } from "@/lib/catalog";
+import { useBanners, useCategories, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
 import { useActions, useStore } from "@/lib/store";
 
 const isBot = () => typeof navigator !== "undefined" && /bot|crawl|spider|lighthouse|slurp/i.test(navigator.userAgent);
@@ -111,6 +112,8 @@ const MOBILE_COPY: Record<string, { tag: string; title: string; body: string }> 
 };
 
 export function MHome() {
+  const popular = usePopular();
+  const topProviders = useTopProviders();
   const router = useRouter();
   const { state } = useStore();
   const db = state.db;
@@ -244,7 +247,7 @@ export function MHome() {
               <div className="sbody">
                 <div className="info">
                   <h3 className="ct" style={{ fontSize: 14 }}>{p.title}</h3>
-                  <div className="r"><Star s={12} /><b>{p.rating}</b>({p.reviews})</div>
+                  <div className="r"><Star s={12} /><b>{rate(p.rating)}</b>({p.reviews})</div>
                   <div className="r"><Ic n="pin" s={12} c="#6B7A90" />{p.areas}</div>
                 </div>
               </div>
@@ -261,7 +264,7 @@ export function MHome() {
               <div className="av"><Photo src={p.avatar} alt={p.name} className="p" sizes="58px" /><div className="v"><Verified s={22} /></div></div>
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 2 }}>
                 <span className="pn">{p.name}</span>
-                <span className="pr"><Star s={12} />{p.rating}<span>· {p.area}</span></span>
+                <span className="pr"><Star s={12} />{rate(p.rating)}<span>· {p.area}</span></span>
               </div>
             </Link>
           ))}
@@ -450,7 +453,7 @@ export function MServices() {
                 <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                   <h2 className="ct"><Link href={`/services/${l.slug}`}>{l.title}</Link></h2>
                   <span className="r" style={{ gap: 6 }}><Avatar src={p.avatar} name={p.name} size={20} /><span style={{ color: "#0B1F3A", fontSize: 12, fontWeight: 500 }}>{p.name}</span></span>
-                  <span className="r"><Star s={13} /><b>{l.rating}</b>({l.reviews})</span>
+                  <span className="r"><Star s={13} /><b>{rate(l.rating)}</b>({l.reviews})</span>
                   <span className="r"><Ic n="pin" s={13} c="#6B7A90" />{l.areaLabel}</span>
                   <Link href={`/quote?service=${l.slug}`} className="btn s" style={{ height: 34, alignSelf: "flex-end", marginTop: 2 }}>Request quote</Link>
                 </div>
@@ -580,7 +583,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
             <span className="badge b-gray">{state.location}</span>
           </div>
           <h1 style={{ font: "700 22px/30px Plus Jakarta Sans", letterSpacing: "-.01em", marginTop: 10 }}>{l.title}</h1>
-          <div className="r" style={{ fontSize: 13, marginTop: 4 }}><Star s={14} /><b>{l.rating}</b>{l.reviews} reviews · {p.jobs} jobs done</div>
+          <div className="r" style={{ fontSize: 13, marginTop: 4 }}><Star s={14} /><b>{rate(l.rating)}</b>{l.reviews} reviews · {p.jobs} jobs done</div>
         </div>
         <div className="m-card" style={{ padding: 14, display: "flex", gap: 12, alignItems: "center" }}>
           <Avatar src={p.avatar} name={p.name} size={48} verified />

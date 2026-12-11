@@ -8,6 +8,9 @@ import { ME, PRO, createSeed } from "@/lib/data/seed";
 import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
 import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
 import { autoReleaseAt, fmtDayTime, naira, threadId } from "@/lib/data/view";
+import { LIVE, accessToken, onSession, refresh, sessionUser, type Role } from "@/lib/api/client";
+import { createLiveActions } from "@/lib/api/actions";
+import { loadLive, type LiveSlice } from "@/lib/api/sync";
 
 /**
  * Client-side store for the frontend milestone. The whole mock database lives here and is
@@ -27,11 +30,32 @@ export type State = {
   area: string;
   notify: { inApp: boolean; email: boolean; offers: boolean };
   db: DB;
+  /** Live mode: catalog providers with live listings in the API (the rest can't be booked yet). Null until loaded. */
+  liveProviders?: string[] | null;
 };
 
-const initial = (): State => ({ hydrated: false, signedIn: false, providerSignedIn: false, adminSignedIn: false, onboarded: false, location: "Lagos", area: "Lekki", notify: { inApp: true, email: true, offers: false }, db: createSeed() });
+/** Live mode starts from the demo settings and catalog, without the demo's people, bookings and messages. */
+function liveSeed(): DB {
+  const db = createSeed();
+  const me = db.customers.find((c) => c.id === ME)!;
+  return {
+    ...db,
+    customers: [{ ...me, name: "", phone: "", email: "", avatar: undefined }],
+    addresses: [],
+    bookings: [],
+    threads: [],
+    messages: [],
+    notifications: [],
+    complaints: [],
+    favorites: [],
+    application: null,
+    provider: { ...db.provider, wallet: [], bank: [], monthEarned: 0 },
+  };
+}
 
-type Action = { type: "hydrate"; state: Partial<State> } | { type: "set"; patch: Partial<State> } | { type: "db"; fn: (db: DB) => void } | { type: "reset" };
+const initial = (): State => ({ hydrated: false, signedIn: false, providerSignedIn: false, adminSignedIn: false, onboarded: false, location: "Lagos", area: "Lekki", notify: { inApp: true, email: true, offers: false }, db: LIVE ? liveSeed() : createSeed(), liveProviders: null });
+
+type Action = { type: "hydrate"; state: Partial<State> } | { type: "set"; patch: Partial<State> } | { type: "db"; fn: (db: DB) => void } | { type: "reset" } | { type: "live"; slice: LiveSlice };
 
 function reducer(state: State, a: Action): State {
   switch (a.type) {
@@ -44,12 +68,19 @@ function reducer(state: State, a: Action): State {
       a.fn(db);
       return { ...state, db };
     }
+    case "live": {
+      const { provider, liveProviders, ...rest } = a.slice;
+      const db = { ...state.db, ...rest, provider: provider ? { ...state.db.provider, ...provider } : state.db.provider };
+      // Keep a placeholder for the signed-in customer until their account loads (screens look up ME).
+      if (!db.customers.some((c) => c.id === ME)) db.customers = [...db.customers, liveSeed().customers[0]];
+      return { ...state, db, liveProviders };
+    }
     case "reset":
       return { ...initial(), hydrated: true, signedIn: state.signedIn, providerSignedIn: state.providerSignedIn, adminSignedIn: state.adminSignedIn, onboarded: true, location: state.location, area: state.area };
   }
 }
 
-export const STORAGE_KEY = "alihome:v6";
+export const STORAGE_KEY = LIVE ? "alihome:live:v1" : "alihome:v6";
 const iso = () => new Date().toISOString();
 const rid = (p = "") => `${p}${Math.random().toString(36).slice(2, 9)}`;
 
@@ -143,7 +174,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       saved = {};
     }
-    dispatch({ type: "hydrate", state: saved.db ? saved : { ...saved, db: createSeed() } });
+    dispatch({ type: "hydrate", state: saved.db ? saved : { ...saved, db: LIVE ? liveSeed() : createSeed() } });
   }, []);
 
   useEffect(() => {
@@ -167,8 +198,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  useProviderSimulation(state, dispatch);
-  useAutoRelease(state, dispatch);
+  // Demo mode only: stand-ins for other providers and for the server's 3-day release.
+  useProviderSimulation(LIVE ? { ...state, hydrated: false } : state, dispatch);
+  useAutoRelease(LIVE ? { ...state, hydrated: false } : state, dispatch);
+  useLiveSync(state.hydrated, state.signedIn, state.providerSignedIn, dispatch);
 
   const toast = useCallback((text: string) => {
     setToastText(text);
@@ -187,6 +220,115 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ) : null}
     </StoreContext.Provider>
   );
+}
+
+/** Live mode: asks for a fresh copy of the signed-in people's data (after an action, or a realtime event). */
+let liveSync: () => void = () => undefined;
+export const syncLive = () => liveSync();
+
+const ROLES: Role[] = ["customer", "provider"];
+const REALTIME_EVENTS = ["message:new", "booking:updated", "notification:new", "thread:read"];
+
+/**
+ * Live mode: restores the sessions from the refresh cookies, loads the data, and keeps it fresh through the
+ * realtime connection (long-polling through the site's own origin) with a slow poll as a safety net.
+ */
+function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boolean, dispatch: React.Dispatch<Action>) {
+  const running = useRef(false);
+  const again = useRef(false);
+  const flags = useRef({ signedIn, providerSignedIn });
+  flags.current = { signedIn, providerSignedIn };
+
+  const sync = useCallback(async () => {
+    if (running.current) {
+      again.current = true;
+      return;
+    }
+    running.current = true;
+    try {
+      const slice = await loadLive({ customer: sessionUser("customer"), provider: sessionUser("provider") });
+      dispatch({ type: "live", slice });
+    } catch {
+      // Offline or the API is down: keep showing the last data; the next poll tries again.
+    } finally {
+      running.current = false;
+      if (again.current) {
+        again.current = false;
+        void sync();
+      }
+    }
+  }, [dispatch]);
+
+  useEffect(() => {
+    if (!LIVE) return;
+    liveSync = () => void sync();
+    // A session that ends (expired, signed out elsewhere) signs that app out here too.
+    return onSession((role, user) => {
+      if (!user) dispatch({ type: "set", patch: role === "customer" ? { signedIn: false } : { providerSignedIn: false } });
+    });
+  }, [sync, dispatch]);
+
+  // After storage is read: bring back the sessions the flags say we had, then load.
+  useEffect(() => {
+    if (!LIVE || !hydrated) return;
+    const want = ROLES.filter((r) => (r === "customer" ? flags.current.signedIn : flags.current.providerSignedIn) && !sessionUser(r));
+    void Promise.all(want.map((r) => refresh(r).catch(() => null))).then(() => sync());
+  }, [hydrated, sync]);
+
+  // Poll every 20 seconds while the tab is visible, and right away when it comes back.
+  useEffect(() => {
+    if (!LIVE || !hydrated) return;
+    const tick = () => document.visibilityState === "visible" && void sync();
+    const t = setInterval(tick, 20_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [hydrated, sync]);
+
+  // Realtime: one connection per signed-in app; any event triggers a (debounced) reload.
+  useEffect(() => {
+    if (!LIVE || !hydrated) return;
+    type Sock = { close(): void };
+    const socks: Partial<Record<Role, Sock>> = {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let alive = true;
+    const kick = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void sync(), 250);
+    };
+    const connect = async (role: Role) => {
+      if (socks[role] || !(await accessToken(role)) || !alive) return;
+      const { io } = await import("socket.io-client");
+      if (socks[role] || !alive) return;
+      const s = io({
+        path: "/realtime",
+        addTrailingSlash: false,
+        // The site's proxy carries plain HTTP only, so long-polling (no WebSocket upgrade).
+        transports: ["polling"],
+        auth: (cb) => void accessToken(role).then((token) => cb({ token })),
+      });
+      for (const ev of REALTIME_EVENTS) s.on(ev, kick);
+      s.on("auth:expired", () => {
+        s.disconnect();
+        s.connect();
+      });
+      socks[role] = s;
+    };
+    const drop = (role: Role) => {
+      socks[role]?.close();
+      delete socks[role];
+    };
+    const off = onSession((role, user) => (user ? void connect(role) : drop(role)));
+    for (const r of ROLES) if (sessionUser(r)) void connect(r);
+    return () => {
+      alive = false;
+      off();
+      ROLES.forEach(drop);
+      clearTimeout(timer);
+    };
+  }, [hydrated, sync]);
 }
 
 /** Stands in for the backend's scheduled job that releases unconfirmed payments after AUTO_RELEASE_DAYS. */
@@ -309,7 +451,7 @@ export function useActions() {
 
   return useMemo(() => {
     const run = (fn: (db: DB) => void) => dispatch({ type: "db", fn });
-    return {
+    const demo = {
       toast,
       /* session */
       signIn: (u: { name?: string; phone?: string; email?: string }) => {
@@ -370,7 +512,8 @@ export function useActions() {
         run((db) => {
           db.favorites = db.favorites.includes(slug) ? db.favorites.filter((s) => s !== slug) : [...db.favorites, slug];
         }),
-      requestQuote: (q: QuoteInput) => {
+      /** Resolves to the new booking id, or null if it failed (live mode shows why). */
+      requestQuote: async (q: QuoteInput): Promise<string | null> => {
         const l = getListing(q.slug)!;
         const max = Math.max(...dbRef.current.bookings.map((b) => Number(b.id.split("-").pop())));
         const id = `AH-BK-${max + 1}`;
@@ -464,7 +607,7 @@ export function useActions() {
           if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: `${custName(db, b)} cancelled a booking`, body: `${b.title} · ${reason}`, href: "/provider/jobs" });
         }),
       /** With `want`, on a job whose payment is held, the complaint opens a dispute and the money stays held. */
-      complain: ({ want, ...c }: Omit<Complaint, "id" | "status" | "at" | "dispute"> & { want?: DisputeWant }) => {
+      complain: async ({ want, ...c }: Omit<Complaint, "id" | "status" | "at" | "dispute"> & { want?: DisputeWant }): Promise<string | null> => {
         const id = `CMP-${Math.max(118, ...dbRef.current.complaints.map((x) => Number(x.id.split("-").pop()))) + 1}`;
         run((db) => {
           const b = bk(db, c.bookingId);
@@ -717,6 +860,10 @@ export function useActions() {
           notify(db, "provider", { kind: "payout", title: "Withdrawal under review", body: `${naira(amount)} to ${bank.name} is waiting for admin approval.`, href: "/provider/payouts" });
         }),
     };
+    if (!LIVE) return demo;
+    // Live mode: these go to the API; everything else (admin desk, profile edits) still runs on demo data.
+    const live: Partial<typeof demo> = createLiveActions({ dispatch, toast, db: () => dbRef.current, sync: syncLive });
+    return { ...demo, ...live };
   }, [dispatch, toast]);
 }
 
