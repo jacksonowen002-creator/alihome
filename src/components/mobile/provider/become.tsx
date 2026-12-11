@@ -169,6 +169,7 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
           try {
             name = (await verifyCode({ phone: `0${digits}` }, "provider", code)).name;
           } catch (x) {
+            if (x instanceof ApiError && (x.code === "code_expired" || x.code === "code_locked")) setCode("");
             return setErr(x instanceof ApiError ? x.message : "Couldn't check the code. Try again.");
           } finally {
             setBusy(false);

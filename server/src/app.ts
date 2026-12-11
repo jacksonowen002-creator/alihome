@@ -2,11 +2,14 @@ import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
+import swagger from "@fastify/swagger";
+import swaggerUi from "@fastify/swagger-ui";
 import { sql } from "drizzle-orm";
 import Fastify, { type FastifyServerOptions } from "fastify";
 import type { Redis } from "ioredis";
 import type { Config } from "./config.js";
 import { createDb } from "./db/client.js";
+import { openApiDocument } from "./docs.js";
 import type { Deps } from "./deps.js";
 import { Cache } from "./lib/cache.js";
 import { HttpError } from "./lib/errors.js";
@@ -48,6 +51,13 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
     onConstructorPoisoning: "error",
     requestIdHeader: "x-request-id",
     genReqId: () => crypto.randomUUID(),
+  });
+
+  // Every route the app serves ("POST /v1/bookings/{id}"), so a test can check the docs cover them all.
+  const routes: string[] = [];
+  app.addHook("onRoute", (r) => {
+    if (r.url.startsWith("/docs")) return;
+    for (const m of [r.method].flat()) if (m !== "HEAD" && m !== "OPTIONS") routes.push(`${m} ${r.url.replace(/:(\w+)/g, "{$1}")}`);
   });
 
   const redis: Redis | undefined = config.REDIS_URL ? createRedis(config.REDIS_URL) : undefined;
@@ -109,6 +119,17 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   });
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: { code: "not_found", message: "Not found" } }));
 
+  // API docs with a progress report: staging and development only, never on the production API.
+  if (!config.isProd || config.APP_ENV === "staging") {
+    await app.register(swagger, { mode: "static", specification: { document: openApiDocument() as never } });
+    await app.register(swaggerUi, {
+      routePrefix: "/docs",
+      uiConfig: { docExpansion: "none", deepLinking: true, persistAuthorization: true, tryItOutEnabled: true },
+      // The page's own files only. (No upgrade-insecure-requests: staging is also reachable over plain http.)
+      staticCSP: "default-src 'self'; base-uri 'self'; font-src 'self' data:; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; connect-src 'self'",
+    });
+  }
+
   app.get("/health", { config: { rateLimit: false } }, async () => ({ ok: true }));
   app.get("/ready", { config: { rateLimit: false } }, async (_req, reply) => {
     try {
@@ -144,5 +165,5 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
     await pool.end();
   });
 
-  return { app, deps, bookings, payments, feedback };
+  return { app, deps, bookings, payments, feedback, routes };
 }

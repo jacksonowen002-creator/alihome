@@ -62,7 +62,7 @@ export async function startServer(env: Record<string, string> = {}) {
   });
   const sms = new TestSms();
   const mail = new TestMail();
-  const { app, deps, bookings, payments, feedback } = await buildApp(config, { sms, mail, logger: false });
+  const { app, deps, bookings, payments, feedback, routes } = await buildApp(config, { sms, mail, logger: false });
   await app.listen({ port: 0, host: "127.0.0.1" });
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 
@@ -112,7 +112,7 @@ export async function startServer(env: Record<string, string> = {}) {
     return { token: r2.body.accessToken as string, user: r2.body.user as { id: string; role: string; name: string; email: string | null; phone: string | null }, cookie };
   };
 
-  return { app, deps, bookings, payments, feedback, base, sms, mail, call, signIn, signInEmail, socket, close: () => app.close() };
+  return { app, deps, bookings, payments, feedback, routes, base, sms, mail, call, signIn, signInEmail, socket, close: () => app.close() };
 }
 
 export const next = <T = unknown>(s: Socket, event: string, ms = 3000) =>

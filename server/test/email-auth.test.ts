@@ -153,3 +153,42 @@ describe("sign-in limits behind a shared proxy", () => {
     expect(junk.status).toBe(202);
   });
 });
+
+describe("code errors say what went wrong", () => {
+  it("wrong code counts down, then locks; a new code works; an old code reads as expired", async () => {
+    await s.call("POST", "/v1/auth/otp/request", { body: { email: "kemi@example.com" } });
+    const good = s.mail.last("kemi@example.com")!;
+    const bad = good === "000000" ? "111111" : "000000";
+    const tryCode = (code: string) => s.call("POST", "/v1/auth/otp/verify", { body: { email: "kemi@example.com", code, name: "Kemi Ade" } });
+    for (let left = 4; left >= 1; left--) {
+      const r = await tryCode(bad);
+      expect(r.body.error).toMatchObject({ code: "code_wrong", details: { triesLeft: left } });
+    }
+    expect((await tryCode(bad)).body.error.code).toBe("code_locked");
+    // Locked: even the right code no longer works.
+    expect((await tryCode(good)).body.error.code).toBe("code_locked");
+
+    s.close();
+    s = await startServer();
+    await s.call("POST", "/v1/auth/otp/request", { body: { email: "kemi@example.com" } });
+    const fresh = s.mail.last("kemi@example.com")!;
+    expect((await tryCode(fresh)).status).toBe(200);
+    // Used codes (and codes replaced by a newer one) read as expired.
+    expect((await tryCode(fresh)).body.error.code).toBe("code_expired");
+  });
+
+  it("answers the same for a provider number with no account as for a real one", async () => {
+    const id = await createProvider("+2348125560193");
+    expect(id).toBeTruthy();
+    const ask = (phone: string) => s.call("POST", "/v1/auth/otp/request", { body: { phone, role: "provider" } });
+    const check = (phone: string) => s.call("POST", "/v1/auth/otp/verify", { body: { phone, role: "provider", code: "000000" } });
+    expect((await ask("08125560193")).status).toBe(202);
+    expect((await ask("09099990000")).status).toBe(202);
+    const real = await check("08125560193");
+    const none = await check("09099990000");
+    // (A real code could be 000000; skip the comparison in that one-in-a-million case.)
+    if (s.sms.last("+2348125560193") !== "000000") expect(none.body).toEqual(real.body);
+    expect(none.body.error.code).toBe("code_wrong");
+    expect(s.sms.last("+2349099990000")).toBeUndefined();
+  });
+});

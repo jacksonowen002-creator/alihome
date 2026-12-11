@@ -3,7 +3,7 @@ import { and, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Deps } from "../../deps.js";
 import { otpCodes, refreshTokens, users } from "../../db/schema.js";
 import { keyedHash, opaqueToken, otpCode, sameHash } from "../../lib/crypto.js";
-import { badRequest, HttpError, tooMany, unauthorized } from "../../lib/errors.js";
+import { HttpError, tooMany, unauthorized } from "../../lib/errors.js";
 import { maskPhone } from "../../lib/phone.js";
 import { maskEmail } from "./mail.js";
 import type { Role } from "./tokens.js";
@@ -65,18 +65,19 @@ export function createAuthService(deps: Deps) {
         if (t.email && config.MAIL_PROVIDER === "console") throw new HttpError(503, "email_unavailable", "Sign-in by email is being set up. Please try again later.");
       }
       await throttle(t, role);
-      if (role === "provider" && !(await userFor(t, role))) {
-        log.info(label(t), "OTP requested for unknown provider");
-        return;
-      }
+      // Unknown provider: store a code that is never sent, so checking a code behaves exactly as for a real
+      // account (same "wrong code, N tries left" answers) and can't reveal which numbers have provider accounts.
+      const unknown = role === "provider" && !(await userFor(t, role));
+      if (unknown) log.info(label(t), "OTP requested for unknown provider");
       // Staging demo numbers use the fixed DEMO_CODE (config refuses this outside staging and development).
-      const demo = !!t.phone && config.demoPhones.has(t.phone) && config.DEMO_CODE;
+      const demo = !unknown && !!t.phone && config.demoPhones.has(t.phone) && config.DEMO_CODE;
       const code = demo || otpCode();
       await db.transaction(async (tx) => {
         // Only the newest code works.
         await tx.update(otpCodes).set({ consumedAt: new Date() }).where(and(codeFor(t), eq(otpCodes.role, role), isNull(otpCodes.consumedAt)));
         await tx.insert(otpCodes).values({ phone: t.phone ?? null, email: t.email ?? null, role, codeHash: hashCode(t, role, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
       });
+      if (unknown) return;
       if (demo) log.info(label(t), "Demo number: fixed code, no SMS");
       else if (t.phone) await sms.sendOtp(t.phone, code);
       else await mail.sendOtp(t.email!, code);
@@ -85,34 +86,39 @@ export function createAuthService(deps: Deps) {
     async verifyOtp(input: Target & { role: Exclude<Role, "admin">; code: string; name?: string }, userAgent?: string) {
       const { role, code } = input;
       const t: Target = input.phone ? { phone: input.phone } : { email: input.email! };
-      const invalid = () => badRequest("That code is wrong or has expired. Ask for a new one.");
+      const expired = () => new HttpError(400, "code_expired", "This code has expired or a newer one was sent. Tap Resend to get a new code.");
+      const locked = () => new HttpError(400, "code_locked", "Too many wrong tries. Tap Resend to get a new code.");
       const row = await db.query.otpCodes.findFirst({
         where: and(codeFor(t), eq(otpCodes.role, role), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date())),
         orderBy: desc(otpCodes.createdAt),
       });
-      if (!row) throw invalid();
+      if (!row) throw expired();
       // Count the attempt atomically before comparing, so parallel guesses can't exceed the limit.
       const counted = await db
         .update(otpCodes)
         .set({ attempts: sql`${otpCodes.attempts} + 1` })
         .where(and(eq(otpCodes.id, row.id), isNull(otpCodes.consumedAt), lt(otpCodes.attempts, OTP_MAX_ATTEMPTS)))
         .returning({ attempts: otpCodes.attempts });
-      if (!counted.length) throw invalid();
-      if (!sameHash(row.codeHash, hashCode(t, role, code))) throw invalid();
+      if (!counted.length) throw locked();
+      if (!sameHash(row.codeHash, hashCode(t, role, code))) {
+        const left = OTP_MAX_ATTEMPTS - counted[0]!.attempts;
+        if (left <= 0) throw locked();
+        throw new HttpError(400, "code_wrong", `That code isn't right. Check the latest code we sent: ${left} ${left === 1 ? "try" : "tries"} left.`, { triesLeft: left });
+      }
       let user = await userFor(t, role);
       // Ask for a name before using up the code, so a new customer can retry with it.
       if (!user && !input.name) throw new HttpError(400, "name_required", "Tell us your name to create your account.");
       // Consume atomically: two parallel requests with the same code can't both sign in.
       const used = await db.update(otpCodes).set({ consumedAt: new Date() }).where(and(eq(otpCodes.id, row.id), isNull(otpCodes.consumedAt))).returning({ id: otpCodes.id });
-      if (!used.length) throw invalid();
+      if (!used.length) throw expired();
       if (!user) {
-        if (role !== "customer") throw invalid();
+        if (role !== "customer") throw expired();
         // The code proves the email, so the new account's email is verified.
         const values = t.phone ? { role, phone: t.phone, name: input.name! } : { role, email: t.email!, emailVerifiedAt: new Date(), name: input.name! };
         [user] = await db.insert(users).values(values).onConflictDoNothing().returning();
         user ??= await userFor(t, role);
       }
-      if (!user) throw invalid();
+      if (!user) throw expired();
       if (user.status === "suspended") throw new HttpError(403, "suspended", "This account is suspended. Contact Alihome support.");
       return issueSession(user, userAgent);
     },

@@ -76,7 +76,11 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
       if (e instanceof ApiError && e.code === "name_required") {
         setNeedName(true);
         setErrors({ name: "Welcome! Tell us your name to create your account." });
-      } else setErrors({ code: e instanceof ApiError ? (e.fields.name ?? e.message) : "Couldn't check the code. Try again." });
+      } else {
+        // An expired or locked code can't work any more: clear it so the next step is Resend.
+        if (e instanceof ApiError && (e.code === "code_expired" || e.code === "code_locked")) setCode("");
+        setErrors({ code: e instanceof ApiError ? (e.fields.name ?? e.message) : "Couldn't check the code. Try again." });
+      }
     } finally {
       setBusy(false);
     }

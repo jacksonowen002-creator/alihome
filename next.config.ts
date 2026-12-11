@@ -18,6 +18,9 @@ const nextConfig: NextConfig = {
     return [
       { source: "/v1/:path*", destination: `${API_ORIGIN}/v1/:path*` },
       { source: "/realtime", destination: `${API_ORIGIN}/realtime` },
+      // API docs and progress report (served by the staging API only).
+      { source: "/docs", destination: `${API_ORIGIN}/docs` },
+      { source: "/docs/:path*", destination: `${API_ORIGIN}/docs/:path*` },
     ];
   },
   allowedDevOrigins: ["127.0.0.1", "localhost"],
