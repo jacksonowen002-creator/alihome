@@ -223,7 +223,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 }
 
 /** Live mode: asks for a fresh copy of the signed-in people's data (after an action, or a realtime event). */
-let liveSync: () => void = () => undefined;
+let liveSync: () => Promise<void> = async () => undefined;
 export const syncLive = () => liveSync();
 
 const ROLES: Role[] = ["customer", "provider"];
@@ -234,34 +234,41 @@ const REALTIME_EVENTS = ["message:new", "booking:updated", "notification:new", "
  * realtime connection (long-polling through the site's own origin) with a slow poll as a safety net.
  */
 function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boolean, dispatch: React.Dispatch<Action>) {
-  const running = useRef(false);
-  const again = useRef(false);
+  const inflight = useRef<Promise<void> | null>(null);
+  const queued = useRef<Promise<void> | null>(null);
   const flags = useRef({ signedIn, providerSignedIn });
   flags.current = { signedIn, providerSignedIn };
 
-  const sync = useCallback(async () => {
-    if (running.current) {
-      again.current = true;
-      return;
+  /**
+   * Loads the latest data. Resolves once the store holds data fetched after the call, so an action can
+   * wait for its own change (e.g. accept a quote, then open checkout). Overlapping calls share one follow-up run.
+   */
+  const sync = useCallback((): Promise<void> => {
+    if (inflight.current) {
+      return (queued.current ??= inflight.current.then(() => {
+        queued.current = null;
+        return syncRef.current();
+      }));
     }
-    running.current = true;
-    try {
-      const slice = await loadLive({ customer: sessionUser("customer"), provider: sessionUser("provider") });
-      dispatch({ type: "live", slice });
-    } catch {
-      // Offline or the API is down: keep showing the last data; the next poll tries again.
-    } finally {
-      running.current = false;
-      if (again.current) {
-        again.current = false;
-        void sync();
+    const run = (async () => {
+      try {
+        const slice = await loadLive({ customer: sessionUser("customer"), provider: sessionUser("provider") });
+        dispatch({ type: "live", slice });
+      } catch {
+        // Offline or the API is down: keep showing the last data; the next poll tries again.
+      } finally {
+        inflight.current = null;
       }
-    }
+    })();
+    inflight.current = run;
+    return run;
   }, [dispatch]);
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
 
   useEffect(() => {
     if (!LIVE) return;
-    liveSync = () => void sync();
+    liveSync = sync;
     // A session that ends (expired, signed out elsewhere) signs that app out here too.
     return onSession((role, user) => {
       if (!user) dispatch({ type: "set", patch: role === "customer" ? { signedIn: false } : { providerSignedIn: false } });

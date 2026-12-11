@@ -1,5 +1,6 @@
 "use client";
 
+import { LIVE } from "@/lib/mode";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -116,12 +117,11 @@ export function Messages() {
             <h2 style={{ font: "700 16px/22px Plus Jakarta Sans", display: "flex", gap: 6, alignItems: "center" }}>{provider.name} <Verified s={16} /></h2>
             <div className="small" style={{ color: "#00A896" }}>Online{booking ? ` · ${booking.title}` : ""}</div>
           </div>
-          <button type="button" className="btn o" style={{ height: 42 }} onClick={() => toast(`Calling ${provider.name} through Alihome…`)}><Ic n="phone" s={16} c="#0B1F3A" />Call</button>
           <Link href={`/services/${listing?.slug ?? "standard-home-cleaning"}`} className="cbtn" aria-label="Provider profile"><Ic n="more" s={18} c="#0B1F3A" /></Link>
         </div>
 
         <ChatWarning report={reportHref(booking?.id)} />
-        <div ref={scroller} style={{ flex: 1, overflowY: "auto", padding: "24px 40px 112px", display: "flex", flexDirection: "column", gap: 12 }} aria-live="polite">
+        <div ref={scroller} className="chat-scroll" style={{ flex: 1, overflowY: "auto", padding: "24px 40px 112px", display: "flex", flexDirection: "column", gap: 12 }} aria-live="polite">
           <div style={{ alignSelf: "center" }} className="badge b-gray">Conversation</div>
           {msgs.map((m, i) => {
             const next = msgs[i + 1];
@@ -144,7 +144,7 @@ export function Messages() {
                     {qt.status === "pending" && b.status === "quoted" ? (
                       <div style={{ display: "flex", gap: 8 }}>
                         <button type="button" className="btn o" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined. You can ask for a new one in chat."); }}>Decline</button>
-                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, true); router.push(`/checkout?booking=${b.id}`); }}>Accept &amp; pay</button>
+                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { void Promise.resolve(respondQuote(b.id, true)).then(() => router.push(`/checkout?booking=${b.id}`)); }}>Accept &amp; pay</button>
                       </div>
                     ) : (
                       <span className={`badge ${qt.status === "accepted" ? "b-teal" : "b-red"}`} style={{ alignSelf: "flex-start" }}><i />{qt.status === "accepted" ? b.status === "awaiting_payment" ? "Accepted · payment due" : "Accepted · job booked" : "Declined"}</span>
@@ -168,8 +168,13 @@ export function Messages() {
 
         <form onSubmit={send} style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "#fff", borderTop: "1px solid #E6EBF1", padding: "16px 24px", display: "flex", gap: 12, alignItems: "center" }}>
           <input ref={fileRef} type="file" accept="image/*" className="sr-only" aria-label="Send a photo" onChange={async (e) => { const [src] = await readImages(e.target.files, 1); if (src) sendMessage(tId, "customer", { src }); e.target.value = ""; }} />
-          <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => fileRef.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
-          <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Attach a file" onClick={() => fileRef.current?.click()}><Ic n="paperclip" s={20} c="#6B7A90" /></button>
+          {/* Photos and files in chat need file storage (next milestone). */}
+          {LIVE ? null : (
+            <>
+              <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => fileRef.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
+              <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Attach a file" onClick={() => fileRef.current?.click()}><Ic n="paperclip" s={20} c="#6B7A90" /></button>
+            </>
+          )}
           <label className="inp" style={{ flex: 1, height: 48, borderRadius: 999, background: "#F7F9FB" }}>
             <span className="sr-only">Message</span>
             <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} />

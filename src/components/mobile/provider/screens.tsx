@@ -228,12 +228,9 @@ export function PJobs() {
 
 /* ================= P05 Job request + quotation ================= */
 
-export function PRequest() {
-  const { db, ready, jobs } = useProviderData();
-  const { sendQuotation, declineRequest, startJob, markDone, toast } = useActions();
-  const params = useSearchParams();
-  const router = useRouter();
-  const b = jobs.find((x) => x.id === params.get("id")) ?? jobs.find((x) => x.status === "requested");
+/** Quotation form state for one request. Shared by the request screen and the chat. */
+function useQuoteDraft(b: Booking | undefined) {
+  const { sendQuotation } = useActions();
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
@@ -243,6 +240,74 @@ export function PRequest() {
   useEffect(() => {
     if (b) setDate(new Date(b.date).toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10) ? new Date(b.date).toLocaleDateString("en-CA") : new Date(Date.now() + 864e5).toLocaleDateString("en-CA"));
   }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const value = Number(amount.replace(/\D/g, "")) || 0;
+  const fee = Math.round(value * COMMISSION);
+  /** Sends the quotation; returns false (with the reason shown) when something is missing. */
+  const submit = () => {
+    if (!b) return false;
+    if (value < 1000) return setErr("Enter the job amount (at least ₦1,000)."), false;
+    if (!date) return setErr("Pick the job date."), false;
+    const [h, m] = time.split(":").map(Number);
+    sendQuotation(b.id, { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`), notes: notes.trim(), validHours: valid });
+    return true;
+  };
+  return { amount, setAmount, date, setDate, time, setTime, notes, setNotes, valid, setValid, err, setErr, value, fee, submit };
+}
+
+/** Amount, date, time, notes, validity and the commission split. */
+function QuoteFields({ q, idp }: { q: ReturnType<typeof useQuoteDraft>; idp: string }) {
+  return (
+    <>
+            <div>
+              <label className="m-label" htmlFor={`${idp}-amt`}>Amount</label>
+              <div className={`inp ${q.err && q.value < 1000 ? "err" : ""}`} style={{ height: 58, font: "800 22px/28px Plus Jakarta Sans" }}>
+                <span style={{ color: "#6B7A90" }}>₦</span>
+                <input id={`${idp}-amt`} inputMode="numeric" value={q.amount} placeholder="45,000" style={{ fontSize: 22, fontWeight: 800 }} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 8); q.setAmount(n ? Number(n).toLocaleString("en-NG") : ""); q.setErr(""); }} />
+              </div>
+              {q.err ? <p className="err-text">{q.err}</p> : null}
+            </div>
+            <div style={{ display: "flex", gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label className="m-label" htmlFor={`${idp}-date`}>Date</label>
+                <div className="inp" style={{ position: "relative" }}>
+                  <Ic n="calendar" s={18} c="#6B7A90" />
+                  <span aria-hidden="true">{q.date ? fmtShort(`${q.date}T12:00:00`) : "Pick a date"}</span>
+                  <input id={`${idp}-date`} type="date" value={q.date} min={new Date().toLocaleDateString("en-CA")} onChange={(e) => q.setDate(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} />
+                </div>
+              </div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <label className="m-label" htmlFor={`${idp}-time`}>Start time</label>
+                <div className="inp" style={{ position: "relative" }}>
+                  <Ic n="clock" s={18} c="#6B7A90" />
+                  <span aria-hidden="true">{(() => { const [h, m] = q.time.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; })()}</span>
+                  <input id={`${idp}-time`} type="time" value={q.time} onChange={(e) => q.setTime(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} />
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="m-label" htmlFor={`${idp}-notes`}>Scope &amp; notes</label>
+              <textarea id={`${idp}-notes`} className="ta" style={{ width: "100%", height: 84, resize: "none", outline: "none", display: "block" }} value={q.notes} onChange={(e) => q.setNotes(e.target.value)} placeholder="Includes inside of fridge and oven. Balcony not included." maxLength={400} />
+            </div>
+            <div>
+              <span className="m-label">Quote valid for</span>
+              <div className="m-seg">{[24, 48, 168].map((h) => <button key={h} type="button" className={q.valid === h ? "a" : ""} onClick={() => q.setValid(h)}>{h === 168 ? "7 days" : `${h} hrs`}</button>)}</div>
+            </div>
+            <div className="card" style={{ background: "#F1F4F8", display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission (10%)</span><b style={{ color: "#D13438" }}>−{naira(q.fee)}</b></div>
+              <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(q.value - q.fee)}</b></div>
+            </div>
+    </>
+  );
+}
+
+
+export function PRequest() {
+  const { db, ready, jobs } = useProviderData();
+  const { declineRequest, startJob, markDone, toast } = useActions();
+  const params = useSearchParams();
+  const router = useRouter();
+  const b = jobs.find((x) => x.id === params.get("id")) ?? jobs.find((x) => x.status === "requested");
+  const q = useQuoteDraft(b);
   if (!ready) return <MLoading />;
   if (!b) return (
     <MScreen tabs="provider">
@@ -251,17 +316,11 @@ export function PRequest() {
     </MScreen>
   );
   const c = customerOf(db, b);
-  const value = Number(amount.replace(/\D/g, "")) || 0;
-  const fee = Math.round(value * COMMISSION);
   const canQuote = b.status === "requested";
 
   const submit = () => {
-    if (value < 1000) return setErr("Enter the job amount (at least ₦1,000).");
-    if (!date) return setErr("Pick the job date.");
-    const [h, m] = time.split(":").map(Number);
-    const ap = h >= 12 ? "PM" : "AM";
-    sendQuotation(b.id, { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${ap}`), notes: notes.trim(), validHours: valid });
-    toast(`Quotation of ${naira(value)} sent to ${c.name}`);
+    if (!q.submit()) return;
+    toast(`Quotation of ${naira(q.value)} sent to ${c.name}`);
     router.push("/provider");
   };
 
@@ -277,7 +336,7 @@ export function PRequest() {
 
   return (
     <MScreen label="Job request" bottom={bottom}>
-      <AppBar title={canQuote ? "Job request" : b.id} back="/provider" end={<IconBtn icon="phone" teal label={`Call ${c.name}`} onClick={() => toast(`Calling ${c.name} through Alihome…`)} />} />
+      <AppBar title={canQuote ? "Job request" : b.id} back="/provider" />
       <div className="m-body" style={{ paddingTop: 6 }}>
         <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
@@ -296,44 +355,7 @@ export function PRequest() {
         {canQuote ? (
           <>
             <h2 className="m-sec-t" style={{ fontSize: 17 }}>Send official quotation</h2>
-            <div>
-              <label className="m-label" htmlFor="pq-amt">Amount</label>
-              <div className={`inp ${err && value < 1000 ? "err" : ""}`} style={{ height: 58, font: "800 22px/28px Plus Jakarta Sans" }}>
-                <span style={{ color: "#6B7A90" }}>₦</span>
-                <input id="pq-amt" inputMode="numeric" autoFocus value={amount} placeholder="45,000" style={{ fontSize: 22, fontWeight: 800 }} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 8); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
-              </div>
-              {err ? <p className="err-text">{err}</p> : null}
-            </div>
-            <div style={{ display: "flex", gap: 12 }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <label className="m-label" htmlFor="pq-date">Date</label>
-                <div className="inp" style={{ position: "relative" }}>
-                  <Ic n="calendar" s={18} c="#6B7A90" />
-                  <span aria-hidden="true">{date ? fmtShort(`${date}T12:00:00`) : "Pick a date"}</span>
-                  <input id="pq-date" type="date" value={date} min={new Date().toLocaleDateString("en-CA")} onChange={(e) => setDate(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} />
-                </div>
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <label className="m-label" htmlFor="pq-time">Start time</label>
-                <div className="inp" style={{ position: "relative" }}>
-                  <Ic n="clock" s={18} c="#6B7A90" />
-                  <span aria-hidden="true">{(() => { const [h, m] = time.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; })()}</span>
-                  <input id="pq-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} style={{ position: "absolute", inset: 0, opacity: 0 }} />
-                </div>
-              </div>
-            </div>
-            <div>
-              <label className="m-label" htmlFor="pq-notes">Scope &amp; notes</label>
-              <textarea id="pq-notes" className="ta" style={{ width: "100%", height: 84, resize: "none", outline: "none", display: "block" }} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Includes inside of fridge and oven. Balcony not included." maxLength={400} />
-            </div>
-            <div>
-              <span className="m-label">Quote valid for</span>
-              <div className="m-seg">{[24, 48, 168].map((h) => <button key={h} type="button" className={valid === h ? "a" : ""} onClick={() => setValid(h)}>{h === 168 ? "7 days" : `${h} hrs`}</button>)}</div>
-            </div>
-            <div className="card" style={{ background: "#F1F4F8", display: "flex", flexDirection: "column", gap: 8 }}>
-              <div className="kv" style={{ fontSize: 13 }}><span>Alihome commission (10%)</span><b style={{ color: "#D13438" }}>−{naira(fee)}</b></div>
-              <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(value - fee)}</b></div>
-            </div>
+            <QuoteFields q={q} idp="pq" />
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
             <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline this request</button>
           </>
@@ -645,6 +667,10 @@ export function PChat({ customerId }: { customerId: string }) {
   const { sendMessage, readThread, toast } = useActions();
   const tId = threadId(customerId, PRO);
   const [draft, setDraft] = useState("");
+  const [quoting, setQuoting] = useState(false);
+  // The newest request from this customer still waiting for a quotation: quoted right from the chat.
+  const open = jobs.find((b) => b.customerId === customerId && b.status === "requested");
+  const q = useQuoteDraft(open);
   const end = useRef<HTMLDivElement>(null);
   const msgs = useMemo(() => db.messages.filter((m) => m.threadId === tId), [db.messages, tId]);
   const t = db.threads.find((x) => x.id === tId);
@@ -657,9 +683,13 @@ export function PChat({ customerId }: { customerId: string }) {
   if (!ready) return <MLoading />;
   const c = db.customers.find((x) => x.id === customerId);
   if (!c) return <MScreen><AppBar title="Chat" back="/provider/messages" /><Empty icon="chat" title="Conversation not found" body="" /></MScreen>;
-  const open = jobs.find((b) => b.customerId === customerId && b.status === "requested");
+  const sendQuote = () => {
+    if (!q.submit()) return;
+    setQuoting(false);
+    toast(`Quotation of ${naira(q.value)} sent to ${c.name.split(" ")[0]}`);
+  };
   return (
-    <div className="m" style={{ paddingBottom: "calc(86px + env(safe-area-inset-bottom))" }}>
+    <div className="m chat-shell">
       <header className="m-chat-top" style={{ marginTop: "calc(-1 * max(env(safe-area-inset-top), 12px))", paddingTop: "max(env(safe-area-inset-top), 12px)" }}>
         <Link href="/provider/messages" className="cbtn" aria-label="Back"><Ic n="arrowLeft" s={20} c="#0B1F3A" /></Link>
         <Avatar src={c.avatar} name={c.name} size={42} online />
@@ -667,15 +697,14 @@ export function PChat({ customerId }: { customerId: string }) {
           <h1 style={{ font: "700 16px/22px Plus Jakarta Sans" }}>{c.name}</h1>
           <span className="small" style={{ color: "#00A896" }}>Customer · {c.area}</span>
         </div>
-        <IconBtn icon="phone" teal label={`Call ${c.name}`} onClick={() => toast(`Calling ${c.name} through Alihome…`)} />
         <ChatWarning />
       </header>
       {open ? (
-        <Link href={`/provider/requests?id=${open.id}`} className="note t" style={{ margin: "12px 20px 0", alignItems: "center" }}>
+        <button type="button" className="note t" style={{ margin: "12px 20px 0", alignItems: "center", textAlign: "left", flex: "none" }} onClick={() => setQuoting(true)}>
           <Ic n="receipt" s={18} c="#00A896" />
           <span style={{ flex: 1 }}>{c.name.split(" ")[0]} is waiting for your quote on {open.title}</span>
-          <b>Quote →</b>
-        </Link>
+          <b>Send quote →</b>
+        </button>
       ) : null}
       <main id="main" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
         {msgs.map((m, i) => {
@@ -704,12 +733,26 @@ export function PChat({ customerId }: { customerId: string }) {
         <div ref={end} />
       </main>
       <form className="m-composer" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) { sendMessage(tId, "provider", { text: draft.trim() }); setDraft(""); } }}>
+        {open ? <button type="button" className="cbtn" style={{ border: "none", background: "#E6F6F4" }} aria-label="Send a quotation" title="Send a quotation" onClick={() => setQuoting(true)}><Ic n="receipt" s={20} c="#00877A" /></button> : null}
         <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
           <span className="sr-only">Message</span>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
         </label>
         <button type="submit" className="cbtn t" aria-label="Send" disabled={!draft.trim()} style={{ opacity: draft.trim() ? 1 : 0.6 }}><Ic n="send" s={18} c="#FFFFFF" /></button>
       </form>
+      {open ? (
+        <Sheet open={quoting} onClose={() => setQuoting(false)} title="Send official quotation">
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div className="m-card" style={{ padding: 14, boxShadow: "none", border: "1px solid #EEF2F6" }}>
+              <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{open.title}</b>
+              <div className="small">{c.name} · {open.address.short} · asked for {fmtDay(open.date)}</div>
+              {open.description ? <p className="small" style={{ marginTop: 6, fontSize: 13, color: "#3B4A60" }}>{open.description}</p> : null}
+            </div>
+            <QuoteFields q={q} idp="cq" />
+            <button type="button" className="btn p l pbtn" onClick={sendQuote}><Ic n="send" s={18} c="#FFFFFF" />Send quotation</button>
+          </div>
+        </Sheet>
+      ) : null}
     </div>
   );
 }

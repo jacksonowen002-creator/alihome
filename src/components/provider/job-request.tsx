@@ -96,7 +96,6 @@ export function JobRequest() {
               </div>
               <span className={`badge ${st.badge}`}><i />{canQuote ? "New request" : st.label}</span>
               <Link href={`/provider/messages?with=${c.id}`} className="btn o" style={{ height: 40 }}><Ic n="chat" s={16} c="#0B1F3A" />Chat</Link>
-              <button type="button" className="btn p" style={{ height: 40 }} onClick={() => toast(`Calling ${c.name} through Alihome…`)}><Ic n="phone" s={16} c="#FFFFFF" />Call</button>
             </div>
             <p className="p" style={{ fontSize: 14, color: "#3B4A60" }}>{b.description}</p>
             {b.photos.length ? (

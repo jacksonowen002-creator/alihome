@@ -592,7 +592,6 @@ export function MServiceDetail({ slug }: { slug: string }) {
             <div className="small">ID verified · Since {p.since}</div>
           </div>
           <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}`} />
-          <IconBtn icon="phone" label={`Call ${p.name}`} onClick={() => toast(`Calls connect through Alihome once ${first} accepts your request`)} />
         </div>
         <section>
           <h2 className="m-label">Areas served</h2>

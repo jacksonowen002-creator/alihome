@@ -264,7 +264,7 @@ export function MChat({ providerId }: { providerId: string }) {
   let lastDay = "";
 
   return (
-    <div className="m" style={{ paddingBottom: "calc(86px + env(safe-area-inset-bottom))" }}>
+    <div className="m chat-shell">
       <header className="m-chat-top" style={{ marginTop: "calc(-1 * max(env(safe-area-inset-top), 12px))", paddingTop: "max(env(safe-area-inset-top), 12px)" }}>
         <Link href="/messages" className="cbtn" aria-label="Back to messages"><Ic n="arrowLeft" s={20} c="#0B1F3A" /></Link>
         <Avatar src={p.avatar} name={p.name} size={42} online />
@@ -272,7 +272,6 @@ export function MChat({ providerId }: { providerId: string }) {
           <h1 style={{ font: "700 16px/22px Plus Jakarta Sans", display: "flex", alignItems: "center", gap: 6 }}>{p.name}<Verified s={16} /></h1>
           <span className="small" style={{ color: "#00A896" }}>{booking ? `Online · ${booking.title}` : "Online"}</span>
         </div>
-        <IconBtn icon="phone" teal label={`Call ${p.name}`} onClick={() => toast(`Calling ${p.name} through Alihome…`)} />
         <ChatWarning report={reportHref(booking?.id)} />
       </header>
       <main id="main" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }} aria-live="polite">
@@ -300,10 +299,13 @@ export function MChat({ providerId }: { providerId: string }) {
                     <div className="amt">{naira(q.amount)}</div>
                     <div className="kv" style={{ fontSize: 12, justifyContent: "flex-start", gap: 6 }}><Ic n="calendar" s={14} c="#6B7A90" />{fmtDayTime(q.date)}</div>
                     {q.status === "pending" && b.status === "quoted" ? (
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <Link href={`/bookings/${b.id}/quotation`} className="btn o" style={{ flex: 1, height: 38 }}>Details</Link>
-                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, true); router.push(`/checkout?booking=${b.id}`); }}>Accept &amp; pay</button>
-                      </div>
+                      <>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button type="button" className="btn o" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined. You can ask for a new one in chat."); }}>Decline</button>
+                          <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { void Promise.resolve(respondQuote(b.id, true)).then(() => router.push(`/checkout?booking=${b.id}`)); }}>Accept &amp; pay</button>
+                        </div>
+                        <Link href={`/bookings/${b.id}/quotation`} style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896", alignSelf: "center" }}>View full quotation</Link>
+                      </>
                     ) : (
                       <Link href={b.status === "awaiting_payment" ? `/checkout?booking=${b.id}` : `/bookings/${b.id}`} className={`badge ${b.status === "awaiting_payment" ? "b-amber" : q.status === "accepted" ? "b-teal" : "b-gray"}`} style={{ alignSelf: "flex-start" }}><i />{b.status === "awaiting_payment" ? "Accepted · pay now" : q.status === "accepted" ? "Accepted · view booking" : "Declined"}</Link>
                     )}
@@ -330,7 +332,8 @@ export function MChat({ providerId }: { providerId: string }) {
       </main>
       <form className="m-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={file} type="file" accept="image/*" className="sr-only" aria-label="Send a photo" onChange={(e) => { readFiles(e.target.files, 1, ([src]) => src && sendMessage(tId, "customer", { src })); e.target.value = ""; }} />
-        <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
+        {/* Photos in chat need file storage (next milestone). */}
+        {LIVE ? null : <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>}
         <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
           <span className="sr-only">Message</span>
           <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
@@ -367,7 +370,7 @@ export function MQuotation({ id }: { id: string }) {
         pending ? (
           <div className="row2">
             <button type="button" className="btn o l" style={{ flex: 1 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined"); router.push("/bookings"); }}>Decline</button>
-            <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => { respondQuote(b.id, true); router.push(`/checkout?booking=${b.id}`); }}>
+            <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => { void Promise.resolve(respondQuote(b.id, true)).then(() => router.push(`/checkout?booking=${b.id}`)); }}>
               <Ic n="lock" s={18} c="#FFFFFF" />
               Accept &amp; pay
             </button>
@@ -500,7 +503,6 @@ export function MBookings() {
 
 export function MBooking({ id }: { id: string }) {
   const { db, ready } = useCustomer();
-  const { toast } = useActions();
   const router = useRouter();
   const [menu, setMenu] = useState(false);
   if (!ready) return <MLoading />;
@@ -561,7 +563,6 @@ export function MBooking({ id }: { id: string }) {
             <div className="r"><Star s={12} /><b style={{ fontSize: 12 }}>{rate(p.rating)}</b>· Your provider</div>
           </div>
           <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}`} />
-          <IconBtn icon="phone" teal label={`Call ${p.name}`} onClick={() => toast(`Calling ${p.name} through Alihome…`)} />
         </div>
         {b.quotation ? (
           <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>

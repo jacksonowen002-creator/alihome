@@ -124,7 +124,6 @@ function Detail({ b }: { b: Booking }) {
               <div className="r"><Star s={12} /><b style={{ fontSize: 12 }}>{rate(p.rating)}</b>· Provider</div>
             </div>
             <Link href={`/messages?with=${p.id}`} className="cbtn" aria-label={`Chat with ${p.name}`}><Ic n="chat" s={18} c="#00A896" /></Link>
-            <button type="button" className="cbtn t" aria-label={`Call ${p.name}`} onClick={() => toast(`Calling ${p.name} through Alihome…`)}><Ic n="phone" s={18} c="#FFFFFF" /></button>
           </div>
           <div className="card" style={{ background: "#F7F9FB", display: "flex", flexDirection: "column", gap: 8 }}>
             <div className="kv" style={{ fontSize: 13 }}><span>Quotation</span><b>{b.quotation?.ref ?? "Pending"}</b></div>

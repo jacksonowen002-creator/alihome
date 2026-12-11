@@ -97,3 +97,15 @@
 .in-desk .m-fixed, .in-desk .m-composer { position: sticky; left: auto; transform: none; bottom: 16px; margin-top: 20px; border-radius: 24px; box-shadow: 0 8px 32px rgba(11, 31, 58, 0.12); }
 .in-desk .m-chat-top { margin-top: 0 !important; padding-top: 12px !important; border-radius: 20px 20px 0 0; }
 .in-desk .m-onb-photo { margin-top: 0; }
+
+/* Chat: header on top, messages scroll in between, message box always at the bottom (phone and desk). */
+.m.chat-shell { display: flex; flex-direction: column; height: 100dvh; min-height: 0; overflow: hidden; }
+.chat-shell > .m-chat-top { flex: none; }
+.chat-shell > main { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.chat-shell > .m-composer { position: relative; left: auto; bottom: auto; transform: none; flex: none; }
+.pcont:has(> .in-desk > .chat-shell) { overflow: hidden; padding-bottom: 20px; }
+.in-desk:has(> .chat-shell) { flex: 1 1 auto; min-height: 0; padding: 0; display: flex; flex-direction: column; }
+.in-desk > .m.chat-shell { flex: 1 1 auto; height: auto; width: 100%; }
+.in-desk > .chat-shell > .m-composer { position: relative; bottom: auto; margin-top: 12px; }
+/* Long chats: messages and quote cards keep their size instead of being squeezed (the list scrolls). */
+.chat-scroll > *, .chat-scroll > * > *, .chat-shell > main > *, .chat-shell > main > * > * { flex-shrink: 0; }

@@ -132,7 +132,6 @@ export function ReviewList({ slug }: { slug: string }) {
 }
 
 export function DetailActions({ slug, providerId, first }: { slug: string; providerId: string; first: string }) {
-  const { toast } = useStore();
   const paused = useUnavailableProviders().has(providerId);
   return (
     <>
@@ -147,16 +146,10 @@ export function DetailActions({ slug, providerId, first }: { slug: string; provi
           Request a quote
         </Link>
       )}
-      <div style={{ display: "flex", gap: 10 }}>
-        <Link href={`/messages?with=${providerId}`} className="btn o  " style={{ flex: 1, height: 46 }}>
-          <Ic n="chat" s={18} c="#0B1F3A" />
-          Chat
-        </Link>
-        <button type="button" className="btn o  " style={{ flex: 1, height: 46 }} onClick={() => toast(`Calls connect through Alihome once ${first} accepts your request`)}>
-          <Ic n="phone" s={18} c="#0B1F3A" />
-          Call
-        </button>
-      </div>
+      <Link href={`/messages?with=${providerId}`} className="btn o  " style={{ height: 46 }}>
+        <Ic n="chat" s={18} c="#0B1F3A" />
+        Chat with {first}
+      </Link>
     </>
   );
 }

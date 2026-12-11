@@ -14,7 +14,8 @@ type Deps = {
   dispatch: (a: { type: "set"; patch: { signedIn?: boolean; providerSignedIn?: boolean; onboarded?: boolean } }) => void;
   toast: (text: string) => void;
   db: () => DB;
-  sync: () => void;
+  /** Reloads the data; resolves once the store has it. */
+  sync: () => Promise<void> | void;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -29,7 +30,8 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       toast(e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
       return null;
     } finally {
-      sync();
+      // Callers that await an action see the store already updated with its result.
+      await sync();
     }
   }
   const post = <T = unknown>(role: Role, path: string, body: unknown = {}) => call(() => api<T>(role, "POST", path, body));
@@ -72,7 +74,8 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       const id = apiThreadId.get(tId);
       if (id) void api(who, "POST", `/v1/threads/${id}/read`, {}).then(sync, () => undefined);
     },
-    respondQuote: (id: string, accept: boolean) => void post("customer", `/v1/bookings/${id}/quotation/respond`, { accept }),
+    /** Resolves after the answer is saved and the store reloaded (the chat waits for it before opening checkout). */
+    respondQuote: (id: string, accept: boolean) => post("customer", `/v1/bookings/${id}/quotation/respond`, { accept }),
     confirmCompletion: (id: string) => void post("customer", `/v1/bookings/${id}/confirm`),
     pay: (id: string, method: "card" | "transfer" | "ussd") =>
       void (async () => {
