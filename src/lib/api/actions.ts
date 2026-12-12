@@ -8,7 +8,7 @@
 import { ME } from "@/lib/data/seed";
 import type { Address, Audience, Complaint, DB, DisputeWant, Message, Review } from "@/lib/data/types";
 import { ApiError, api, signOut, type Role } from "./client";
-import { apiThreadId } from "./sync";
+import { apiProviderId, apiThreadId } from "./sync";
 
 type Deps = {
   dispatch: (a: { type: "set"; patch: { signedIn?: boolean; providerSignedIn?: boolean; onboarded?: boolean } }) => void;
@@ -65,17 +65,25 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       return r?.booking.id ?? null;
     },
     sendMessage: (tId: string, from: Message["from"], body: { text?: string; src?: string }) => {
-      const id = apiThreadId.get(tId);
-      if (!id) return void toast("This conversation isn't ready yet. Try again in a moment.");
       if (body.src) return void toast("Photos in chat arrive with file storage (next milestone).");
-      void post(from, `/v1/threads/${id}/messages`, { text: body.text, clientId: crypto.randomUUID() });
+      void call(async () => {
+        let id = apiThreadId.get(tId);
+        // A customer's first message to a provider (no request yet) opens the conversation first.
+        if (!id && from === "customer") {
+          const providerId = apiProviderId.get(tId.split("__")[1] ?? "");
+          if (providerId) id = (await api<{ id: string }>("customer", "POST", "/v1/threads", { providerId })).id;
+        }
+        if (!id) return void toast("This conversation isn't ready yet. Try again in a moment.");
+        apiThreadId.set(tId, id);
+        await api(from, "POST", `/v1/threads/${id}/messages`, { text: body.text, clientId: crypto.randomUUID() });
+      });
     },
     readThread: (tId: string, who: "customer" | "provider") => {
       const id = apiThreadId.get(tId);
       if (id) void api(who, "POST", `/v1/threads/${id}/read`, {}).then(sync, () => undefined);
     },
     /** Resolves after the answer is saved and the store reloaded (the chat waits for it before opening checkout). */
-    respondQuote: (id: string, accept: boolean) => post("customer", `/v1/bookings/${id}/quotation/respond`, { accept }),
+    respondQuote: (id: string, accept: boolean, addressId?: string) => post("customer", `/v1/bookings/${id}/quotation/respond`, { accept, ...(addressId ? { addressId } : {}) }),
     confirmCompletion: (id: string) => void post("customer", `/v1/bookings/${id}/confirm`),
     pay: (id: string, method: "card" | "transfer" | "ussd") =>
       void (async () => {
@@ -125,6 +133,12 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
     },
 
     /* provider */
+    /** An offer from a chat without a request: the API creates the order already quoted. Resolves null on failure. */
+    sendOffer: (tId: string, o: { listingSlug?: string; amount: number; date: string; notes: string; validHours: number }) => {
+      const threadId = apiThreadId.get(tId);
+      if (!threadId) return void toast("This conversation isn't ready yet. Try again in a moment.");
+      return post("provider", "/v1/bookings/offer", { threadId, ...o });
+    },
     sendQuotation: (id: string, q: { amount: number; date: string; notes: string; validHours: number }) =>
       void post("provider", `/v1/bookings/${id}/quotation`, { amount: q.amount, date: q.date, notes: q.notes, validHours: q.validHours }),
     declineRequest: (id: string) => void post("provider", `/v1/bookings/${id}/decline`, {}),

@@ -109,3 +109,5 @@
 .in-desk > .chat-shell > .m-composer { position: relative; bottom: auto; margin-top: 12px; }
 /* Long chats: messages and quote cards keep their size instead of being squeezed (the list scrolls). */
 .chat-scroll > *, .chat-scroll > * > *, .chat-shell > main > *, .chat-shell > main > * > * { flex-shrink: 0; }
+.chat-offer { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 46px; padding: 0 14px; border-radius: 999px; background: #e6f6f4; color: #00877a; font: 700 13px/18px "Plus Jakarta Sans", sans-serif; }
+

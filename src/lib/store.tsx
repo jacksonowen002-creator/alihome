@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { getListing, getProvider } from "@/lib/catalog";
 import { ME, PRO, createSeed } from "@/lib/data/seed";
+import { onMessageEvent, onTypingEvent, setTypingSocket } from "@/lib/typing";
 import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
 import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
 import { autoReleaseAt, fmtDayTime, naira, threadId } from "@/lib/data/view";
@@ -317,6 +318,9 @@ function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boo
         auth: (cb) => void accessToken(role).then((token) => cb({ token })),
       });
       for (const ev of REALTIME_EVENTS) s.on(ev, kick);
+      s.on("typing", onTypingEvent);
+      s.on("message:new", onMessageEvent);
+      setTypingSocket(role, s);
       s.on("auth:expired", () => {
         s.disconnect();
         s.connect();
@@ -325,6 +329,7 @@ function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boo
     };
     const drop = (role: Role) => {
       socks[role]?.close();
+      setTypingSocket(role, null);
       delete socks[role];
     };
     const off = onSession((role, user) => (user ? void connect(role) : drop(role)));
@@ -556,7 +561,9 @@ export function useActions() {
           const t = db.threads.find((x) => x.id === tId);
           if (t && t.unread[who]) t.unread[who] = 0;
         }),
-      respondQuote: (id: string, accept: boolean) =>
+      // `addressId` is used by live offers from chat (the API sets the job address); the demo keeps the booking's.
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      respondQuote: (id: string, accept: boolean, addressId?: string) =>
         run((db) => {
           const b = bk(db, id);
           if (!b.quotation || b.quotation.status !== "pending") return;
@@ -691,6 +698,10 @@ export function useActions() {
       setDefaultAddress: (id: string) => run((db) => db.addresses.forEach((a) => (a.primary = a.id === id))),
 
       /* provider (Emeka) */
+      /** Offers from chat need the API (they create a real order); the demo explains that. */
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      sendOffer: (tId: string, o: { listingSlug?: string; amount: number; date: string; notes: string; validHours: number }): Promise<unknown> | void =>
+        toast("Offers from chat work on the live site."),
       sendQuotation: (id: string, q: { amount: number; date: string; notes: string; validHours: number }) =>
         run((db) => {
           const b = bk(db, id);

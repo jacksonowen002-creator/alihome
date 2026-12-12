@@ -76,7 +76,7 @@ export function JobRequest() {
 
   return (
     <>
-      <PageHead title={canQuote ? `Job request #${b.id.replace("AH-BK-", "JR-")}` : b.id} sub={canQuote ? "Review the customer request and send an official quotation." : `${b.title} for ${c.name}`}>
+      <PageHead title={canQuote ? `Job request ${(b.ref ?? b.id).replace("AH-BK-", "JR-")}` : (b.ref ?? b.id)} sub={canQuote ? "Review the customer request and send an official quotation." : `${b.title} for ${c.name}`}>
         {open.length > 1 ? (
           <div style={{ display: "flex", gap: 8 }}>
             {open.map((o) => (

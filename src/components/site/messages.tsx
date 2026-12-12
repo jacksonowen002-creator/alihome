@@ -1,6 +1,7 @@
 "use client";
 
 import { LIVE } from "@/lib/mode";
+import { useAcceptQuote } from "@/components/site/accept-quote";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -13,6 +14,8 @@ import { CUSTOMER_STATUS, coverOf, fmtAgo, fmtClock, fmtDayTime, naira, threadId
 import { readImages } from "@/lib/files";
 import { HOLD_RULE, reportHref } from "@/lib/policy";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
+import { TypingBubble } from "@/components/design/typing-bubble";
+import { sendTyping, useTyping } from "@/lib/typing";
 
 /** Desktop frame 07 — conversations, chat with official quotation, request details. */
 export function Messages() {
@@ -20,6 +23,7 @@ export function Messages() {
   const { state } = useStore();
   const { sendMessage, readThread, respondQuote, toast } = useActions();
   const router = useRouter();
+  const { accept, busy: accepting, addressSheet } = useAcceptQuote();
   const params = useSearchParams();
   const db = state.db;
   const [q, setQ] = useState("");
@@ -37,13 +41,14 @@ export function Messages() {
   const thread = db.threads.find((t) => t.id === tId);
   const msgs = db.messages.filter((m) => m.threadId === tId);
   const booking = db.bookings.find((b) => b.id === (params.get("booking") ?? thread?.bookingId));
+  const typing = useTyping(tId, "provider");
 
   useEffect(() => {
     if (thread?.unread.customer) readThread(tId, "customer");
   }, [thread?.unread.customer, tId, readThread]);
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-  }, [msgs.length, tId]);
+  }, [msgs.length, tId, typing]);
 
   if (!state.hydrated || !me) return <div style={{ height: "calc(100dvh / var(--dz, 1) - 76px)" }} />;
   if (!activeId) {
@@ -115,7 +120,7 @@ export function Messages() {
           </div>
           <div style={{ flex: 1 }}>
             <h2 style={{ font: "700 16px/22px Plus Jakarta Sans", display: "flex", gap: 6, alignItems: "center" }}>{provider.name} <Verified s={16} /></h2>
-            <div className="small" style={{ color: "#00A896" }}>Online{booking ? ` · ${booking.title}` : ""}</div>
+            <div className="small" style={{ color: "#00A896" }}>{typing ? "typing…" : `Online${booking ? ` · ${booking.title}` : ""}`}</div>
           </div>
           <Link href={`/services/${listing?.slug ?? "standard-home-cleaning"}`} className="cbtn" aria-label="Provider profile"><Ic n="more" s={18} c="#0B1F3A" /></Link>
         </div>
@@ -144,7 +149,7 @@ export function Messages() {
                     {qt.status === "pending" && b.status === "quoted" ? (
                       <div style={{ display: "flex", gap: 8 }}>
                         <button type="button" className="btn o" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined. You can ask for a new one in chat."); }}>Decline</button>
-                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { void Promise.resolve(respondQuote(b.id, true)).then(() => router.push(`/checkout?booking=${b.id}`)); }}>Accept &amp; pay</button>
+                        <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => accept(b)} disabled={accepting} aria-busy={accepting}>Accept &amp; pay</button>
                       </div>
                     ) : (
                       <span className={`badge ${qt.status === "accepted" ? "b-teal" : "b-red"}`} style={{ alignSelf: "flex-start" }}><i />{qt.status === "accepted" ? b.status === "awaiting_payment" ? "Accepted · payment due" : "Accepted · job booked" : "Declined"}</span>
@@ -164,6 +169,7 @@ export function Messages() {
               </div>
             );
           })}
+          {typing ? <TypingBubble name={provider.name.split(" ")[0]} /> : null}
         </div>
 
         <form onSubmit={send} style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "#fff", borderTop: "1px solid #E6EBF1", padding: "16px 24px", display: "flex", gap: 12, alignItems: "center" }}>
@@ -177,7 +183,7 @@ export function Messages() {
           )}
           <label className="inp" style={{ flex: 1, height: 48, borderRadius: 999, background: "#F7F9FB" }}>
             <span className="sr-only">Message</span>
-            <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} />
+            <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "customer"); }} placeholder="Type a message..." maxLength={2000} />
           </label>
           <button type="submit" className="btn p pbtn" style={{ height: 48 }} disabled={!draft.trim()}><Ic n="send" s={16} c="#FFFFFF" />Send</button>
         </form>
@@ -208,6 +214,7 @@ export function Messages() {
           </>
         )}
       </aside>
+      {addressSheet}
     </div>
   );
 }

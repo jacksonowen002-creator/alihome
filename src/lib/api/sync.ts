@@ -23,6 +23,8 @@ type BankDTO = { id: string; name: string; bank: string; holder: string };
 
 /** Frontend thread id → API thread id (sending and reading messages needs the API's). */
 export const apiThreadId = new Map<string, string>();
+/** Catalog provider id (what the screens use) → API user id, from the live listings. Lets a customer start a chat. */
+export const apiProviderId = new Map<string, string>();
 
 export type LiveSlice = Pick<DB, "customers" | "addresses" | "bookings" | "threads" | "messages" | "notifications" | "complaints"> & {
   provider: Partial<ProviderAccount> | null;
@@ -64,6 +66,13 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
   for (const b of [...(c?.bookings ?? []), ...(p?.bookings ?? [])]) {
     const fromCatalog = getListing(b.listingSlug)?.providerId;
     if (fromCatalog && !provIds.has(b.provider.id)) provIds.set(b.provider.id, fromCatalog);
+  }
+  // Providers the customer hasn't booked yet (a chat started from a service page) map through their listings.
+  for (const l of listings?.listings ?? []) {
+    const fromCatalog = getListing(l.slug)?.providerId;
+    if (!fromCatalog) continue;
+    apiProviderId.set(fromCatalog, l.provider.id);
+    if (!provIds.has(l.provider.id)) provIds.set(l.provider.id, fromCatalog);
   }
   if (provider) provIds.set(provider.id, PRO);
   const cid = (id: string) => (customer && id === customer.id ? ME : id);

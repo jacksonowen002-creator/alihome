@@ -1,5 +1,7 @@
 "use client";
 
+import { TypingBubble } from "@/components/design/typing-bubble";
+import { sendTyping, useTyping } from "@/lib/typing";
 import Link from "next/link";
 import { ConfirmRelease } from "@/components/design/confirm-release";
 import { DisputeCard } from "@/components/design/dispute-card";
@@ -18,6 +20,7 @@ import { readFiles } from "@/lib/files";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, OFF_PLATFORM_REASON, REFUND_RULE, reportHref } from "@/lib/policy";
 import { FirstAddress } from "@/components/site/first-address";
 import { LIVE } from "@/lib/api/client";
+import { useAcceptQuote } from "@/components/site/accept-quote";
 import { usePaystackReturn } from "@/lib/api/paystack-return";
 import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
 
@@ -236,23 +239,24 @@ export function MChatList() {
 }
 
 export function MChat({ providerId }: { providerId: string }) {
-  const router = useRouter();
   const { db, ready } = useCustomer();
   const { sendMessage, readThread, respondQuote, toast } = useActions();
   const p = getProvider(providerId);
   const tId = threadId(ME, providerId);
+  const { accept, busy: accepting, addressSheet } = useAcceptQuote();
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const msgs = db.messages.filter((m) => m.threadId === tId);
   const thread = db.threads.find((t) => t.id === tId);
+  const typing = useTyping(tId, "provider");
 
   useEffect(() => {
     if (ready && thread?.unread.customer) readThread(tId, "customer");
   }, [ready, thread?.unread.customer, tId, readThread]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [msgs.length, ready]);
+  }, [msgs.length, ready, typing]);
 
   if (!ready) return <MLoading />;
   const booking = db.bookings.find((b) => b.id === thread?.bookingId);
@@ -270,7 +274,7 @@ export function MChat({ providerId }: { providerId: string }) {
         <Avatar src={p.avatar} name={p.name} size={42} online />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h1 style={{ font: "700 16px/22px Plus Jakarta Sans", display: "flex", alignItems: "center", gap: 6 }}>{p.name}<Verified s={16} /></h1>
-          <span className="small" style={{ color: "#00A896" }}>{booking ? `Online · ${booking.title}` : "Online"}</span>
+          <span className="small" style={{ color: "#00A896" }}>{typing ? "typing…" : booking ? `Online · ${booking.title}` : "Online"}</span>
         </div>
         <ChatWarning report={reportHref(booking?.id)} />
       </header>
@@ -302,7 +306,7 @@ export function MChat({ providerId }: { providerId: string }) {
                       <>
                         <div style={{ display: "flex", gap: 8 }}>
                           <button type="button" className="btn o" style={{ flex: 1, height: 38 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined. You can ask for a new one in chat."); }}>Decline</button>
-                          <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => { void Promise.resolve(respondQuote(b.id, true)).then(() => router.push(`/checkout?booking=${b.id}`)); }}>Accept &amp; pay</button>
+                          <button type="button" className="btn p" style={{ flex: 1, height: 38 }} onClick={() => accept(b)} disabled={accepting} aria-busy={accepting}>Accept &amp; pay</button>
                         </div>
                         <Link href={`/bookings/${b.id}/quotation`} style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896", alignSelf: "center" }}>View full quotation</Link>
                       </>
@@ -328,6 +332,7 @@ export function MChat({ providerId }: { providerId: string }) {
             </div>
           );
         })}
+        {typing ? <TypingBubble name={p.name.split(" ")[0]} /> : null}
         <div ref={end} />
       </main>
       <form className="m-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
@@ -336,10 +341,11 @@ export function MChat({ providerId }: { providerId: string }) {
         {LIVE ? null : <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>}
         <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
           <span className="sr-only">Message</span>
-          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
+          <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "customer"); }} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
         </label>
         <button type="submit" className="cbtn t" aria-label="Send" disabled={!draft.trim()} style={{ opacity: draft.trim() ? 1 : 0.6 }}><Ic n="send" s={18} c="#FFFFFF" /></button>
       </form>
+      {addressSheet}
     </div>
   );
 }
@@ -350,6 +356,7 @@ export function MQuotation({ id }: { id: string }) {
   const { db, ready } = useCustomer();
   const { respondQuote, toast } = useActions();
   const router = useRouter();
+  const { accept, busy: accepting, addressSheet } = useAcceptQuote();
   if (!ready) return <MLoading />;
   const b = db.bookings.find((x) => x.id === id);
   if (!b?.quotation) return <NotFound what="quotation" />;
@@ -370,7 +377,7 @@ export function MQuotation({ id }: { id: string }) {
         pending ? (
           <div className="row2">
             <button type="button" className="btn o l" style={{ flex: 1 }} onClick={() => { respondQuote(b.id, false); toast("Quotation declined"); router.push("/bookings"); }}>Decline</button>
-            <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => { void Promise.resolve(respondQuote(b.id, true)).then(() => router.push(`/checkout?booking=${b.id}`)); }}>
+            <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => accept(b)} disabled={accepting} aria-busy={accepting}>
               <Ic n="lock" s={18} c="#FFFFFF" />
               Accept &amp; pay
             </button>
@@ -413,6 +420,7 @@ export function MQuotation({ id }: { id: string }) {
         ) : null}
         <div className="note t"><Ic n="shield" s={18} c="#00A896" /><span>{HOLD_RULE} {REFUND_RULE}</span></div>
       </div>
+      {addressSheet}
     </MScreen>
   );
 }

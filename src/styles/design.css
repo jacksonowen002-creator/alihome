@@ -503,3 +503,31 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 .app-col > header { flex: none; }
 .app-col > main { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .app-col > main > * { flex-shrink: 0; }
+
+/* Typing indicator */
+.typing{display:flex;align-items:center;gap:8px;align-self:flex-start;flex-shrink:0}
+.typing-dots{display:inline-flex;gap:4px;padding:12px 14px;background:#fff;border-radius:18px;border-bottom-left-radius:6px;box-shadow:0 1px 2px rgba(11,31,58,.05)}
+.typing-dots i{width:7px;height:7px;border-radius:50%;background:#9AA6B6;animation:typing-bounce 1.2s infinite ease-in-out}
+.typing-dots i:nth-child(2){animation-delay:.15s}
+.typing-dots i:nth-child(3){animation-delay:.3s}
+.typing-label{font:500 12px/16px 'Plus Jakarta Sans';color:#6B7A90}
+@keyframes typing-bounce{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-4px);opacity:1}}
+@media (prefers-reduced-motion:reduce){.typing-dots i{animation:none}}
+
+/* Provider desk messages: conversations | chat | job, filling the content area edge to edge. */
+.pcont:has(> .pmsg){padding:0;overflow:hidden;gap:0}
+.pmsg{flex:1 1 0;min-height:0;display:flex;background:#F7F9FB}
+.pmsg-list{width:320px;flex:none;background:#fff;border-right:1px solid #E6EBF1;display:flex;flex-direction:column;min-height:0}
+.pmsg-row{width:100%;display:flex;gap:12px;align-items:flex-start;padding:12px 12px;border-radius:14px;text-align:left}
+.pmsg-row:hover{background:#F7F9FB}
+.pmsg-row.on{background:#E6F6F4}
+.pmsg-row .dotnew{margin-top:6px}
+.pmsg-chat{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;min-height:0}
+.pmsg-head{flex:none;display:flex;align-items:center;gap:12px;padding:14px 24px;background:#fff;border-bottom:1px solid #E6EBF1}
+.pmsg-chat > .chat-warn{flex:none;margin:12px 24px 0;border-radius:12px}
+.pmsg-banner{flex:none;display:flex;align-items:center;gap:10px;margin:12px 24px 0;padding:12px 16px;border-radius:14px;background:#E6F6F4;font:500 13px/18px 'Plus Jakarta Sans';color:#0B1F3A;text-align:left}
+.pmsg-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 24px;display:flex;flex-direction:column;gap:8px}
+.pmsg-composer{flex:none;display:flex;gap:12px;align-items:center;padding:14px 24px;background:#fff;border-top:1px solid #E6EBF1}
+.pmsg-composer .chat-offer{height:48px}
+.pmsg-side{width:300px;flex:none;background:#fff;border-left:1px solid #E6EBF1;padding:20px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+.pmsg-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}

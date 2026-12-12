@@ -86,6 +86,7 @@ export function Payouts() {
           <table className="t">
             <thead><tr><th>Transaction</th><th>Job amount</th><th>Commission</th><th>Wallet</th><th>Status</th></tr></thead>
             <tbody>
+              {!tx.length ? <tr><td colSpan={5} className="small" style={{ textAlign: "center", padding: "28px 0" }}>No transactions yet. Earnings show here once customers pay for jobs.</td></tr> : null}
               {tx.slice(0, 8).map((t) => (
                 <tr key={t.id}>
                   <td><b style={{ fontWeight: 600 }}>{t.title}</b><div className="small">{fmtShort(t.at)} · {t.ref}</div></td>

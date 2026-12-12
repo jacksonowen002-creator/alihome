@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Deps } from "../../deps.js";
-import { addresses, bookingEvents, bookings, complaints, listings, payments, reviews, users, type QuotationRow } from "../../db/schema.js";
+import { addresses, bookingEvents, bookings, complaints, listings, payments, reviews, threads, users, type QuotationRow } from "../../db/schema.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, tooMany } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
 import type { ChatService, Exec, MessageDTO } from "../chat/service.js";
@@ -40,6 +40,10 @@ export type BookingDTO = {
 
 /** Ten new requests an hour per customer: plenty for people, a wall for scripts spamming providers. */
 const REQUESTS_PER_HOUR = 10;
+const OFFERS_PER_HOUR = 20;
+/** An offer made in chat to a customer with no saved address: the customer picks one when accepting. */
+const ADDRESS_TO_CONFIRM = { label: "", line: "", short: "Address to confirm" };
+type QuoteInput = { amount: number; date: string; notes: string; scope?: string; supplies?: string; validHours: 24 | 48 | 168 };
 const DAY = 86_400_000;
 const first = (name: string) => name.split(" ")[0] ?? name;
 const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
@@ -186,6 +190,24 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
     if (photos.some((p) => !base || !p.startsWith(base.endsWith("/") ? base : base + "/"))) throw badRequest("Upload photos with Alihome first");
   }
 
+  /** The official quotation stored on a booking (numbered, dated, pending the customer's answer). */
+  async function buildQuotation(tx: Exec, q: QuoteInput, description: string, now: Date): Promise<QuotationRow> {
+    const start = new Date(q.date);
+    if (start.getTime() <= now.getTime() || start.getTime() > now.getTime() + 180 * DAY) throw badRequest("Pick a start date in the next 6 months");
+    const [{ n }] = (await tx.execute<{ n: string }>(sql`select nextval('quotation_ref_seq') as n`)).rows as [{ n: string }];
+    return {
+      ref: `AH-QT-${n}`,
+      amount: q.amount,
+      scope: q.scope?.trim() || description.split(/[.\n]/)[0]!.slice(0, 200),
+      notes: q.notes.trim(),
+      supplies: q.supplies?.trim() || "Provided by the provider",
+      date: start.toISOString(),
+      validHours: q.validHours,
+      sentAt: now.toISOString(),
+      status: "pending",
+    };
+  }
+
   return {
     /** For the complaints module: the same locked, recorded, notified change. */
     transition: change,
@@ -241,24 +263,50 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       return dto;
     },
 
+    /**
+     * A provider makes an offer from a chat, without a request first: creates the booking already quoted, with the
+     * quotation card in the conversation. Accepting and paying it works exactly like a requested job. The address is the
+     * customer's primary one; a customer with none picks it when accepting.
+     */
+    async offer(user: AuthUser, input: QuoteInput & { threadId: string; listingSlug?: string; description?: string }) {
+      if (user.role !== "provider") throw forbidden("Only providers send offers");
+      const t = await db.query.threads.findFirst({ where: and(eq(threads.id, input.threadId), eq(threads.providerId, user.id)) });
+      if (!t) throw notFound("Conversation not found");
+      const customer = await db.query.users.findFirst({ where: eq(users.id, t.customerId), columns: { status: true, name: true } });
+      if (customer?.status !== "active") throw new HttpError(409, "conflict", "This customer can't receive offers right now.");
+      const mine_ = await db.query.listings.findMany({ where: and(eq(listings.providerId, user.id), eq(listings.live, true)), orderBy: asc(listings.createdAt) });
+      const listing = input.listingSlug ? mine_.find((l) => l.slug === input.listingSlug) : mine_[0];
+      if (!listing) throw badRequest(input.listingSlug ? "Choose one of your live services" : "You need a live service to send offers");
+      const addr = await db.query.addresses.findFirst({ where: eq(addresses.userId, t.customerId), orderBy: [desc(addresses.primary), desc(addresses.createdAt)] });
+      if ((await kv.incr(`rl:offer:${user.id}`, 3600)) > OFFERS_PER_HOUR) throw tooMany("You've sent a lot of offers. Try again in an hour.", 3600);
+
+      let msgs: MessageDTO[] = [];
+      let sent: Awaited<ReturnType<NotificationService["insert"]>> = [];
+      const dto = await db.transaction(async (tx) => {
+        const now = new Date();
+        const description = input.description?.trim() || input.scope?.trim() || input.notes.trim() || listing.title;
+        const quotation = await buildQuotation(tx, input, description, now);
+        const [b] = await tx
+          .insert(bookings)
+          .values({ customerId: t.customerId, providerId: user.id, listingId: listing.id, title: listing.title, description, address: addr ? { label: addr.label, line: addr.line, short: addr.short } : ADDRESS_TO_CONFIRM, area: addr?.area ?? "", date: new Date(quotation.date), status: "quoted", quotation })
+          .returning();
+        await tx.insert(bookingEvents).values({ bookingId: b!.id, type: "quoted", actorId: user.id, note: "Offer sent in chat" });
+        const th = await chat.ensureThread(tx, t.customerId, user.id, b!.id);
+        msgs = [await chat.insertAs(tx, th, user.id, { kind: "quote", bookingId: b!.id }, now)];
+        const d = (await hydrate(tx, eq(bookings.id, b!.id)))[0]!;
+        sent = await notes.insert(tx, [{ userId: d.customerId, kind: "quote", title: `${first(d.provider.name)} sent you an offer`, body: `${d.title} · ${naira(quotation.amount)} · valid for ${quotation.validHours} hours`, href: at(d) }]);
+        return d;
+      });
+      publish(dto, msgs);
+      notes.emit(sent);
+      return dto;
+    },
+
     /** requested → quoted. The provider's official price; the amount is the only number the customer will be charged. */
-    sendQuotation(user: AuthUser, id: string, q: { amount: number; date: string; notes: string; scope?: string; supplies?: string; validHours: 24 | 48 | 168 }) {
+    sendQuotation(user: AuthUser, id: string, q: QuoteInput) {
       return change(user, id, "provider", async (b, tx, now) => {
         assertMove(b.status, "quoted");
-        const start = new Date(q.date);
-        if (start.getTime() <= now.getTime() || start.getTime() > now.getTime() + 180 * DAY) throw badRequest("Pick a start date in the next 6 months");
-        const [{ n }] = (await tx.execute<{ n: string }>(sql`select nextval('quotation_ref_seq') as n`)).rows as [{ n: string }];
-        const quotation: QuotationRow = {
-          ref: `AH-QT-${n}`,
-          amount: q.amount,
-          scope: q.scope?.trim() || b.description.split(/[.\n]/)[0]!.slice(0, 200),
-          notes: q.notes.trim(),
-          supplies: q.supplies?.trim() || "Provided by the provider",
-          date: start.toISOString(),
-          validHours: q.validHours,
-          sentAt: now.toISOString(),
-          status: "pending",
-        };
+        const quotation = await buildQuotation(tx, q, b.description, now);
         await tx.update(bookings).set({ status: "quoted", quotation, updatedAt: now }).where(eq(bookings.id, id));
         return {
           events: [{ type: "quoted" }],
@@ -269,14 +317,21 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
     },
 
     /** quoted → awaiting_payment (accept) or declined. An expired quotation answers 410. */
-    respond(user: AuthUser, id: string, accept: boolean) {
+    respond(user: AuthUser, id: string, accept: boolean, addressId?: string) {
       return change(user, id, "customer", async (b, tx, now) => {
         const q = b.quotation;
         if (!q || q.status !== "pending") throw new HttpError(409, "conflict", "There's no quotation waiting for an answer.");
         assertMove(b.status, accept ? "awaiting_payment" : "declined");
         if (accept && new Date(q.sentAt).getTime() + q.validHours * 3_600_000 < now.getTime()) throw new HttpError(410, "expired", "This quotation has expired. Ask the provider for a new one.");
+        // An offer made in chat may still need the customer's address (or the customer picks a different one).
+        let place: { address: typeof ADDRESS_TO_CONFIRM; area: string } | undefined;
+        if (accept && (addressId || !b.area)) {
+          const a = addressId && (await tx.query.addresses.findFirst({ where: and(eq(addresses.id, addressId), eq(addresses.userId, user.id)) }));
+          if (!a) throw new HttpError(400, "address_required", "Choose the address for this job.");
+          place = { address: { label: a.label, line: a.line, short: a.short }, area: a.area };
+        }
         const quotation: QuotationRow = { ...q, status: accept ? "accepted" : "declined" };
-        await tx.update(bookings).set({ status: accept ? "awaiting_payment" : "declined", quotation, ...(accept ? { date: new Date(q.date) } : {}), updatedAt: now }).where(eq(bookings.id, id));
+        await tx.update(bookings).set({ status: accept ? "awaiting_payment" : "declined", quotation, ...(accept ? { date: new Date(q.date) } : {}), ...place, updatedAt: now }).where(eq(bookings.id, id));
         const text = accept ? `I've accepted quotation ${q.ref} (${naira(q.amount)}). I'll pay in Alihome.` : `I've declined quotation ${q.ref}, thank you.`;
         return {
           events: [{ type: accept ? "accepted" : "declined" }],

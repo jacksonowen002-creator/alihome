@@ -1,5 +1,7 @@
 "use client";
 
+import { TypingBubble } from "@/components/design/typing-bubble";
+import { sendTyping, useTyping } from "@/lib/typing";
 import { LIVE } from "@/lib/api/client";
 import Link from "next/link";
 import { DisputeCard } from "@/components/design/dispute-card";
@@ -192,7 +194,7 @@ export function PJobs() {
   const { ready, jobs } = useProviderData();
   const params = useSearchParams();
   const { declineRequest, toast } = useActions();
-  const [tab, setTab] = useState<"requests" | "upcoming" | "pay" | "done">((params.get("tab") as "pay") || "upcoming");
+  const [picked, setTab] = useState<"requests" | "upcoming" | "pay" | "done" | null>((params.get("tab") as "pay") || null);
   if (!ready) return <MLoading tabs="provider" />;
   const lists = {
     requests: jobs.filter((b) => b.status === "requested" || b.status === "quoted"),
@@ -200,6 +202,8 @@ export function PJobs() {
     pay: jobs.filter((b) => b.status === "awaiting_payment"),
     done: jobs.filter((b) => b.status === "completed").sort((a, b) => b.date.localeCompare(a.date)),
   };
+  // Open on the first tab with something in it.
+  const tab = picked ?? (lists.upcoming.length || !lists.pay.length ? "upcoming" : "pay");
   const shown = lists[tab];
   return (
     <MScreen tabs="provider" label="My jobs">
@@ -212,7 +216,7 @@ export function PJobs() {
           </div>
         ) : (
           <div className="m-seg" role="tablist">
-            {([["upcoming", `Upcoming (${lists.upcoming.length})`], ["pay", "Awaiting pay"], ["done", "Completed"]] as const).map(([k, l]) => (
+            {([["upcoming", `Upcoming (${lists.upcoming.length})`], ["pay", `Awaiting pay (${lists.pay.length})`], ["done", `Completed (${lists.done.length})`]] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "a" : ""} onClick={() => setTab(k)}>{l}</button>
             ))}
           </div>
@@ -228,9 +232,13 @@ export function PJobs() {
 
 /* ================= P05 Job request + quotation ================= */
 
-/** Quotation form state for one request. Shared by the request screen and the chat. */
-function useQuoteDraft(b: Booking | undefined) {
-  const { sendQuotation } = useActions();
+/**
+ * Quotation form state. With a request (`b`) it quotes that request; without one, `offerTo` (a chat thread)
+ * sends an offer that creates the order directly. Shared by the request screen and the chat.
+ */
+export function useQuoteDraft(b: Booking | undefined, offerTo?: string) {
+  const { sendQuotation, sendOffer } = useActions();
+  const [service, setService] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("09:00");
@@ -239,25 +247,41 @@ function useQuoteDraft(b: Booking | undefined) {
   const [err, setErr] = useState("");
   useEffect(() => {
     if (b) setDate(new Date(b.date).toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10) ? new Date(b.date).toLocaleDateString("en-CA") : new Date(Date.now() + 864e5).toLocaleDateString("en-CA"));
+    else setDate((d) => d || new Date(Date.now() + 864e5).toLocaleDateString("en-CA"));
   }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const value = Number(amount.replace(/\D/g, "")) || 0;
   const fee = Math.round(value * COMMISSION);
-  /** Sends the quotation; returns false (with the reason shown) when something is missing. */
-  const submit = () => {
-    if (!b) return false;
+  /** Sends it; resolves false (with the reason shown) when something is missing or the API refused it. */
+  const submit = async () => {
+    if (!b && !offerTo) return false;
     if (value < 1000) return setErr("Enter the job amount (at least ₦1,000)."), false;
     if (!date) return setErr("Pick the job date."), false;
     const [h, m] = time.split(":").map(Number);
-    sendQuotation(b.id, { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`), notes: notes.trim(), validHours: valid });
-    return true;
+    const q = { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`), notes: notes.trim(), validHours: valid };
+    if (b) {
+      sendQuotation(b.id, q);
+      return true;
+    }
+    const saved = await sendOffer(offerTo!, { ...q, ...(service ? { listingSlug: service } : {}) });
+    return saved != null;
   };
-  return { amount, setAmount, date, setDate, time, setTime, notes, setNotes, valid, setValid, err, setErr, value, fee, submit };
+  return { amount, setAmount, date, setDate, time, setTime, notes, setNotes, valid, setValid, err, setErr, value, fee, service, setService, submit };
 }
 
 /** Amount, date, time, notes, validity and the commission split. */
-function QuoteFields({ q, idp }: { q: ReturnType<typeof useQuoteDraft>; idp: string }) {
+export function QuoteFields({ q, idp, services }: { q: ReturnType<typeof useQuoteDraft>; idp: string; services?: { id: string; title: string }[] }) {
   return (
     <>
+            {services && services.length > 1 ? (
+              <div>
+                <label className="m-label" htmlFor={`${idp}-svc`}>Service</label>
+                <div className="inp">
+                  <select id={`${idp}-svc`} value={q.service || services[0]!.id} onChange={(e) => q.setService(e.target.value)} style={{ flex: 1, border: "none", background: "transparent", outline: "none" }}>
+                    {services.map((x) => <option key={x.id} value={x.id}>{x.title}</option>)}
+                  </select>
+                </div>
+              </div>
+            ) : null}
             <div>
               <label className="m-label" htmlFor={`${idp}-amt`}>Amount</label>
               <div className={`inp ${q.err && q.value < 1000 ? "err" : ""}`} style={{ height: 58, font: "800 22px/28px Plus Jakarta Sans" }}>
@@ -318,8 +342,8 @@ export function PRequest() {
   const c = customerOf(db, b);
   const canQuote = b.status === "requested";
 
-  const submit = () => {
-    if (!q.submit()) return;
+  const submit = async () => {
+    if (!(await q.submit())) return;
     toast(`Quotation of ${naira(q.value)} sent to ${c.name}`);
     router.push("/provider");
   };
@@ -336,7 +360,7 @@ export function PRequest() {
 
   return (
     <MScreen label="Job request" bottom={bottom}>
-      <AppBar title={canQuote ? "Job request" : b.id} back="/provider" />
+      <AppBar title={canQuote ? "Job request" : (b.ref ?? b.id)} back="/provider" />
       <div className="m-body" style={{ paddingTop: 6 }}>
         <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
@@ -630,63 +654,84 @@ export function PWallet() {
 
 /* ================= Provider chat ================= */
 
-export function PChatList() {
-  const { db, ready } = useProviderData();
-  if (!ready) return <MLoading tabs="provider" />;
-  const threads = db.threads
+/** The provider's conversations, newest first. */
+function useProviderThreads() {
+  const { db } = useProviderData();
+  return db.threads
     .filter((t) => t.providerId === PRO)
-    .map((t) => ({ t, last: db.messages.filter((m) => m.threadId === t.id).at(-1), c: db.customers.find((c) => c.id === t.customerId)! }))
+    .map((t) => ({ t, last: db.messages.filter((m) => m.threadId === t.id).at(-1), c: db.customers.find((c) => c.id === t.customerId) }))
+    .filter((x): x is typeof x & { c: NonNullable<typeof x.c> } => !!x.c)
     .sort((a, b) => (b.last?.at ?? "").localeCompare(a.last?.at ?? ""));
+}
+
+function ThreadList({ threads }: { threads: ReturnType<typeof useProviderThreads> }) {
+  if (!threads.length) return <Empty icon="chat" title="No conversations yet" body="Customers' messages and requests appear here." />;
+  return (
+    <ul className="m-card m-list" style={{ listStyle: "none", overflow: "hidden" }}>
+      {threads.map(({ t, last, c }) => (
+        <li key={t.id}>
+          <Link href={`/provider/messages?with=${c.id}`} style={{ display: "flex", gap: 12, alignItems: "center", padding: "14px 16px" }}>
+            <Avatar src={c.avatar} name={c.name} size={46} />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }}><b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{c.name}</b><span className="small">{last ? fmtAgo(last.at) : ""}</span></div>
+              <div className="small" style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: t.unread.provider ? 600 : 400, color: t.unread.provider ? "#0B1F3A" : undefined }}>
+                {!last ? "No messages yet" : last.kind === "quote" ? "You sent an official quotation" : last.kind === "image" ? "Photo" : `${last.from === "provider" ? "You: " : ""}${last.text}`}
+              </div>
+            </div>
+            {t.unread.provider ? <span className="m-dot" /> : null}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function PChatList() {
+  const { ready } = useProviderData();
+  const threads = useProviderThreads();
+  if (!ready) return <MLoading tabs="provider" />;
   return (
     <MScreen tabs="provider" label="Chat">
       <AppBar title="Chat" back={false} />
       <div className="m-body" style={{ paddingTop: 6 }}>
-        <ul className="m-card m-list" style={{ listStyle: "none", overflow: "hidden" }}>
-          {threads.map(({ t, last, c }) => (
-            <li key={t.id}>
-              <Link href={`/provider/messages?with=${c.id}`} style={{ display: "flex", gap: 12, alignItems: "center", padding: "14px 16px" }}>
-                <Avatar src={c.avatar} name={c.name} size={46} />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}><b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{c.name}</b><span className="small">{last ? fmtAgo(last.at) : ""}</span></div>
-                  <div className="small" style={{ fontSize: 13, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", fontWeight: t.unread.provider ? 600 : 400, color: t.unread.provider ? "#0B1F3A" : undefined }}>
-                    {!last ? "No messages yet" : last.kind === "quote" ? "You sent an official quotation" : last.kind === "image" ? "Photo" : `${last.from === "provider" ? "You: " : ""}${last.text}`}
-                  </div>
-                </div>
-                {t.unread.provider ? <span className="m-dot" /> : null}
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <ThreadList threads={threads} />
       </div>
     </MScreen>
   );
 }
 
 export function PChat({ customerId }: { customerId: string }) {
-  const { db, ready, jobs } = useProviderData();
+  const { db, ready, jobs, p } = useProviderData();
   const { sendMessage, readThread, toast } = useActions();
   const tId = threadId(customerId, PRO);
   const [draft, setDraft] = useState("");
   const [quoting, setQuoting] = useState(false);
   // The newest request from this customer still waiting for a quotation: quoted right from the chat.
   const open = jobs.find((b) => b.customerId === customerId && b.status === "requested");
-  const q = useQuoteDraft(open);
+  // No request waiting: the provider can still send an offer, which creates the order when the customer accepts and pays.
+  const q = useQuoteDraft(open, open ? undefined : tId);
+  const services = p.services.filter((x) => x.status === "live");
+  const [sending, setSending] = useState(false);
   const end = useRef<HTMLDivElement>(null);
   const msgs = useMemo(() => db.messages.filter((m) => m.threadId === tId), [db.messages, tId]);
   const t = db.threads.find((x) => x.id === tId);
+  const typing = useTyping(tId, "customer");
   useEffect(() => {
     if (ready && t?.unread.provider) readThread(tId, "provider");
   }, [ready, t?.unread.provider, tId, readThread]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: "end" });
-  }, [msgs.length]);
+  }, [msgs.length, typing]);
   if (!ready) return <MLoading />;
   const c = db.customers.find((x) => x.id === customerId);
   if (!c) return <MScreen><AppBar title="Chat" back="/provider/messages" /><Empty icon="chat" title="Conversation not found" body="" /></MScreen>;
-  const sendQuote = () => {
-    if (!q.submit()) return;
+  const startQuote = () => (open || services.length ? setQuoting(true) : toast("Add a live service first to send offers."));
+  const sendQuote = async () => {
+    setSending(true);
+    const ok = await q.submit().finally(() => setSending(false));
+    if (!ok) return;
     setQuoting(false);
-    toast(`Quotation of ${naira(q.value)} sent to ${c.name.split(" ")[0]}`);
+    toast(`${open ? "Quotation" : "Offer"} of ${naira(q.value)} sent to ${c.name.split(" ")[0]}`);
   };
   return (
     <div className="m chat-shell">
@@ -695,18 +740,19 @@ export function PChat({ customerId }: { customerId: string }) {
         <Avatar src={c.avatar} name={c.name} size={42} online />
         <div style={{ flex: 1, minWidth: 0 }}>
           <h1 style={{ font: "700 16px/22px Plus Jakarta Sans" }}>{c.name}</h1>
-          <span className="small" style={{ color: "#00A896" }}>Customer · {c.area}</span>
+          <span className="small" style={{ color: "#00A896" }}>{typing ? "typing…" : `Customer${c.area ? ` · ${c.area}` : ""}`}</span>
         </div>
         <ChatWarning />
       </header>
       {open ? (
-        <button type="button" className="note t" style={{ margin: "12px 20px 0", alignItems: "center", textAlign: "left", flex: "none" }} onClick={() => setQuoting(true)}>
+        <button type="button" className="note t" style={{ margin: "12px 20px 0", alignItems: "center", textAlign: "left", flex: "none" }} onClick={startQuote}>
           <Ic n="receipt" s={18} c="#00A896" />
           <span style={{ flex: 1 }}>{c.name.split(" ")[0]} is waiting for your quote on {open.title}</span>
           <b>Send quote →</b>
         </button>
       ) : null}
       <main id="main" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
+        {!msgs.length ? <div className="small" style={{ alignSelf: "center", marginTop: 24 }}>Say hello to {c.name.split(" ")[0]}, or send an offer.</div> : null}
         {msgs.map((m, i) => {
           const mine = m.from === "provider";
           const next = msgs[i + 1];
@@ -730,29 +776,32 @@ export function PChat({ customerId }: { customerId: string }) {
             </div>
           );
         })}
+        {typing ? <TypingBubble name={c.name.split(" ")[0]} /> : null}
         <div ref={end} />
       </main>
       <form className="m-composer" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) { sendMessage(tId, "provider", { text: draft.trim() }); setDraft(""); } }}>
-        {open ? <button type="button" className="cbtn" style={{ border: "none", background: "#E6F6F4" }} aria-label="Send a quotation" title="Send a quotation" onClick={() => setQuoting(true)}><Ic n="receipt" s={20} c="#00877A" /></button> : null}
+        <button type="button" className="chat-offer" aria-label={open ? "Send a quotation" : "Send an offer"} onClick={startQuote}><Ic n="receipt" s={18} c="#00877A" />{open ? "Quote" : "Offer"}</button>
         <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
           <span className="sr-only">Message</span>
-          <input value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
+          <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "provider"); }} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
         </label>
         <button type="submit" className="cbtn t" aria-label="Send" disabled={!draft.trim()} style={{ opacity: draft.trim() ? 1 : 0.6 }}><Ic n="send" s={18} c="#FFFFFF" /></button>
       </form>
-      {open ? (
-        <Sheet open={quoting} onClose={() => setQuoting(false)} title="Send official quotation">
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <Sheet open={quoting} onClose={() => setQuoting(false)} title={open ? "Send official quotation" : `Send ${c.name.split(" ")[0]} an offer`}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {open ? (
             <div className="m-card" style={{ padding: 14, boxShadow: "none", border: "1px solid #EEF2F6" }}>
               <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{open.title}</b>
               <div className="small">{c.name} · {open.address.short} · asked for {fmtDay(open.date)}</div>
               {open.description ? <p className="small" style={{ marginTop: 6, fontSize: 13, color: "#3B4A60" }}>{open.description}</p> : null}
             </div>
-            <QuoteFields q={q} idp="cq" />
-            <button type="button" className="btn p l pbtn" onClick={sendQuote}><Ic n="send" s={18} c="#FFFFFF" />Send quotation</button>
-          </div>
-        </Sheet>
-      ) : null}
+          ) : (
+            <p className="small" style={{ fontSize: 13, margin: 0 }}>{c.name.split(" ")[0]} sees it in this chat. When they accept and pay, it becomes an order in My jobs.</p>
+          )}
+          <QuoteFields q={q} idp="cq" services={open ? undefined : services} />
+          <button type="button" className="btn p l pbtn" onClick={sendQuote} disabled={sending} aria-busy={sending}><Ic n="send" s={18} c="#FFFFFF" />{sending ? "Sending…" : open ? "Send quotation" : "Send offer"}</button>
+        </div>
+      </Sheet>
     </div>
   );
 }

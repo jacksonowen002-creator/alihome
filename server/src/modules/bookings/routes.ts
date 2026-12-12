@@ -52,8 +52,15 @@ export async function bookingRoutes(app: FastifyInstance, bookings: BookingServi
 
   app.post("/v1/bookings/:id/quotation/respond", async (req, reply) => {
     const user = requireUser(req, "customer");
-    const { accept } = parse(z.object({ accept: z.boolean() }), req.body);
-    return noStore(reply).send({ booking: await bookings.respond(user, parse(idParam, req.params).id, accept) });
+    const { accept, addressId } = parse(z.object({ accept: z.boolean(), addressId: z.string().uuid().optional() }), req.body);
+    return noStore(reply).send({ booking: await bookings.respond(user, parse(idParam, req.params).id, accept, addressId) });
+  });
+
+  // An offer sent from a chat, without a request first.
+  app.post("/v1/bookings/offer", async (req, reply) => {
+    const user = requireUser(req, "provider");
+    const input = parse(quotationBody.extend({ threadId: z.string().uuid(), listingSlug: z.string().regex(/^[a-z0-9-]{1,80}$/).optional(), description: text(2000).optional() }), req.body);
+    return noStore(reply).code(201).send({ booking: await bookings.offer(user, input) });
   });
 
   app.post("/v1/bookings/:id/decline", async (req, reply) => {
