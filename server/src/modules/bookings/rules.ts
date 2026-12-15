@@ -5,7 +5,7 @@
  *   requested ──quote──▶ quoted ──accept──▶ awaiting_payment ──pay (held)──▶ scheduled ──start──▶ in_progress
  *   in_progress ──confirm / 3 days after done──▶ completed      in_progress ──dispute──▶ disputed
  *   disputed ──decision──▶ completed | cancelled | in_progress
- *   requested / quoted can be declined. Everything before in_progress can be cancelled.
+ *   quoted ──revise──▶ quoted (a new price, or the old one expired). requested / quoted can be declined. Everything before in_progress can be cancelled.
  */
 import { conflict } from "../../lib/errors.js";
 
@@ -14,7 +14,7 @@ export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
 export const TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
   requested: ["quoted", "declined", "cancelled"],
-  quoted: ["awaiting_payment", "declined", "cancelled"],
+  quoted: ["quoted", "awaiting_payment", "declined", "cancelled"],
   awaiting_payment: ["scheduled", "cancelled"],
   scheduled: ["in_progress", "cancelled"],
   in_progress: ["completed", "disputed"],
@@ -44,3 +44,5 @@ export const MIN_QUOTE = 1000;
 export const MAX_QUOTE = 10_000_000;
 export const QUOTE_VALIDITY_HOURS = [24, 48, 168] as const;
 export const MAX_PHOTOS = 6;
+/** Nobody answered: a request, an expired quotation or an unpaid booking closes by itself after this long. */
+export const STALE_DAYS = 7;

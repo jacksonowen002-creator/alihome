@@ -4,7 +4,11 @@ import type { Config } from "../../config.js";
 
 export interface MailSender {
   sendOtp(email: string, code: string): Promise<void>;
+  /** A plain notice (application approved or rejected). Optional: senders without it skip notices. */
+  sendNotice?(email: string, subject: string, text: string): Promise<void>;
 }
+
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** e.g. ad•••@gmail.com, for logs. */
 export const maskEmail = (email: string) => {
@@ -20,6 +24,9 @@ export class ConsoleMail implements MailSender {
   async sendOtp(email: string, code: string) {
     this.sent.set(email, code);
     this.log.warn({ email: maskEmail(email) }, `DEV EMAIL OTP for ${email}: ${code}`);
+  }
+  async sendNotice(email: string, subject: string) {
+    this.log.info({ email: maskEmail(email) }, `DEV EMAIL NOTICE: ${subject}`);
   }
 }
 
@@ -50,6 +57,18 @@ export class SmtpMail implements MailSender {
 <p>It expires in 10 minutes. Never share it with anyone, including Alihome staff.</p>
 <p style="color:#666;font-size:13px">If you didn't ask for it, you can ignore this email.</p>
 </div>`,
+    });
+  }
+  async sendNotice(email: string, subject: string, text: string) {
+    await this.transport.sendMail({
+      from: this.config.MAIL_FROM,
+      to: email,
+      subject,
+      text,
+      html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1a1a1a;max-width:520px">${text
+        .split("\n\n")
+        .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+        .join("")}</div>`,
     });
   }
 }

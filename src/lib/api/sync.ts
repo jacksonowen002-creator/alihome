@@ -6,9 +6,9 @@
  * `PRO`, the ids the screens look for; everyone else keeps their API id. Providers seen by a customer
  * take their catalog id from the listing, so names, photos and ratings come from the catalog as before.
  */
-import { applyLiveListings, getListing, getProvider, type LiveListing } from "@/lib/catalog";
+import { applyLiveListings, getListing, getProvider, initialsAvatar, type LiveListing } from "@/lib/catalog";
 import { ME, PRO } from "@/lib/data/seed";
-import type { Address, Booking, Complaint, Customer, DB, Message, Notification, ProviderAccount, Thread, WalletTx } from "@/lib/data/types";
+import type { Address, Booking, Complaint, Customer, DB, Message, Notification, ProviderAccount, ProviderService, Settings, Thread, WalletTx } from "@/lib/data/types";
 import { threadId } from "@/lib/data/view";
 import { api, type ApiUser, type Role } from "./client";
 
@@ -20,6 +20,8 @@ type NotificationDTO = Omit<Notification, "audience">;
 type ComplaintDTO = Complaint & { ref: string };
 type WalletDTO = { available: number; pending: number; held: number; monthEarned: number; transactions: WalletTx[] };
 type BankDTO = { id: string; name: string; bank: string; holder: string };
+/** One of the provider's own services, whatever its status. */
+export type ServiceDTO = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; status: ProviderService["status"]; reviewNote?: string; rating: number; reviews: number; updatedAt: string };
 
 /** Frontend thread id → API thread id (sending and reading messages needs the API's). */
 export const apiThreadId = new Map<string, string>();
@@ -30,35 +32,46 @@ export type LiveSlice = Pick<DB, "customers" | "addresses" | "bookings" | "threa
   provider: Partial<ProviderAccount> | null;
   /** Provider ids that have live listings in the API (others can't be booked yet). */
   liveProviders: string[];
+  /** Site settings saved on the admin desk (null until the desk saves them, or if the call fails). */
+  settings: Settings | null;
+  /** The signed-in customer's saved services (null for a visitor: theirs stay on the device). */
+  favorites: string[] | null;
+  /** The customer's email switches. */
+  prefs: { email: boolean; offers: boolean } | null;
 };
 
 const TABS = ["active", "completed", "cancelled"] as const;
 
-async function bookingsFor(role: Role) {
+type AppRole = Exclude<Role, "admin">;
+
+async function bookingsFor(role: AppRole) {
   const pages = await Promise.all(TABS.map((tab) => api<{ items: BookingDTO[] }>(role, "GET", `/v1/bookings?tab=${tab}&limit=50`)));
   return pages.flatMap((p) => p.items);
 }
 
-async function load(role: Role) {
-  const [bookings, threads, notifications, complaints] = await Promise.all([
+async function load(role: AppRole) {
+  const [bookings, inbox, notifications, complaints] = await Promise.all([
     bookingsFor(role),
-    api<{ threads: ThreadDTO[] }>(role, "GET", "/v1/threads").then((r) => r.threads),
+    // The whole inbox in one request, however many conversations there are.
+    api<{ threads: ThreadDTO[]; messages?: MessageDTO[] }>(role, "GET", "/v1/threads?messages=100"),
     api<{ items: NotificationDTO[] }>(role, "GET", "/v1/notifications").then((r) => r.items),
     api<{ complaints: ComplaintDTO[] }>(role, "GET", "/v1/complaints").then((r) => r.complaints ?? []),
   ]);
-  const messages = await Promise.all(threads.map((t) => api<{ messages: MessageDTO[] }>(role, "GET", `/v1/threads/${t.id}/messages?limit=100`).then((r) => r.messages)));
-  return { bookings, threads, notifications, complaints, messages: messages.flat() };
+  return { bookings, threads: inbox.threads, notifications, complaints, messages: inbox.messages ?? [] };
 }
 
 export async function loadLive(users: { customer: ApiUser | null; provider: ApiUser | null }): Promise<LiveSlice> {
   const { customer, provider } = users;
-  const [c, p, addresses, wallet, banks, listings] = await Promise.all([
+  const [c, p, addresses, wallet, banks, listings, settings, favorites, services] = await Promise.all([
     customer ? load("customer") : null,
     provider ? load("provider") : null,
     customer ? api<{ addresses: Address[] }>("customer", "GET", "/v1/me/addresses").then((r) => r.addresses) : [],
     provider ? api<WalletDTO>("provider", "GET", "/v1/provider/wallet") : null,
     provider ? api<{ accounts: BankDTO[] }>("provider", "GET", "/v1/provider/banks").then((r) => r.accounts) : [],
     api<{ listings: LiveListing[] }>(null, "GET", "/v1/catalog/listings").catch(() => null),
+    api<{ settings: Settings | null }>(null, "GET", "/v1/catalog/settings").then((r) => r.settings).catch(() => null),
+    customer ? api<{ favorites: string[] }>("customer", "GET", "/v1/me/favorites").then((r) => r.favorites) : null,
+    provider ? api<{ listings: ServiceDTO[] }>("provider", "GET", "/v1/provider/listings").then((r) => r.listings) : [],
   ]);
 
   // API user id → the id the screens use.
@@ -81,7 +94,7 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
   const customers = new Map<string, Customer>();
   if (customer) {
     const home = addresses.find((a) => a.primary) ?? addresses[0];
-    customers.set(ME, { id: ME, name: customer.name, phone: customer.phone ?? "", email: customer.email ?? "", state: "Lagos", area: home?.area ?? "Lekki", since: new Date().toISOString() });
+    customers.set(ME, { id: ME, name: customer.name, phone: customer.phone ?? "", email: customer.email ?? "", avatar: customer.avatarUrl ?? undefined, state: "Lagos", area: home?.area ?? "Lekki", since: customer.since ?? new Date().toISOString() });
   }
   const addPerson = (x: Person, area = "Lagos", since = new Date().toISOString()) => {
     const id = cid(x.id);
@@ -102,7 +115,7 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
   apiThreadId.clear();
   const threads = new Map<string, Thread>();
   const threadFor = new Map<string, string>(); // API thread id → frontend thread id
-  const addThreads = (list: ThreadDTO[], role: Role) => {
+  const addThreads = (list: ThreadDTO[], role: AppRole) => {
     for (const t of list) {
       let id = threadFor.get(t.id);
       if (!id) {
@@ -148,25 +161,36 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
     messages: [...messages.values()].sort((a, b) => a.at.localeCompare(b.at)),
     notifications,
     complaints: [...complaints.values()],
-    provider: provider && wallet ? providerProfile(provider, wallet, banks, slugs) : null,
+    provider: provider && wallet ? providerProfile(provider, wallet, banks, services) : null,
     liveProviders,
+    settings,
+    favorites,
+    prefs: customer?.prefs ?? null,
   };
 }
 
-type FullListing = LiveListing & { title: string; category: string; about: string; areas: string[]; gallery: string[] };
+/** A service as the provider's screens show it (its id there is the slug). */
+const toService = (l: ServiceDTO): ProviderService => ({ id: l.slug, title: l.title, category: l.category, description: l.about, includes: l.includes, photos: l.photos, areas: l.areas, status: l.status, reviewNote: l.reviewNote, updatedAt: l.updatedAt });
 
 /** The signed-in provider's account: name and services from the API, rating from real reviews. */
-function providerProfile(user: ApiUser, wallet: WalletDTO, banks: BankDTO[], live: LiveListing[] | null): Partial<ProviderAccount> {
-  const mine = ((live ?? []) as FullListing[]).filter((l) => l.provider.id === user.id);
+function providerProfile(user: ApiUser, wallet: WalletDTO, banks: BankDTO[], services: ServiceDTO[]): Partial<ProviderAccount> {
+  const mine = services.filter((l) => l.status === "live" || l.status === "paused");
   const reviews = mine.reduce((n, l) => n + l.reviews, 0);
+  const stars = mine.reduce((n, l) => n + l.rating * l.reviews, 0);
   return {
     name: user.name,
+    // Emeka (the demo provider) keeps his catalog photo; anyone else shows their own photo or initials.
+    avatar: user.avatarUrl || (getProvider(PRO)?.name === user.name ? getProvider(PRO).avatar : initialsAvatar(user.name)),
     business: mine[0]?.category ? `${mine[0].category} services` : "Provider",
     phone: user.phone ?? "",
-    rating: getProvider(PRO)?.rating ?? 0,
+    email: user.email ?? "",
+    emails: user.prefs?.email ?? true,
+    available: user.available ?? true,
+    days: user.days ?? [true, true, true, true, true, true, true],
+    rating: reviews ? Math.round((stars / reviews) * 10) / 10 : 0,
     reviews,
     areas: [...new Set(mine.flatMap((l) => l.areas))],
-    services: mine.map((l) => ({ id: l.slug, title: l.title, category: l.category, description: l.about, photos: l.gallery, areas: l.areas, status: "live" as const, updatedAt: new Date().toISOString() })),
+    services: services.map(toService),
     wallet: wallet.transactions,
     monthEarned: wallet.monthEarned,
     bank: banks.map((x) => ({ id: x.id, name: x.name, holder: x.holder })),

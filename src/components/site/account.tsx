@@ -1,12 +1,10 @@
 "use client";
 
-import { initials } from "@/lib/data/view";
-import { LIVE } from "@/lib/api/client";
+import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
-import { Photo } from "@/components/design/photo";
 import { useStates } from "@/lib/live";
 import type { Address } from "@/lib/data/types";
 import { uid, useActions, useRequireUser, useStore } from "@/lib/store";
@@ -17,6 +15,7 @@ const NAV: { id: string; label: string; icon: IconName }[] = [
   { id: "payments", label: "Payment history", icon: "card" },
   { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "help", label: "Help & complaints", icon: "flag" },
+  { id: "support", label: "Contact support", icon: "chat" },
   { id: "privacy", label: "Privacy & security", icon: "lock" },
 ];
 
@@ -68,23 +67,20 @@ export function Account() {
   const user = useRequireUser();
   const { state } = useStore();
   const STATES = useStates();
-  const { signOut, updateProfile, setLocation, setNotify, setAddresses: saveAll, toast } = useActions();
+  const { signOut, setLocation, setNotify, saveAddress, removeAddress, setDefaultAddress, toast } = useActions();
   const router = useRouter();
   const [section, setSection] = useState("personal");
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState({ name: "", phone: "", email: "" });
   const [addrEdit, setAddrEdit] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
 
   const u = user ?? state.db.customers[0];
   const addresses = state.db.addresses;
-  const setAddresses = (a: Address[]) => saveAll(a);
 
   function go(id: string) {
     setSection(id);
     if (id === "payments") return router.push("/bookings");
-    if (id === "help") return router.push("/messages");
-    if (id === "privacy") return toast("Your account is protected with SMS one-time codes.");
+    if (id === "help") return router.push("/help");
+    if (id === "support") return router.push("/support");
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -113,12 +109,12 @@ export function Account() {
           </button>
         </nav>
 
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 20 }}>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 20 }}>
           <section className="wcard shadow" style={{ display: "flex", gap: 20, alignItems: "center" }} aria-label="Profile">
-            {LIVE ? <span className="avs" role="img" aria-label={u.name} style={{ width: 80, height: 80, display: "grid", placeItems: "center", background: "#E6F6F4", color: "#00877A", fontWeight: 700, fontSize: 26 }}>{initials(u.name || "?")}</span> : <Photo src="/design/cust_ada.jpg" alt={u.name} className="avs" style={{ width: 80, height: 80 }} sizes="80px" />}
+            <ProfilePhoto as="customer" src={u.avatar} name={u.name} size={80} />
             <div style={{ flex: 1 }}>
               <h2 className="h2" style={{ fontSize: 24 }}>{u.name}</h2>
-              <div className="small" style={{ fontSize: 14, marginTop: 2 }}>{u.phone} · {u.email} · {state.location}</div>
+              <div className="small" style={{ fontSize: 14, marginTop: 2 }}>{[u.phone, u.email, state.location].filter(Boolean).join(" · ")}</div>
             </div>
             <Link href="/bookings" style={{ textAlign: "center", padding: "0 18px", borderLeft: "1px solid #EEF2F6" }}>
               <b style={{ font: "800 22px/28px Plus Jakarta Sans" }}>{state.db.bookings.filter((b) => b.customerId === "ada").length}</b>
@@ -132,11 +128,7 @@ export function Account() {
               type="button"
               className="btn o"
               style={{ height: 42 }}
-              onClick={() => {
-                setDraft({ name: u.name, phone: u.phone, email: u.email });
-                setEditing(true);
-                go("personal");
-              }}
+              onClick={() => go("personal")}
             >
               <Ic n="edit" s={16} c="#0B1F3A" />
               Edit profile
@@ -148,10 +140,10 @@ export function Account() {
               <h2 id="addr-h" style={{ font: "600 18px/24px Plus Jakarta Sans", letterSpacing: "-.005em" }}>Saved addresses</h2>
               <button type="button" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }} onClick={() => setAddrEdit("new")}>+ Add new address</button>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 16 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: 16 }}>
               {addresses.map((a) =>
                 addrEdit === a.id ? (
-                  <AddressForm key={a.id} initial={a} onCancel={() => setAddrEdit(null)} onSave={(n) => { setAddresses(addresses.map((x) => (x.id === a.id ? n : x))); setAddrEdit(null); toast("Address saved"); }} />
+                  <AddressForm key={a.id} initial={a} onCancel={() => setAddrEdit(null)} onSave={(n) => { saveAddress(n); setAddrEdit(null); toast("Address saved"); }} />
                 ) : (
                   <div key={a.id} className="card shadow" style={{ padding: 18, display: "flex", flexDirection: "column", gap: 8, position: "relative", boxShadow: a.primary ? CARD_SEL : undefined }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -169,7 +161,7 @@ export function Account() {
                     </div>
                     {menu === a.id ? (
                       <div className="wcard fade-in" style={{ position: "absolute", right: 12, top: 48, padding: 6, zIndex: 5, boxShadow: "0 16px 40px rgba(11,31,58,.14)" }}>
-                        <button type="button" className="pnav" style={{ height: 36, color: "#D13438" }} onClick={() => { setAddresses(addresses.filter((x) => x.id !== a.id)); setMenu(null); toast("Address removed"); }}>
+                        <button type="button" className="pnav" style={{ height: 36, color: "#D13438" }} onClick={() => { removeAddress(a.id); setMenu(null); toast("Address removed"); }}>
                           <Ic n="trash" s={16} c="#D13438" />
                           Remove
                         </button>
@@ -179,7 +171,7 @@ export function Account() {
                     <div style={{ display: "flex", gap: 16, font: "600 13px/18px Plus Jakarta Sans", color: "#00A896", marginTop: 4 }}>
                       <button type="button" onClick={() => setAddrEdit(a.id)}>Edit</button>
                       {a.primary ? null : (
-                        <button type="button" style={{ color: "#6B7A90" }} onClick={() => { setAddresses(addresses.map((x) => ({ ...x, primary: x.id === a.id }))); toast(`${a.label} is now your default address`); }}>
+                        <button type="button" style={{ color: "#6B7A90" }} onClick={() => { setDefaultAddress(a.id); toast(`${a.label} is now your default address`); }}>
                           Set as default
                         </button>
                       )}
@@ -188,55 +180,18 @@ export function Account() {
                 ),
               )}
               {addrEdit === "new" ? (
-                <AddressForm onCancel={() => setAddrEdit(null)} onSave={(n) => { setAddresses([...addresses, n]); setAddrEdit(null); toast("Address added"); }} />
+                <AddressForm onCancel={() => setAddrEdit(null)} onSave={(n) => { saveAddress({ ...n, primary: addresses.length === 0 }); setAddrEdit(null); toast("Address added"); }} />
               ) : null}
             </div>
           </section>
 
-          <div style={{ display: "flex", gap: 20, alignItems: "flex-start" }}>
-            <form
-              id="personal"
-              className="wcard shadow"
-              style={{ flex: 1, scrollMarginTop: 24 }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (draft.name.trim().length < 2) return toast("Enter your full name");
-                if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(draft.email)) return toast("Enter a valid email");
-                updateProfile({ name: draft.name.trim(), phone: draft.phone.trim(), email: draft.email.trim() });
-                setEditing(false);
-                toast("Profile updated");
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <h2 style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Personal info</h2>
-                {editing ? (
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button type="button" className="btn o" onClick={() => setEditing(false)}>Cancel</button>
-                    <button type="submit" className="btn p">Save</button>
-                  </div>
-                ) : null}
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginTop: 14 }}>
-                {([
-                  ["name", "Full name", "name", "text"],
-                  ["phone", "Phone", "tel", "tel"],
-                  ["email", "Email", "email", "email"],
-                ] as const).map(([k, label, ac, type]) => (
-                  <div key={k}>
-                    <label className="lbl" htmlFor={`pi-${k}`}>{label}</label>
-                    <div className="inp">
-                      <input
-                        id={`pi-${k}`}
-                        type={type}
-                        autoComplete={ac}
-                        readOnly={!editing}
-                        value={editing ? draft[k] : u[k]}
-                        onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))}
-                        onFocus={() => !editing && (setDraft({ name: u.name, phone: u.phone, email: u.email }), setEditing(true))}
-                      />
-                    </div>
-                  </div>
-                ))}
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <section id="personal" className="wcard shadow" style={{ scrollMarginTop: 24 }} aria-labelledby="pi-h">
+              <h2 id="pi-h" style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Personal info</h2>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 14, marginTop: 14 }}>
+                <NameField as="customer" value={u.name} idp="pi" />
+                <ContactField as="customer" kind="phone" value={u.phone} idp="pi" />
+                <ContactField as="customer" kind="email" value={u.email} idp="pi" />
                 <div>
                   <label className="lbl" htmlFor="pi-state">State</label>
                   <div className="inp" style={{ position: "relative" }}>
@@ -255,14 +210,18 @@ export function Account() {
                   </div>
                 </div>
               </div>
-            </form>
-            <section id="notifications" className="wcard shadow" style={{ width: 400, flex: "none", scrollMarginTop: 24 }} aria-labelledby="notif-h">
+            </section>
+            <section id="notifications" className="wcard shadow" style={{ scrollMarginTop: 24 }} aria-labelledby="notif-h">
               <h2 id="notif-h" style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Notifications</h2>
               <Toggle label="Quotations and booking updates (in-app)" on={state.notify.inApp} onChange={(v) => setNotify({ ...state.notify, inApp: v })} />
               <Toggle label="Quotations and booking updates (email)" on={state.notify.email} onChange={(v) => setNotify({ ...state.notify, email: v })} />
               <Toggle label="Offers and promotions" on={state.notify.offers} onChange={(v) => setNotify({ ...state.notify, offers: v })} />
             </section>
           </div>
+          <section id="privacy" className="wcard shadow" style={{ scrollMarginTop: 24, display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="pr-h">
+            <h2 id="pr-h" style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Privacy &amp; security</h2>
+            <AccountSafety as="customer" />
+          </section>
         </div>
       </div>
     </div>

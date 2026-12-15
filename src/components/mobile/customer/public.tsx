@@ -10,8 +10,8 @@ import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit";
 import { RegisteredBusiness } from "@/components/site/registered-business";
-import { AREA_COUNTS, SERVICE_TYPES, getListing, getProvider, listings, steps, type Area, type ServiceType } from "@/lib/catalog";
-import { useBanners, useCategories, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
+import { SERVICE_TYPES, getListing, getProvider, listings, steps, type Area, type ServiceType } from "@/lib/catalog";
+import { useBanners, useCategories, useProviderCounts, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
 import { useActions, useStore } from "@/lib/store";
 
 const isBot = () => typeof navigator !== "undefined" && /bot|crawl|spider|lighthouse|slurp/i.test(navigator.userAgent);
@@ -378,6 +378,7 @@ export function MServices() {
   const areas = useMemo(() => areasParam.split(",").filter(Boolean) as Area[], [areasParam]);
   const off = useUnavailableProviders();
   const minRating = Number(params.get("rating") ?? 0);
+  const counts = useProviderCounts();
   const sort = params.get("sort") ?? "top";
   const [sheet, setSheet] = useState(params.get("filters") === "1");
   const [search, setSearch] = useState(Boolean(q));
@@ -394,7 +395,7 @@ export function MServices() {
   };
 
   const results = listings
-    .filter((l) => !off.has(l.providerId))
+    .filter((l) => !l.hidden && !off.has(l.providerId))
     .filter((l) => type === "all" || l.type === type)
     .filter((l) => !areas.length || l.areas.some((a) => areas.includes(a)))
     .filter((l) => l.rating >= minRating)
@@ -432,7 +433,7 @@ export function MServices() {
             </button>
           ))}
         </div>
-        <p className="small">{results.length === listings.length ? "42 verified providers" : `${results.length} result${results.length === 1 ? "" : "s"}`}{q ? ` for “${q}”` : ""} · quotes are free</p>
+        <p className="small">{results.length === listings.filter((l) => !l.hidden).length ? `${counts.total} verified provider${counts.total === 1 ? "" : "s"}` : `${results.length} result${results.length === 1 ? "" : "s"}`}{q ? ` for “${q}”` : ""} · quotes are free</p>
         {results.length === 0 ? (
           <div className="m-card m-empty">
             <b>No cleaners match</b>
@@ -467,7 +468,7 @@ export function MServices() {
           <div>
             <span className="m-label">Areas</span>
             <div className="chips">
-              {AREA_COUNTS.map(([a, n]) => {
+              {counts.areas.map(([a, n]) => {
                 const on = draft.areas.includes(a);
                 return (
                   <button key={a} type="button" className={`fchip ${on ? "t" : ""}`} aria-pressed={on} onClick={() => setDraft((d) => ({ ...d, areas: on ? d.areas.filter((x) => x !== a) : [...d.areas, a] }))}>
@@ -544,7 +545,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
       bottomNote={paused ? `${first} isn't taking new requests right now.` : "No fixed prices. You approve the quote before work starts."}
     >
       <div style={{ position: "relative", height: 300, marginTop: "calc(-1 * max(env(safe-area-inset-top), 12px))" }}>
-        <Photo key={img} src={l.gallery[img]} alt={l.title} className="ph fade-in" style={{ position: "absolute", inset: 0 }} sizes="480px" priority />
+        <Photo key={img} src={l.gallery[img] ?? l.image} alt={l.title} className="ph fade-in" style={{ position: "absolute", inset: 0 }} sizes="480px" priority />
         <div style={{ position: "absolute", left: 24, right: 24, top: "max(env(safe-area-inset-top), 16px)", display: "flex", gap: 10 }}>
           <Link href="/services" className="cbtn" aria-label="Back to services" style={{ border: "none" }}><Ic n="arrowLeft" s={20} c="#0B1F3A" /></Link>
           <span style={{ flex: 1 }} />
@@ -569,8 +570,8 @@ export function MServiceDetail({ slug }: { slug: string }) {
           </button>
         </div>
         <div className="dots" style={{ position: "absolute", left: 0, right: 0, bottom: 34, justifyContent: "center" }}>
-          {l.gallery.map((g, n) => (
-            <button key={g} type="button" aria-label={`Photo ${n + 1}`} onClick={() => setImg(n)} style={{ display: "flex", padding: 4 }}>
+          {l.gallery.length > 1 && l.gallery.map((g, n) => (
+            <button key={n} type="button" aria-label={`Photo ${n + 1}`} onClick={() => setImg(n)} style={{ display: "flex", padding: 4 }}>
               <i className={n === img ? "a" : ""} style={n === img ? undefined : { background: "rgba(255,255,255,.7)" }} />
             </button>
           ))}

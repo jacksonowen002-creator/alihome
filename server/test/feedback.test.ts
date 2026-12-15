@@ -26,7 +26,7 @@ beforeEach(async () => {
   await createProvider();
   ada = await s.signIn("08034127790", "customer", "Ada Okafor");
   emeka = await s.signIn("08125560193", "provider");
-  await sql("insert into listings (slug, provider_id, title, category, live) values ('deep-home-cleaning', $1, 'Deep home cleaning', 'Cleaning', true)", [emeka.user.id]);
+  await sql("insert into listings (slug, provider_id, title, category, live, status, reviewed_at) values ('deep-home-cleaning', $1, 'Deep home cleaning', 'Cleaning', true, 'live', now())", [emeka.user.id]);
 });
 afterEach(() => s.close());
 
@@ -90,12 +90,12 @@ describe("disputes", () => {
   it("decides a full refund, or sends the provider back to fix it with the money still held", async () => {
     const one = await booking("started");
     const d1 = (await complain(one.id, { want: "full" })).body.complaint;
-    await s.feedback.decide(admin, d1.id, { type: "full", note: "No-show." });
+    await s.feedback.decide(admin, d1.id, { type: "full", note: "No-show.", override: true });
     expect(await get(one.id)).toMatchObject({ status: "cancelled", payment: { status: "refunded", refunded: 45000 } });
 
     const two = await booking("done");
     const d2 = (await complain(two.id, { want: "fix" })).body.complaint;
-    await s.feedback.decide(admin, d2.id, { type: "fix", note: "Provider returns on Saturday." });
+    await s.feedback.decide(admin, d2.id, { type: "fix", note: "Provider returns on Saturday.", override: true });
     let x = await get(two.id);
     expect(x).toMatchObject({ status: "in_progress", payment: { status: "held" } });
     expect(x.providerDoneAt).toBeUndefined();

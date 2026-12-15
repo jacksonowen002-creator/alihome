@@ -1,6 +1,6 @@
-import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { Deps } from "../../deps.js";
-import { notifications } from "../../db/schema.js";
+import { notifications, users } from "../../db/schema.js";
 import { notFound } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
 import type { Exec } from "../chat/service.js";
@@ -14,7 +14,25 @@ const toDTO = (n: typeof notifications.$inferSelect): NotificationDTO => ({ id: 
 const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 
 export function createNotificationService(deps: Deps) {
-  const { db, realtime } = deps;
+  const { db, realtime, mail, kv, config, log } = deps;
+  /** Email copies per person per day, and desk alerts per hour: a busy day, not a flood from the mailbox. */
+  const MAILS_PER_DAY = 40;
+  const ALERTS_PER_HOUR = 30;
+
+  /** Sends the email copy to people with a verified email who haven't switched it off. Never fails the caller. */
+  async function emailCopies(items: { userId: string; dto: NotificationDTO }[]) {
+    if (!mail.sendNotice || !items.length) return;
+    const people = await db
+      .select({ id: users.id, name: users.name, email: users.email, prefs: users.prefs })
+      .from(users)
+      .where(and(inArray(users.id, [...new Set(items.map((i) => i.userId))]), isNotNull(users.emailVerifiedAt), isNull(users.deletedAt)));
+    for (const { userId, dto } of items) {
+      const p = people.find((x) => x.id === userId);
+      if (!p?.email || p.prefs.email === false || dto.kind === "offer") continue;
+      if ((await kv.incr(`rl:mail:${userId}`, 86_400)) > MAILS_PER_DAY) continue;
+      await mail.sendNotice(p.email, dto.title, `Hi ${p.name.split(" ")[0]},\n\n${dto.body}\n\nOpen Alihome: ${config.SITE_URL}${dto.href}\n\nYou can switch these emails off in your Alihome account.`);
+    }
+  }
 
   return {
     /** Writes notifications in the caller's transaction, so they exist only if the change they describe commits. */
@@ -30,6 +48,46 @@ export function createNotificationService(deps: Deps) {
     /** After commit: pushes each notification to its owner's open apps. */
     emit(items: { userId: string; dto: NotificationDTO }[]) {
       for (const i of items) realtime.toUsers([i.userId], "notification:new", i.dto);
+      void emailCopies(items).catch((err) => log.error({ err }, "Notification email failed"));
+    },
+
+    /** Emails every active admin that something is waiting on the desk. Fire and forget. */
+    alertAdmins(subject: string, text: string, path: string) {
+      void (async () => {
+        if (!mail.sendNotice || (await kv.incr("rl:admin-alerts", 3600)) > ALERTS_PER_HOUR) return;
+        const admins = await db.select({ email: users.email }).from(users).where(and(eq(users.role, "admin"), eq(users.status, "active"), isNotNull(users.emailVerifiedAt)));
+        for (const a of admins) await mail.sendNotice(a.email!, subject, `${text}\n\nOpen the admin desk: ${config.SITE_URL}${path}`);
+      })().catch((err) => log.error({ err }, "Admin alert failed"));
+    },
+
+    /**
+     * Emails people about chat messages they haven't read for 10 minutes: once per conversation until they read it.
+     * Each conversation is claimed before sending, so two servers never both email.
+     */
+    async nudgeUnread() {
+      if (!mail.sendNotice) return 0;
+      let sent = 0;
+      for (const side of ["customer", "provider"] as const) {
+        const other = side === "customer" ? "provider" : "customer";
+        const c = (n: string) => sql.raw(`t.${n}`);
+        const rows = await db.execute<{ email: string; name: string; prefs: { email?: boolean }; other: string }>(sql`
+          update threads t set ${sql.raw(`${side}_nudged_at`)} = now()
+          from users u, users o
+          where u.id = ${c(`${side}_id`)} and o.id = ${c(`${other}_id`)}
+            and ${c("last_message_at")} between now() - interval '2 days' and now() - interval '10 minutes'
+            and (${c(`${side}_nudged_at`)} is null or ${c(`${side}_nudged_at`)} < coalesce(${c(`${side}_read_at`)}, 'epoch'))
+            and exists (select 1 from messages m where m.thread_id = t.id and m.sender_id = o.id and m.kind in ('text', 'image') and m.created_at > coalesce(${c(`${side}_read_at`)}, 'epoch') and m.created_at < now() - interval '10 minutes')
+            and u.email_verified_at is not null and u.status = 'active'
+          returning u.email, u.name, u.prefs, o.name as other`);
+        for (const r of rows.rows) {
+          if (r.prefs.email === false) continue;
+          sent++;
+          await mail
+            .sendNotice(r.email, `New message from ${r.other}`, `Hi ${r.name.split(" ")[0]},\n\n${r.other} sent you a message on Alihome.\n\nRead and reply: ${config.SITE_URL}${side === "provider" ? "/provider/messages" : "/messages"}\n\nYou can switch these emails off in your Alihome account.`)
+            .catch((err) => log.error({ err }, "Unread email failed"));
+        }
+      }
+      return sent;
     },
 
     async list(user: AuthUser, before?: string, limit = 30) {

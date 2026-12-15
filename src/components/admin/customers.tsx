@@ -4,16 +4,16 @@ import { useMemo, useState } from "react";
 import { Ic } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { naira, netPaid } from "@/lib/data/view";
-import { useActions, useStore } from "@/lib/store";
+import { useAdminActions, useAdminDb, useAdminReady } from "@/lib/admin-store";
 
 type Sort = "spend" | "bookings" | "name";
 
 /** Admin customers: accounts with live booking counts and spend, plus block / unblock. */
 export function AdminCustomers() {
   const global = useAdminSearch();
-  const { state } = useStore();
-  const { setCustomerBlocked, toast } = useActions();
-  const db = state.db;
+  const db = useAdminDb();
+  const ready = useAdminReady();
+  const { setCustomerBlocked, toast } = useAdminActions();
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<Sort>("spend");
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -76,14 +76,14 @@ export function AdminCustomers() {
                 </td>
                 <td>{c.area}<div className="small">{c.state}</div></td>
                 <td>{c.phone}</td>
-                <td>{state.hydrated ? new Date(c.since).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : ""}</td>
+                <td>{ready ? new Date(c.since).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : ""}</td>
                 <td><b>{c.bookings}</b>{c.active ? <div className="small">{c.active} active</div> : null}</td>
                 <td><b>{naira(c.spend)}</b></td>
                 <td>
                   {c.blocked ? <span className="badge b-red"><i />Blocked</span> : c.complaints ? <span className="badge b-amber"><i />{c.complaints} complaint{c.complaints > 1 ? "s" : ""}</span> : <span className="badge b-teal"><i />Active</span>}
                 </td>
                 <td>
-                  <button type="button" className={`sbtn ${c.blocked ? "s" : "d"}`} onClick={() => (c.blocked ? (setCustomerBlocked(c.id, false), toast(`${c.name} can book again`)) : setConfirm(c.id))}>
+                  <button type="button" className={`sbtn ${c.blocked ? "s" : "d"}`} onClick={() => (c.blocked ? void setCustomerBlocked(c.id, false).then((ok) => ok && toast(`${c.name} can book again`)) : setConfirm(c.id))}>
                     {c.blocked ? "Unblock" : "Block"}
                   </button>
                 </td>
@@ -102,7 +102,7 @@ export function AdminCustomers() {
             </p>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
               <button type="button" className="btn o" style={{ height: 42 }} onClick={() => setConfirm(null)}>Cancel</button>
-              <button type="button" className="btn p" style={{ height: 42, background: "#D13438" }} onClick={() => { setCustomerBlocked(target.id, true); setConfirm(null); toast(`${target.name} is blocked from new requests`); }}>Block customer</button>
+              <button type="button" className="btn p" style={{ height: 42, background: "#D13438" }} onClick={() => { void setCustomerBlocked(target.id, true).then((ok) => ok && toast(`${target.name} is blocked from new requests`)); setConfirm(null); }}>Block customer</button>
             </div>
           </div>
         </div>

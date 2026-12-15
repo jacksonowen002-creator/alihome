@@ -10,7 +10,7 @@ const text = (max: number) => z.string().trim().max(max);
 export const requestBody = z.object({
   listingSlug: z.string().regex(/^[a-z0-9-]{1,80}$/),
   description: text(2000).min(10, "Describe the job in a sentence or two"),
-  photos: z.array(z.string().url().max(500)).max(6).default([]),
+  photos: z.array(z.string().min(1).max(500)).max(6).default([]),
   addressId: z.string().uuid(),
   date: z.string().datetime({ offset: true }),
 });
@@ -52,8 +52,8 @@ export async function bookingRoutes(app: FastifyInstance, bookings: BookingServi
 
   app.post("/v1/bookings/:id/quotation/respond", async (req, reply) => {
     const user = requireUser(req, "customer");
-    const { accept, addressId } = parse(z.object({ accept: z.boolean(), addressId: z.string().uuid().optional() }), req.body);
-    return noStore(reply).send({ booking: await bookings.respond(user, parse(idParam, req.params).id, accept, addressId) });
+    const { accept, addressId, quotationRef } = parse(z.object({ accept: z.boolean(), addressId: z.string().uuid().optional(), quotationRef: z.string().max(20).optional() }), req.body);
+    return noStore(reply).send({ booking: await bookings.respond(user, parse(idParam, req.params).id, accept, addressId, quotationRef) });
   });
 
   // An offer sent from a chat, without a request first.
@@ -82,9 +82,22 @@ export async function bookingRoutes(app: FastifyInstance, bookings: BookingServi
     });
   }
 
+  // Customer or provider, before the job starts. A paid booking is refunded in full either way.
   app.post("/v1/bookings/:id/cancel", async (req, reply) => {
-    const user = requireUser(req, "customer");
-    const { reason } = parse(z.object({ reason: text(300).min(3, "Tell the provider why") }), req.body);
+    const user = requireUser(req, "customer", "provider");
+    const { reason } = parse(z.object({ reason: text(300).min(3, "Tell them why") }), req.body);
     return noStore(reply).send({ booking: await bookings.cancel(user, parse(idParam, req.params).id, reason) });
+  });
+
+  // A new start time for a booked job: one side proposes, the other accepts. The proposer can take it back.
+  app.post("/v1/bookings/:id/reschedule", async (req, reply) => {
+    const user = requireUser(req, "customer", "provider");
+    const input = parse(z.object({ date: z.string().datetime({ offset: true }), note: text(200).default("") }), req.body);
+    return noStore(reply).send({ booking: await bookings.reschedule(user, parse(idParam, req.params).id, input) });
+  });
+  app.post("/v1/bookings/:id/reschedule/respond", async (req, reply) => {
+    const user = requireUser(req, "customer", "provider");
+    const { accept } = parse(z.object({ accept: z.boolean() }), req.body);
+    return noStore(reply).send({ booking: await bookings.answerReschedule(user, parse(idParam, req.params).id, accept) });
   });
 }

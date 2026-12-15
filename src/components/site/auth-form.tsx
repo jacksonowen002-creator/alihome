@@ -276,7 +276,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
             {agree ? <Ic n="check" s={14} c="#FFFFFF" w={2.4} /> : null}
           </span>
           <span className="small" style={{ fontSize: 13 }}>
-            I agree to Alihome&apos;s <b style={{ color: "#00A896" }}>Terms</b> and <b style={{ color: "#00A896" }}>Privacy Policy</b>
+            I agree to Alihome&apos;s <a href="/terms" target="_blank" style={{ color: "#00877A", fontWeight: 700 }}>Terms</a> and <a href="/privacy" target="_blank" style={{ color: "#00877A", fontWeight: 700 }}>Privacy Policy</a>
           </span>
         </label>
         {errors.agree ? <p className="err-text">{errors.agree}</p> : null}

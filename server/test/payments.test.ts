@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../src/config.js";
 import { fakePaystack, PAYSTACK_KEY } from "./fake-paystack.js";
 import { createProvider, next, resetDb, sql, startServer } from "./helpers.js";
@@ -27,7 +27,7 @@ beforeEach(async () => {
   await createProvider();
   ada = await s.signIn("08034127790", "customer", "Ada Okafor");
   emeka = await s.signIn("08125560193", "provider");
-  await sql("insert into listings (slug, provider_id, title, category, live) values ('deep-home-cleaning', $1, 'Deep home cleaning', 'Cleaning', true)", [emeka.user.id]);
+  await sql("insert into listings (slug, provider_id, title, category, live, status, reviewed_at) values ('deep-home-cleaning', $1, 'Deep home cleaning', 'Cleaning', true, 'live', now())", [emeka.user.id]);
 });
 afterEach(() => s.close());
 
@@ -172,8 +172,11 @@ describe("refunds", () => {
     const reference = await paid(b.id);
     ps.state.failRefunds = true;
     await act(b.id, "cancel", ada.token, { reason: "Travelling that week" });
-    await s.payments.flushRefunds();
-    expect((await sql("select refund_state, refund_attempts from payments where reference = $1", [reference]))[0]).toMatchObject({ refund_state: "pending" });
+    // The cancel starts sending it by itself; wait for that try to fail.
+    await vi.waitFor(async () => {
+      await s.payments.flushRefunds();
+      expect((await sql("select refund_state, refund_attempts from payments where reference = $1", [reference]))[0]).toMatchObject({ refund_state: "pending" });
+    });
     ps.state.failRefunds = false;
     // Several sweeps at once (two servers, or a cancel and the timer) still send it once.
     await Promise.all(Array.from({ length: 5 }, () => s.payments.flushRefunds()));

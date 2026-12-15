@@ -5,10 +5,24 @@ import type { NextConfig } from "next";
  * to the site's own (HTTPS) address: no mixed content, no CORS, and the sign-in cookie stays first-party.
  * On Vercel it defaults to the staging API; locally set API_ORIGIN (and NEXT_PUBLIC_API_MODE=live) to use one.
  */
-const STAGING_API = "http://200.234.46.77:4100";
-const API_ORIGIN = process.env.API_ORIGIN || (process.env.VERCEL ? STAGING_API : "");
+import { API_ORIGIN } from "./src/lib/api-origin";
 /** live = real accounts and data from the API; anything else = the built-in demo data. */
 const API_MODE = process.env.NEXT_PUBLIC_API_MODE || (API_ORIGIN ? "live" : "demo");
+
+/** Only the site's own code runs here, and no other site can frame it. Inline scripts are Next.js's own. */
+const CSP = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' ws: wss:",
+  "frame-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join("; ");
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -39,6 +53,8 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
+      // The API docs page brings its own policy.
+      { source: "/((?!docs).*)", headers: [{ key: "Content-Security-Policy", value: CSP }] },
       {
         source: "/(design|brand|fonts)/:path*",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],

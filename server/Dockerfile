@@ -14,6 +14,9 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 COPY migrations ./migrations
+# Photos: the compose file mounts a volume here; a new volume takes this folder's owner.
+RUN mkdir -p /app/uploads && chown node:node /app/uploads
+ENV UPLOAD_DIR=/app/uploads
 # Runs as the unprivileged "node" user; the compose file also makes the filesystem read-only.
 USER node
 EXPOSE 4000

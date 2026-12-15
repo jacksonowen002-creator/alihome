@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Star } from "@/components/design/glyphs";
 import { ConfirmRelease } from "@/components/design/confirm-release";
 import { DisputeCard } from "@/components/design/dispute-card";
+import { RescheduleCard } from "@/components/design/job-changes";
 import { Ic } from "@/components/design/ic";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, reportHref } from "@/lib/policy";
 import { Photo } from "@/components/design/photo";
@@ -82,7 +83,7 @@ export function Bookings({ initialId }: { initialId?: string }) {
 }
 
 function Detail({ b }: { b: Booking }) {
-  const { cancel, review, toast } = useActions();
+  const { review, toast } = useActions();
   const p = getProvider(b.providerId);
   const st = CUSTOMER_STATUS[b.status];
   const steps = timeline(b);
@@ -131,6 +132,7 @@ function Detail({ b }: { b: Booking }) {
             <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{paymentLine(b)}</b></div>
           </div>
           <DisputeCard key={b.id} b={b} role="customer" />
+          <RescheduleCard key={`r${b.id}`} b={b} role="customer" />
           {b.status === "in_progress" ? <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>{autoReleaseAt(b) ? `Confirm or open a dispute by ${fmtDayTime(autoReleaseAt(b)!)}. After that the payment is released automatically.` : HOLD_RULE}</span></div> : null}
           {["awaiting_payment", "scheduled"].includes(b.status) ? (
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
@@ -155,7 +157,7 @@ function Detail({ b }: { b: Booking }) {
       <div className="hr" />
       <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
         {["requested", "quoted", "awaiting_payment", "scheduled"].includes(b.status) ? (
-          <button type="button" style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#D13438" }} onClick={() => { cancel(b.id, "Cancelled from My bookings"); toast(b.payment ? `Booking cancelled. ${naira(b.payment.amount)} will be refunded.` : "Booking cancelled. Nothing was charged."); }}>Cancel booking</button>
+          <Link href={`/help?booking=${b.id}&tab=cancel`} style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#D13438" }}>Cancel booking</Link>
         ) : null}
         <Link href={`/help?booking=${b.id}`} style={{ font: "600 14px/20px Plus Jakarta Sans", color: "#6B7A90" }}>{canDispute(b) ? "Not happy? Open a dispute" : "Report a problem"}</Link>
         <div style={{ marginLeft: "auto", width: 300 }}>

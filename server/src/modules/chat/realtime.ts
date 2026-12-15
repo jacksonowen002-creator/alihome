@@ -37,7 +37,9 @@ export function attachRealtime(server: HttpServer, deps: Deps, chat: ChatService
     try {
       const token = (socket.handshake.auth as { token?: unknown })?.token;
       if (typeof token !== "string") throw new Error("no token");
-      socket.data.user = await tokens.verify(token);
+      const user = await tokens.verify(token);
+      if (await deps.sessions.revoked(user)) throw new Error("revoked");
+      socket.data.user = user;
       next();
     } catch {
       next(new Error("unauthorized"));
@@ -86,6 +88,7 @@ export function attachRealtime(server: HttpServer, deps: Deps, chat: ChatService
     handle("thread:read", async (p) => chat.markRead(user, parse(threadOnly, p).threadId));
   });
 
+  deps.sessions.disconnect = (id) => void io.in(`u:${id}`).disconnectSockets(true);
   deps.realtime.toUsers = (ids, event, data) => {
     io.to([...new Set(ids)].map((i) => `u:${i}`)).emit(event, data);
   };

@@ -11,8 +11,8 @@ import { LIVE } from "@/lib/mode";
 
 export { LIVE };
 
-export type Role = "customer" | "provider";
-export type ApiUser = { id: string; role: Role; name: string; phone: string | null; email: string | null; avatarUrl: string | null };
+export type Role = "customer" | "provider" | "admin";
+export type ApiUser = { id: string; role: Role; name: string; phone: string | null; email: string | null; avatarUrl: string | null; prefs?: { email: boolean; offers: boolean }; available?: boolean; days?: boolean[]; since?: string };
 
 export class ApiError extends Error {
   constructor(
@@ -38,6 +38,16 @@ export function onSession(fn: (role: Role, user: ApiUser | null) => void) {
 const emit = (role: Role, user: ApiUser | null) => listeners.forEach((fn) => fn(role, user));
 
 export const sessionUser = (role: Role) => sessions[role]?.user ?? null;
+/** After a profile change: the next sync shows the saved account. */
+export function setSessionUser(role: Role, user: ApiUser) {
+  const s = sessions[role];
+  if (s) s.user = user;
+}
+/** The server already ended the session (signed out everywhere, account deleted). */
+export function dropSession(role: Role) {
+  delete sessions[role];
+  emit(role, null);
+}
 
 function keep(role: Role, body: { accessToken: string; accessTokenExpiresAt: string; user: ApiUser }) {
   sessions[role] = { token: body.accessToken, expiresAt: new Date(body.accessTokenExpiresAt).getTime(), user: body.user };
@@ -46,16 +56,17 @@ function keep(role: Role, body: { accessToken: string; accessTokenExpiresAt: str
 
 async function raw(method: string, path: string, body?: unknown, token?: string) {
   let res: Response;
+  const photo = body instanceof Blob;
   try {
     res = await fetch(path, {
       method,
       credentials: "same-origin",
       headers: {
         "x-requested-with": "alihome",
-        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(body !== undefined ? { "content-type": photo ? body.type : "application/json" } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: photo ? body : body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new ApiError(0, "offline", "Can't reach Alihome. Check your connection and try again.");
@@ -103,7 +114,7 @@ export function refresh(role: Role): Promise<Session | null> {
 }
 
 /** Calls the API as the given role, refreshing the access token when it is about to expire or was rejected. */
-export async function api<T = unknown>(role: Role | null, method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+export async function api<T = unknown>(role: Role | null, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   if (!role) return (await raw(method, path, body)) as T;
   let s = sessions[role];
   if (!s || s.expiresAt - Date.now() < 30_000) s = (await refresh(role)) ?? undefined;
@@ -116,6 +127,36 @@ export async function api<T = unknown>(role: Role | null, method: "GET" | "POST"
     if (!again) throw e;
     return (await raw(method, path, body, again.token)) as T;
   }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+function toBlob(dataUrl: string) {
+  const [head = "", data = ""] = dataUrl.split(",");
+  return new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: /data:([^;]+)/.exec(head)?.[1] ?? "image/jpeg" });
+}
+
+/**
+ * Uploads picked photos (data URLs) and returns their links; links that are already uploaded pass through. One at a
+ * time, and a busy server is asked again, so a slow connection doesn't lose a photo.
+ */
+export async function uploadPhotos(role: Role, photos: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const p of photos) {
+    if (!p.startsWith("data:")) {
+      out.push(p);
+      continue;
+    }
+    for (let i = 0; ; i++) {
+      try {
+        out.push((await api<{ url: string }>(role, "POST", "/v1/uploads", toBlob(p))).url);
+        break;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 503) || i >= 4) throw e;
+        await wait(400 * (i + 1));
+      }
+    }
+  }
+  return out;
 }
 
 /** The current access token (for the realtime connection). */

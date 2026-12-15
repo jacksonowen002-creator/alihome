@@ -13,9 +13,20 @@ import { openApiDocument } from "./docs.js";
 import type { Deps } from "./deps.js";
 import { Cache } from "./lib/cache.js";
 import { HttpError } from "./lib/errors.js";
-import { clientIp } from "./lib/http.js";
+import { clientIp, requireUser } from "./lib/http.js";
 import { createRedis, MemoryKV, RedisKV } from "./lib/kv.js";
+import { unauthorized } from "./lib/errors.js";
+import { Sessions } from "./lib/sessions.js";
+import { fileRoutes } from "./modules/files/routes.js";
+import { createFileService } from "./modules/files/service.js";
+import { listingRoutes } from "./modules/listings/routes.js";
+import { createListingService } from "./modules/listings/service.js";
+import { supportRoutes } from "./modules/support/routes.js";
+import { createSupportService } from "./modules/support/service.js";
+import { adminRoutes } from "./modules/admin/routes.js";
+import { createAdminService } from "./modules/admin/service.js";
 import { authRoutes } from "./modules/auth/routes.js";
+import { createAuthService } from "./modules/auth/service.js";
 import { createSms, type SmsSender } from "./modules/auth/sms.js";
 import { createMail, type MailSender } from "./modules/auth/mail.js";
 import { createTokenService } from "./modules/auth/tokens.js";
@@ -29,7 +40,7 @@ import { meRoutes } from "./modules/me/routes.js";
 import { createPaystack, type Paystack } from "./modules/payments/paystack.js";
 import { paymentRoutes } from "./modules/payments/routes.js";
 import { createPaymentService } from "./modules/payments/service.js";
-import { startJobs } from "./jobs.js";
+import { createHousekeeping, startJobs } from "./jobs.js";
 import { feedbackRoutes } from "./modules/feedback/routes.js";
 import { createFeedbackService } from "./modules/feedback/service.js";
 import { notificationRoutes } from "./modules/notifications/routes.js";
@@ -72,6 +83,8 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
     mail: overrides.mail ?? createMail(config, app.log),
     tokens: createTokenService(config),
     realtime: { toUsers: () => undefined },
+    sessions: new Sessions(kv, config),
+    files: createFileService({ db, kv, config, log: app.log }),
     log: app.log,
   };
 
@@ -84,7 +97,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   await app.register(cors, {
     origin: config.corsOrigins,
     credentials: true,
-    methods: ["GET", "POST", "PATCH", "DELETE"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     allowedHeaders: ["authorization", "content-type", "x-requested-with", "x-request-id"],
     maxAge: 600,
   });
@@ -104,7 +117,16 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   // Reads the bearer token if present. Routes decide whether they need it (requireUser).
   app.addHook("onRequest", async (req) => {
     const h = req.headers.authorization;
-    if (h?.startsWith("Bearer ")) req.user = await deps.tokens.verify(h.slice(7));
+    if (!h?.startsWith("Bearer ")) return;
+    const user = await deps.tokens.verify(h.slice(7));
+    // Suspended, deleted or signed out everywhere: tokens from before that stop working at once.
+    if (await deps.sessions.revoked(user)) throw unauthorized();
+    req.user = user;
+  });
+
+  // The whole desk is checked here too, so a new admin route can't be left open by mistake.
+  app.addHook("onRequest", async (req) => {
+    if (req.routeOptions.url?.startsWith("/v1/admin/")) requireUser(req, "admin");
   });
 
   app.setErrorHandler((err, req, reply) => {
@@ -142,20 +164,29 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   });
 
   const chat = createChatService(deps);
-  await authRoutes(app, deps);
+  const auth = createAuthService(deps);
+  await authRoutes(app, deps, auth);
+  await fileRoutes(app, deps);
   await chatRoutes(app, deps, chat);
   await catalogRoutes(app, deps);
-  await meRoutes(app, deps);
-  const payments = createPaymentService(deps, overrides.paystack ?? createPaystack(config, app.log));
+  await meRoutes(app, deps, auth);
   const notes = createNotificationService(deps);
+  const payments = createPaymentService(deps, overrides.paystack ?? createPaystack(config, app.log), notes);
   const bookings = createBookingService(deps, chat, payments, notes);
-  const feedback = createFeedbackService(deps, bookings);
+  const feedback = createFeedbackService(deps, bookings, notes);
   payments.attach(bookings);
   await bookingRoutes(app, bookings);
   await paymentRoutes(app, payments);
   await feedbackRoutes(app, feedback);
   await notificationRoutes(app, notes);
-  const stopJobs = startJobs(deps, bookings, payments);
+  const listings = createListingService(deps, notes);
+  await listingRoutes(app, listings);
+  const support = createSupportService(deps, notes);
+  await supportRoutes(app, deps, support);
+  const admin = createAdminService(deps, notes);
+  await adminRoutes(app, deps, { admin, bookings, feedback, chat, payments, listings, support });
+  const housekeeping = createHousekeeping(deps);
+  const stopJobs = startJobs(deps, { bookings, payments, feedback, notes, housekeeping });
 
   const io = attachRealtime(app.server, deps, chat, redis);
   app.addHook("onClose", async () => {
@@ -165,5 +196,5 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
     await pool.end();
   });
 
-  return { app, deps, bookings, payments, feedback, routes };
+  return { app, deps, bookings, payments, feedback, admin, notes, housekeeping, routes };
 }

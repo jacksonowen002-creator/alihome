@@ -1,5 +1,6 @@
 "use client";
 
+import { Photo } from "@/components/design/photo";
 import { initials } from "@/lib/data/view";
 import { LIVE } from "@/lib/api/client";
 import Link from "next/link";
@@ -49,7 +50,7 @@ const MENU: [string, string, IconName][] = [
   ["/provider", "Provider app", "briefcase"],
 ];
 
-function UserMenu({ name }: { name: string }) {
+function UserMenu({ name, avatar }: { name: string; avatar?: string }) {
   const { signOut, toast } = useActions();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -77,7 +78,7 @@ function UserMenu({ name }: { name: string }) {
         onClick={() => setOpen((v) => !v)}
         style={{ display: "flex", gap: 10, alignItems: "center", padding: "4px 14px 4px 4px", border: "1px solid #E6EBF1", borderRadius: 999, background: "#fff" }}
       >
-        {LIVE ? <span className="avs" style={{ width: 36, height: 36, display: "grid", placeItems: "center", background: "#E6F6F4", color: "#00877A", fontWeight: 700, fontSize: 13 }} aria-hidden="true">{initials(name || "?")}</span> : <span className="avs" style={{ width: 36, height: 36, backgroundImage: "url(/design/cust_ada.jpg)" }} aria-hidden="true" />}
+        {avatar ? <Photo src={avatar} alt="" className="avs" style={{ width: 36, height: 36 }} sizes="36px" /> : LIVE ? <span className="avs" style={{ width: 36, height: 36, display: "grid", placeItems: "center", background: "#E6F6F4", color: "#00877A", fontWeight: 700, fontSize: 13 }} aria-hidden="true">{initials(name || "?")}</span> : <span className="avs" style={{ width: 36, height: 36, backgroundImage: "url(/design/cust_ada.jpg)" }} aria-hidden="true" />}
         <b style={{ font: "600 14px/20px Plus Jakarta Sans" }}>{name.split(" ")[0]}</b>
         <Ic n="chevronDown" s={16} c="#6B7A90" />
       </button>
@@ -155,7 +156,7 @@ export function SiteNav() {
             <Link href="/messages" className="cbtn" aria-label="Messages">
               <Ic n="chat" s={20} c="#0B1F3A" />
             </Link>
-            <UserMenu name={me.name} />
+            <UserMenu name={me.name} avatar={me.avatar} />
           </>
         ) : (
           <>

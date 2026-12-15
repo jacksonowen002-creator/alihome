@@ -39,7 +39,8 @@ export function Photo({
         fill
         sizes={sizes}
         priority={priority}
-        unoptimized={src.startsWith("data:") || src.startsWith("blob:")}
+        // Uploaded photos (/v1/files) are already resized WebP served by the API.
+        unoptimized={src.startsWith("data:") || src.startsWith("blob:") || src.startsWith("/v1/")}
         style={{ objectFit: "cover", objectPosition: position ?? (avatar ? "center top" : "center"), zIndex: -1 }}
       />
       {children}

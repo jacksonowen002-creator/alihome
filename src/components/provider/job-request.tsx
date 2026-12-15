@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { DisputeCard } from "@/components/design/dispute-card";
+import { DisputeCard, EvidencePhotos } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
+import { CancelJob, RescheduleCard } from "@/components/design/job-changes";
 import { Ic } from "@/components/design/ic";
 import { CustAvatar } from "@/components/provider/dashboard";
 import { RemindPay } from "@/components/provider/remind-pay";
 import { PageHead } from "@/components/provider/provider-shell";
-import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, customerOf, fmtClock, fmtDay, fmtTime, joinDateTime, naira, threadId } from "@/lib/data/view";
+import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, customerOf, jobDate, fmtClock, fmtDay, fmtTime, joinDateTime, naira, threadId } from "@/lib/data/view";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { PRO, useActions, useStore } from "@/lib/store";
 
@@ -33,14 +34,18 @@ export function JobRequest() {
   const [validity, setValidity] = useState(48);
   const [reply, setReply] = useState("");
   const [err, setErr] = useState("");
+  const [revising, setRevising] = useState(false);
   useEffect(() => {
     if (!b) return;
     const d = new Date(b.date) > new Date() ? new Date(b.date) : new Date(Date.now() + 864e5);
     setDate(d.toLocaleDateString("en-CA"));
     setTime(`${String(new Date(b.date).getHours()).padStart(2, "0")}:${String(new Date(b.date).getMinutes()).padStart(2, "0")}`);
-    setAmount("");
-    setNotes("");
+    // A sent quotation opens with its own figures when it is changed.
+    const sent = b.status === "quoted" ? b.quotation : undefined;
+    setAmount(sent ? sent.amount.toLocaleString("en-NG") : "");
+    setNotes(sent?.notes ?? "");
     setErr("");
+    setRevising(false);
   }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!state.hydrated) return <div style={{ height: 700 }} />;
@@ -60,16 +65,18 @@ export function JobRequest() {
   const msgs = db.messages.filter((m) => m.threadId === tId && m.kind !== "quote").slice(-4);
   const value = Number(amount.replace(/\D/g, "")) || 0;
   const fee = Math.round(value * COMMISSION);
-  const canQuote = b.status === "requested";
+  const revise = revising && b.status === "quoted";
+  const canQuote = b.status === "requested" || revise;
   const st = PROVIDER_STATUS[b.status];
 
-  function send(e: React.FormEvent) {
+  async function send(e: React.FormEvent) {
     e.preventDefault();
     if (!b) return;
     if (value < 1000) return setErr("Enter the job amount (at least ₦1,000).");
     if (!date) return setErr("Pick the job date.");
     const [h, m] = time.split(":").map(Number);
-    sendQuotation(b.id, { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`), notes: notes.trim(), validHours: validity });
+    const saved = await sendQuotation(b.id, { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`), notes: notes.trim(), validHours: validity });
+    if (!saved) return;
     toast(`Quotation of ${naira(value)} sent to ${c.name}`);
     router.push("/provider");
   }
@@ -94,14 +101,12 @@ export function JobRequest() {
                 <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>{c.name}</b>
                 <div className="small" style={{ fontSize: 13 }}>{b.title} · {b.address.line}</div>
               </div>
-              <span className={`badge ${st.badge}`}><i />{canQuote ? "New request" : st.label}</span>
+              <span className={`badge ${st.badge}`}><i />{b.status === "requested" ? "New request" : st.label}</span>
               <Link href={`/provider/messages?with=${c.id}`} className="btn o" style={{ height: 40 }}><Ic n="chat" s={16} c="#0B1F3A" />Chat</Link>
             </div>
             <p className="p" style={{ fontSize: 14, color: "#3B4A60" }}>{b.description}</p>
             {b.photos.length ? (
-              <div style={{ display: "flex", gap: 12 }}>
-                {b.photos.map((src, i) => <div key={i} className="thumb" role="img" aria-label={`Customer photo ${i + 1}`} style={{ width: 150, height: 110, backgroundImage: `url(${src})` }} />)}
-              </div>
+              <EvidencePhotos list={b.photos} size={110} />
             ) : null}
             <div style={{ display: "flex", gap: 28 }}>
               <div className="r" style={{ fontSize: 13 }}><Ic n="calendar" s={16} c="#6B7A90" />Preferred: {fmtDay(b.date)}</div>
@@ -115,7 +120,7 @@ export function JobRequest() {
             {msgs.length === 0 ? <p className="small">No messages yet.</p> : null}
             {msgs.map((m) => (
               <div key={m.id} style={m.from === "provider" ? { display: "flex", flexDirection: "column", alignItems: "flex-end" } : undefined}>
-                {m.kind === "image" ? <div className="ph" style={{ width: 160, height: 110, borderRadius: 14, backgroundImage: `url(${m.src})` }} /> : <div className={`bub ${m.from === "provider" ? "out" : "in"}`} style={{ maxWidth: 520 }}>{m.text}</div>}
+                {m.kind === "image" ? <EvidencePhotos list={m.src ? [m.src] : []} size={120} /> : <div className={`bub ${m.from === "provider" ? "out" : "in"}`} style={{ maxWidth: 520 }}>{m.text}</div>}
                 <div className="btime">{fmtClock(m.at)}</div>
               </div>
             ))}
@@ -131,7 +136,7 @@ export function JobRequest() {
 
         {canQuote ? (
           <form className="wcard shadow" style={{ width: 420, flex: "none", padding: 28, display: "flex", flexDirection: "column", gap: 16 }} onSubmit={send} noValidate aria-labelledby="q-h">
-            <h2 id="q-h" className="h2" style={{ fontSize: 20 }}>Send official quotation</h2>
+            <h2 id="q-h" className="h2" style={{ fontSize: 20 }}>{revise ? "Change your quotation" : "Send official quotation"}</h2>
             <div>
               <label className="lbl" htmlFor="q-amt">Amount</label>
               <div className={`inp${err && value < 1000 ? " err" : ""}`} style={{ font: "800 22px/28px Plus Jakarta Sans", height: 58 }}>
@@ -169,8 +174,8 @@ export function JobRequest() {
               <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(value - fee)}</b></div>
             </div>
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
-            <button type="submit" className="btn p l pbtn"><Ic n="send" s={18} c="#FFFFFF" />Send quotation</button>
-            <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline request</button>
+            <button type="submit" className="btn p l pbtn"><Ic n="send" s={18} c="#FFFFFF" />{revise ? "Send new quotation" : "Send quotation"}</button>
+            {revise ? <button type="button" className="btn o" onClick={() => setRevising(false)}>Keep the old one</button> : <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline request</button>}
           </form>
         ) : (
           <aside className="wcard shadow" style={{ width: 420, flex: "none", padding: 28, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -179,17 +184,20 @@ export function JobRequest() {
               <>
                 <div className="kv" style={{ fontSize: 13 }}><span>Customer pays</span><b>{naira(b.quotation.amount)}</b></div>
                 <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(b.quotation.amount * 0.9)}</b></div>
-                <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(b.quotation.date)} · {fmtTime(b.quotation.date)}</b></div>
+                <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(jobDate(b))} · {fmtTime(jobDate(b))}</b></div>
                 <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${st.badge}`}><i />{b.status === "in_progress" && b.providerDoneAt ? "Done · awaiting customer" : st.label}</span></div>
               </>
             ) : <p className="p">This request was {b.status}.</p>}
             {b.payment ? <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment.status === "held" ? "Held by Alihome" : b.payment.status === "released" ? "Released to your wallet" : "Refunded to customer"}</b></div> : null}
             {autoReleaseAt(b) ? <div className="kv" style={{ fontSize: 13 }}><span>Released by</span><b>{fmtDay(autoReleaseAt(b)!)} · {fmtTime(autoReleaseAt(b)!)}</b></div> : null}
             <DisputeCard key={b.id} b={b} role="provider" />
+            {b.status === "quoted" ? <button type="button" className="btn o l" onClick={() => setRevising(true)}><Ic n="edit" s={16} c="#0B1F3A" />Change quotation</button> : null}
+            <RescheduleCard key={`r${b.id}`} b={b} role="provider" />
             {b.status === "scheduled" ? <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started. The customer has been notified."); }}>Start job</button> : null}
             {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer checks and releases the payment."); }}>Mark as done</button> : null}
             {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             <RemindPay b={b} large />
+            <CancelJob key={`c${b.id}`} b={b} />
             <Link href="/provider/jobs" className="btn o l">All jobs</Link>
           </aside>
         )}

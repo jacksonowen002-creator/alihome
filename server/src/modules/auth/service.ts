@@ -21,12 +21,26 @@ const label = (t: Target) => (t.phone ? { phone: maskPhone(t.phone) } : { email:
 /** Codes, throttles and accounts are keyed by this. Emails can't contain ":" in the local-part we accept, phones never do. */
 const keyOf = (t: Target) => (t.phone ? t.phone : `email:${t.email}`);
 
-export type PublicUser = { id: string; role: Role; name: string; phone: string | null; email: string | null; avatarUrl: string | null };
-const toPublic = (u: typeof users.$inferSelect): PublicUser => ({ id: u.id, role: u.role, name: u.name, phone: u.phone, email: u.email, avatarUrl: u.avatarUrl });
+export type PublicUser = { id: string; role: Role; name: string; phone: string | null; email: string | null; avatarUrl: string | null; prefs: { email: boolean; offers: boolean }; available: boolean; days: boolean[]; since: string };
+export const toPublic = (u: typeof users.$inferSelect): PublicUser => ({
+  id: u.id,
+  role: u.role,
+  name: u.name,
+  phone: u.phone,
+  email: u.email,
+  avatarUrl: u.avatarUrl,
+  prefs: { email: u.prefs.email !== false, offers: u.prefs.offers !== false },
+  available: u.available,
+  days: u.prefs.days ?? [true, true, true, true, true, true, true],
+  since: u.createdAt.toISOString(),
+});
+
+const REFRESH_GRACE_MS = 60_000;
 
 export function createAuthService(deps: Deps) {
   const { db, kv, config, sms, mail, tokens, log } = deps;
-  const hashCode = (t: Target, role: Role, code: string) => keyedHash(config.HASH_PEPPER, "otp", keyOf(t), role, code);
+  /** `subject` ties a code to what it was asked for: signing in, or changing one account's phone or email. */
+  const hashCode = (t: Target, role: Role, code: string, subject = "") => keyedHash(config.HASH_PEPPER, "otp", keyOf(t), role, ...(subject ? [subject] : []), code);
   const codeFor = (t: Target) => (t.phone ? eq(otpCodes.phone, t.phone) : eq(otpCodes.email, t.email!));
   /** A phone account, or an account whose email was verified (an email typed at checkout doesn't sign anyone in). */
   const userFor = (t: Target, role: Role) =>
@@ -43,74 +57,123 @@ export function createAuthService(deps: Deps) {
     }
   }
 
-  async function issueSession(user: typeof users.$inferSelect, userAgent: string | undefined, familyId: string = randomUUID()) {
+  async function issueSession(user: typeof users.$inferSelect, userAgent: string | undefined, familyId: string = randomUUID(), until?: Date) {
     const refresh = opaqueToken();
-    const expiresAt = new Date(Date.now() + config.REFRESH_TOKEN_TTL_DAYS * 86_400_000);
+    // The admin desk keeps short sessions: sign in again ADMIN_SESSION_HOURS after signing in, however active.
+    const expiresAt = until ?? new Date(Date.now() + (user.role === "admin" ? config.ADMIN_SESSION_HOURS * 3_600_000 : config.REFRESH_TOKEN_TTL_DAYS * 86_400_000));
     await db.insert(refreshTokens).values({ userId: user.id, familyId, tokenHash: hashToken(refresh), expiresAt, userAgent: userAgent?.slice(0, 200) });
     const access = await tokens.sign({ id: user.id, role: user.role });
     return { user: toPublic(user), accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: refresh, refreshTokenExpiresAt: expiresAt };
   }
 
+  const expired = () => new HttpError(400, "code_expired", "This code has expired or a newer one was sent. Tap Resend to get a new code.");
+
+  /** Says so when the server can't send to this target yet, instead of a code that never arrives. */
+  function assertCanSend(t: Target) {
+    if (config.APP_ENV !== "staging") return;
+    if (t.phone && config.SMS_PROVIDER === "console") throw new HttpError(503, "sms_unavailable", "Codes by SMS aren't switched on yet. Please use your email.");
+    if (t.email && config.MAIL_PROVIDER === "console") throw new HttpError(503, "email_unavailable", "Codes by email are being set up. Please try again later.");
+  }
+
+  /** Stores a code; only the newest one works. */
+  const storeCode = (t: Target, role: Role, codeHash: string) =>
+    db.transaction(async (tx) => {
+      await tx.update(otpCodes).set({ consumedAt: new Date() }).where(and(codeFor(t), eq(otpCodes.role, role), isNull(otpCodes.consumedAt)));
+      await tx.insert(otpCodes).values({ phone: t.phone ?? null, email: t.email ?? null, role, codeHash, expiresAt: new Date(Date.now() + OTP_TTL_MS) });
+    });
+
+  /** Checks a code against the newest one, counting the try. Returns its row id (not used up yet). */
+  async function matchCode(t: Target, role: Role, code: string, subject = "") {
+    const locked = () => new HttpError(400, "code_locked", "Too many wrong tries. Tap Resend to get a new code.");
+    const row = await db.query.otpCodes.findFirst({
+      where: and(codeFor(t), eq(otpCodes.role, role), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date())),
+      orderBy: desc(otpCodes.createdAt),
+    });
+    if (!row) throw expired();
+    // Count the attempt atomically before comparing, so parallel guesses can't exceed the limit.
+    const counted = await db
+      .update(otpCodes)
+      .set({ attempts: sql`${otpCodes.attempts} + 1` })
+      .where(and(eq(otpCodes.id, row.id), isNull(otpCodes.consumedAt), lt(otpCodes.attempts, OTP_MAX_ATTEMPTS)))
+      .returning({ attempts: otpCodes.attempts });
+    if (!counted.length) throw locked();
+    if (!sameHash(row.codeHash, hashCode(t, role, code, subject))) {
+      const left = OTP_MAX_ATTEMPTS - counted[0]!.attempts;
+      if (left <= 0) throw locked();
+      throw new HttpError(400, "code_wrong", `That code isn't right. Check the latest code we sent: ${left} ${left === 1 ? "try" : "tries"} left.`, { triesLeft: left });
+    }
+    return row.id;
+  }
+
+  /** Uses the code up: two parallel requests with the same code can't both pass. */
+  async function useCode(id: string) {
+    const used = await db.update(otpCodes).set({ consumedAt: new Date() }).where(and(eq(otpCodes.id, id), isNull(otpCodes.consumedAt))).returning({ id: otpCodes.id });
+    if (!used.length) throw expired();
+  }
+
   return {
+    /** A signed-in person adds or changes their phone or email: the code goes to the new one. */
+    async requestContact(user: { id: string; role: Role }, t: Target) {
+      assertCanSend(t);
+      await throttle(t, user.role);
+      const code = otpCode();
+      await storeCode(t, user.role, hashCode(t, user.role, code, `contact:${user.id}`));
+      if (t.phone) await sms.sendOtp(t.phone, code);
+      else await mail.sendOtp(t.email!, code);
+    },
+
+    async verifyContact(user: { id: string; role: Role }, t: Target, code: string) {
+      await useCode(await matchCode(t, user.role, code, `contact:${user.id}`));
+      // Told only after proving the phone or email is theirs, so this can't be used to look up accounts.
+      const taken = await userFor(t, user.role);
+      if (taken && taken.id !== user.id) throw new HttpError(409, "conflict", `Another account already uses this ${t.phone ? "number" : "email"}.`);
+      const before = await db.query.users.findFirst({ where: eq(users.id, user.id) });
+      const [u] = await db
+        .update(users)
+        .set({ ...(t.phone ? { phone: t.phone } : { email: t.email!, emailVerifiedAt: new Date() }), updatedAt: new Date() })
+        .where(eq(users.id, user.id))
+        .returning();
+      if (!u) throw unauthorized();
+      // A warning to the old email, in case someone else is using the account.
+      if (before?.email && before.emailVerifiedAt && (t.phone || before.email !== t.email))
+        void mail
+          .sendNotice?.(before.email, "Your Alihome sign-in details changed", `Hi ${u.name.split(" ")[0]},\n\nThe ${t.phone ? "phone number" : "email"} on your Alihome account was changed to ${t.phone ? maskPhone(t.phone) : maskEmail(t.email!)}.\n\nIf this wasn't you, contact Alihome support right away.`)
+          .catch((err) => log.error({ err }, "Contact change notice failed"));
+      return toPublic(u);
+    },
+
     /**
      * Sends a code by SMS or email. Always looks the same to the caller whether or not an account exists, so
      * numbers and emails can't be enumerated. Providers get a code only if their account exists (they apply first).
      */
-    async requestOtp(t: Target, role: Exclude<Role, "admin">) {
+    async requestOtp(t: Target, role: Role) {
       // Staging without an SMS or email account: say so, instead of a code that never arrives. Demo numbers still work.
       // (Development keeps logging codes; production refuses console senders at startup.)
       const demoPhone = !!t.phone && config.demoPhones.has(t.phone);
-      if (config.APP_ENV === "staging" && !demoPhone) {
-        if (t.phone && config.SMS_PROVIDER === "console") throw new HttpError(503, "sms_unavailable", "Sign-in by SMS isn't switched on yet. Please use your email.");
-        if (t.email && config.MAIL_PROVIDER === "console") throw new HttpError(503, "email_unavailable", "Sign-in by email is being set up. Please try again later.");
-      }
+      if (!demoPhone) assertCanSend(t);
       await throttle(t, role);
-      // Unknown provider: store a code that is never sent, so checking a code behaves exactly as for a real
-      // account (same "wrong code, N tries left" answers) and can't reveal which numbers have provider accounts.
-      const unknown = role === "provider" && !(await userFor(t, role));
-      if (unknown) log.info(label(t), "OTP requested for unknown provider");
+      // Unknown provider or admin: store a code that is never sent, so checking a code behaves exactly as for a real
+      // account (same "wrong code, N tries left" answers) and can't reveal which numbers have provider or admin accounts.
+      const unknown = role !== "customer" && !(await userFor(t, role));
+      if (unknown) log.info(label(t), `OTP requested for unknown ${role}`);
       // Staging demo numbers use the fixed DEMO_CODE (config refuses this outside staging and development).
       const demo = !unknown && !!t.phone && config.demoPhones.has(t.phone) && config.DEMO_CODE;
       const code = demo || otpCode();
-      await db.transaction(async (tx) => {
-        // Only the newest code works.
-        await tx.update(otpCodes).set({ consumedAt: new Date() }).where(and(codeFor(t), eq(otpCodes.role, role), isNull(otpCodes.consumedAt)));
-        await tx.insert(otpCodes).values({ phone: t.phone ?? null, email: t.email ?? null, role, codeHash: hashCode(t, role, code), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
-      });
+      await storeCode(t, role, hashCode(t, role, code));
       if (unknown) return;
       if (demo) log.info(label(t), "Demo number: fixed code, no SMS");
       else if (t.phone) await sms.sendOtp(t.phone, code);
       else await mail.sendOtp(t.email!, code);
     },
 
-    async verifyOtp(input: Target & { role: Exclude<Role, "admin">; code: string; name?: string }, userAgent?: string) {
+    async verifyOtp(input: Target & { role: Role; code: string; name?: string }, userAgent?: string) {
       const { role, code } = input;
       const t: Target = input.phone ? { phone: input.phone } : { email: input.email! };
-      const expired = () => new HttpError(400, "code_expired", "This code has expired or a newer one was sent. Tap Resend to get a new code.");
-      const locked = () => new HttpError(400, "code_locked", "Too many wrong tries. Tap Resend to get a new code.");
-      const row = await db.query.otpCodes.findFirst({
-        where: and(codeFor(t), eq(otpCodes.role, role), isNull(otpCodes.consumedAt), gt(otpCodes.expiresAt, new Date())),
-        orderBy: desc(otpCodes.createdAt),
-      });
-      if (!row) throw expired();
-      // Count the attempt atomically before comparing, so parallel guesses can't exceed the limit.
-      const counted = await db
-        .update(otpCodes)
-        .set({ attempts: sql`${otpCodes.attempts} + 1` })
-        .where(and(eq(otpCodes.id, row.id), isNull(otpCodes.consumedAt), lt(otpCodes.attempts, OTP_MAX_ATTEMPTS)))
-        .returning({ attempts: otpCodes.attempts });
-      if (!counted.length) throw locked();
-      if (!sameHash(row.codeHash, hashCode(t, role, code))) {
-        const left = OTP_MAX_ATTEMPTS - counted[0]!.attempts;
-        if (left <= 0) throw locked();
-        throw new HttpError(400, "code_wrong", `That code isn't right. Check the latest code we sent: ${left} ${left === 1 ? "try" : "tries"} left.`, { triesLeft: left });
-      }
+      const codeId = await matchCode(t, role, code);
       let user = await userFor(t, role);
       // Ask for a name before using up the code, so a new customer can retry with it.
       if (!user && !input.name) throw new HttpError(400, "name_required", "Tell us your name to create your account.");
-      // Consume atomically: two parallel requests with the same code can't both sign in.
-      const used = await db.update(otpCodes).set({ consumedAt: new Date() }).where(and(eq(otpCodes.id, row.id), isNull(otpCodes.consumedAt))).returning({ id: otpCodes.id });
-      if (!used.length) throw expired();
+      await useCode(codeId);
       if (!user) {
         if (role !== "customer") throw expired();
         // The code proves the email, so the new account's email is verified.
@@ -123,11 +186,16 @@ export function createAuthService(deps: Deps) {
       return issueSession(user, userAgent);
     },
 
-    /** Rotates the refresh token. A token that was already rotated means it was copied: the whole sign-in is revoked. */
-    async refresh(token: string, role: Exclude<Role, "admin">, userAgent?: string) {
+    /**
+     * Rotates the refresh token. A token that was already rotated means it was copied: the whole sign-in is revoked.
+     * The exception is the first minute: a page reloaded (or a connection lost) before the new cookie arrived, or two
+     * tabs refreshing together, send the old token again, and that must not sign the person out.
+     */
+    async refresh(token: string, role: Role, userAgent?: string) {
       const row = await db.query.refreshTokens.findFirst({ where: eq(refreshTokens.tokenHash, hashToken(token)) });
       if (!row || row.revokedAt || row.expiresAt <= new Date()) throw unauthorized();
-      if (row.rotatedAt) {
+      const again = !!row.rotatedAt && Date.now() - row.rotatedAt.getTime() < REFRESH_GRACE_MS;
+      if (row.rotatedAt && !again) {
         await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.familyId, row.familyId), isNull(refreshTokens.revokedAt)));
         log.warn({ userId: row.userId, familyId: row.familyId }, "Refresh token reuse detected; session family revoked");
         throw unauthorized();
@@ -135,9 +203,9 @@ export function createAuthService(deps: Deps) {
       const user = await db.query.users.findFirst({ where: eq(users.id, row.userId) });
       // A cookie only refreshes the role it was issued for (checked before rotating, so a mix-up doesn't end the session).
       if (!user || user.status === "suspended" || user.role !== role) throw unauthorized();
-      const claimed = await db.update(refreshTokens).set({ rotatedAt: new Date() }).where(and(eq(refreshTokens.id, row.id), isNull(refreshTokens.rotatedAt))).returning({ id: refreshTokens.id });
-      if (!claimed.length) throw unauthorized();
-      return issueSession(user, userAgent, row.familyId);
+      // The first use sets the time; a repeat within the minute keeps it, so the minute can't be stretched.
+      await db.update(refreshTokens).set({ rotatedAt: new Date() }).where(and(eq(refreshTokens.id, row.id), isNull(refreshTokens.rotatedAt)));
+      return issueSession(user, userAgent, row.familyId, user.role === "admin" ? row.expiresAt : undefined);
     },
 
     async logout(token: string | undefined) {

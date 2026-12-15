@@ -92,9 +92,21 @@ describe("sessions", () => {
     expect(r1.status).toBe(200);
     const c2 = r1.headers.get("set-cookie")!.split(";")[0]!;
     expect(c2).not.toBe(a.cookie);
-    // Someone replays the first token: refused, and the newer token dies with it.
+    // Someone replays the first token later: refused, and the newer token dies with it.
+    await sql("update refresh_tokens set rotated_at = now() - interval '2 minutes' where rotated_at is not null");
     expect((await s.call("POST", "/v1/auth/refresh", { headers: { cookie: a.cookie, ...H } })).status).toBe(401);
     expect((await s.call("POST", "/v1/auth/refresh", { headers: { cookie: c2, ...H } })).status).toBe(401);
+  });
+
+  it("a page reloaded before the new cookie arrived stays signed in, but not after signing out", async () => {
+    const a = await s.signIn("08034127790");
+    const again = () => s.call("POST", "/v1/auth/refresh", { headers: { cookie: a.cookie, ...H } });
+    expect((await again()).status).toBe(200); // the answer never reached the browser
+    const r = await again();
+    expect(r.status).toBe(200);
+    const c = r.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await s.call("POST", "/v1/auth/logout", { headers: { cookie: c, ...H } })).status).toBe(200);
+    expect((await again()).status).toBe(401);
   });
 
   it("logout ends the session", async () => {

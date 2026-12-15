@@ -43,11 +43,13 @@ export type Listing = {
   areas: Area[];
   areaLabel: string;
   image: string;
-  gallery: [string, string, string];
+  gallery: string[];
   photos: number;
   availableThisWeek: boolean;
   about: string;
   includes: string[];
+  /** Live mode: not on offer right now (paused, removed, or only in the static catalog). Old bookings still show it. */
+  hidden?: boolean;
 };
 
 export const providers: Provider[] = [
@@ -258,7 +260,103 @@ export const reviews = [
  * Live mode: ratings and review counts come from the API (real reviews only). The catalog keeps the
  * copy, photos and layout; these numbers are overwritten in place after each load.
  */
-export type LiveListing = { slug: string; rating: number; reviews: number; provider: { id: string } };
+export type LiveListing = {
+  slug: string;
+  rating: number;
+  reviews: number;
+  provider: { id: string; name?: string; avatarUrl?: string | null };
+  title?: string;
+  category?: string;
+  about?: string;
+  includes?: string[];
+  areas?: string[];
+  image?: string | null;
+  gallery?: string[];
+};
+
+/** A plain avatar with the person's initials, for providers without a photo (no stock face standing in for them). */
+export function initialsAvatar(name: string) {
+  const ini = name.split(/\s+/).map((p) => p[0] ?? "").slice(0, 2).join("").toUpperCase();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" fill="#E6F6F4"/><text x="48" y="58" font-family="Arial,sans-serif" font-size="34" font-weight="700" fill="#00877A" text-anchor="middle">${ini.replace(/[^A-Z]/g, "")}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+/** Catalog id for a provider that only exists in the API (approved on the admin desk). */
+export const liveProviderId = (apiId: string) => `p-${apiId}`;
+
+/** The name and photo a provider has now. */
+function applyLivePerson(p: Provider, x: { name?: string; avatarUrl?: string | null }) {
+  if (x.name && x.name !== p.name) {
+    const [f = x.name, l] = x.name.split(" ");
+    Object.assign(p, { name: x.name, short: `${f}${l ? ` ${l[0]}.` : ""}`, avatar: x.avatarUrl || initialsAvatar(x.name) });
+  } else if (x.avatarUrl) p.avatar = x.avatarUrl;
+}
+
+/** Adds a provider that only exists in the API to the catalog (once). Returns its catalog id. */
+export function registerLiveProvider(x: { id: string; name?: string; avatarUrl?: string | null }) {
+  const pid = liveProviderId(x.id);
+  const known = providers.find((p) => p.id === pid);
+  if (known) applyLivePerson(known, x);
+  else {
+    const name = x.name ?? "Alihome provider";
+    const [f = name, l] = name.split(" ");
+    providers.push({ id: pid, name, short: `${f}${l ? ` ${l[0]}.` : ""}`, avatar: x.avatarUrl || initialsAvatar(name), rating: 0, since: new Date().getFullYear(), replies: "New on Alihome", jobs: 0 });
+  }
+  return pid;
+}
+
+/** One service fetched on its own (its page is opened before the cached list has it). */
+export function applyLiveListing(x: LiveListing) {
+  addLiveListing(x);
+  const l = listings.find((y) => y.slug === x.slug);
+  if (l) l.hidden = false;
+}
+
+/** The provider's latest words, areas and photos. What the API leaves empty keeps the catalog's copy. */
+function updateListing(l: Listing, x: LiveListing) {
+  if (x.title) l.title = x.title;
+  if (x.about) l.about = x.about;
+  if (x.includes?.length) l.includes = x.includes;
+  if (x.areas?.length) {
+    const same = x.areas.length === l.areas.length && x.areas.every((a) => l.areas.includes(a as Area));
+    if (!same) Object.assign(l, { areas: x.areas, areaLabel: x.areas.slice(0, 2).join(", ") });
+  }
+  const g = x.gallery?.length ? x.gallery : x.image ? [x.image] : null;
+  if (g) Object.assign(l, { image: g[0]!, gallery: g, photos: g.length });
+  const p = getProvider(l.providerId);
+  if (p) applyLivePerson(p, x.provider);
+}
+
+/**
+ * Live mode: a service the static catalog doesn't know (a provider approved on the admin desk) is added from the
+ * API's copy, so it can be browsed, opened and booked like the others.
+ */
+function addLiveListing(x: LiveListing) {
+  const known = listings.find((l) => l.slug === x.slug);
+  if (known) return updateListing(known, x);
+  if (!x.title) return;
+  const pid = registerLiveProvider(x.provider);
+  const image = x.image || x.gallery?.[0] || "/design/banner_cleaner.jpg";
+  const g = x.gallery?.length ? x.gallery : [image];
+  const areas = (x.areas ?? []) as Area[];
+  const t = x.title.toLowerCase();
+  listings.push({
+    slug: x.slug,
+    title: x.title,
+    type: t.includes("office") ? "office" : t.includes("deep") ? "deep" : "home",
+    providerId: pid,
+    rating: 0,
+    reviews: 0,
+    areas,
+    areaLabel: areas.slice(0, 2).join(", ") || "Lagos",
+    image,
+    gallery: g,
+    photos: g.length,
+    availableThisWeek: true,
+    about: x.about ?? "",
+    includes: x.includes ?? [],
+  });
+}
 // Live mode starts from zero (shown as "New") until the API says otherwise, so no made-up numbers
 // flash on first paint or on the server render.
 if (LIVE) {
@@ -267,6 +365,8 @@ if (LIVE) {
 }
 
 export function applyLiveListings(live: LiveListing[]) {
+  for (const x of live) addLiveListing(x);
+  for (const l of listings) l.hidden = !live.some((x) => x.slug === l.slug);
   const totals = new Map<string, { stars: number; count: number }>();
   for (const x of live) {
     const l = listings.find((y) => y.slug === x.slug);

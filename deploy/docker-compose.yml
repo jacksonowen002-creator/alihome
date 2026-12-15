@@ -69,11 +69,16 @@ services:
       DEMO_CODE: ${DEMO_CODE:-}
       PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
       PAYSTACK_CALLBACK_URL: ${PAYSTACK_CALLBACK_URL:-}
+      UPLOAD_DIR: /app/uploads
+      # The website, for links in emails.
+      SITE_URL: ${SITE_URL:-https://alihome.ng}
       LOG_LEVEL: ${LOG_LEVEL:-info}
     # Default: host only (behind Caddy or nginx). API_BIND=0.0.0.0 publishes it on IP:port (staging without a domain).
     ports:
       - "${API_BIND:-127.0.0.1}:${API_PORT:-4000}:4000"
     read_only: true
+    volumes:
+      - uploads:/app/uploads
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -107,6 +112,7 @@ services:
 
 volumes:
   pgdata:
+  uploads:
   redisdata:
   caddy_data:
   caddy_config:

@@ -7,11 +7,12 @@ import { Ic } from "@/components/design/ic";
 import Link from "next/link";
 import { OFF_PLATFORM_REASON } from "@/lib/policy";
 import { DisputePanel } from "@/components/admin/dispute-panel";
+import { respondState } from "@/components/design/dispute-card";
 import { AdminHead, Who, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
 import type { Complaint } from "@/lib/data/types";
-import { fmtAgo, fmtShort, naira, netPaid } from "@/lib/data/view";
-import { useActions, useStore } from "@/lib/store";
+import { customerOf, fmtAgo, fmtShort, naira, netPaid } from "@/lib/data/view";
+import { useAdminActions, useAdminDb } from "@/lib/admin-store";
 
 const STATUS: Record<Complaint["status"], [string, string]> = {
   open: ["Open", "b-red"],
@@ -24,9 +25,10 @@ const STATUS: Record<Complaint["status"], [string, string]> = {
 export function AdminComplaints() {
   const q = useAdminSearch();
   const params = useSearchParams();
-  const { state } = useStore();
-  const { setComplaint, setReviewHidden, toast } = useActions();
-  const db = state.db;
+  const db = useAdminDb();
+  const { setComplaint, setReviewHidden, toast } = useAdminActions();
+  const cref = (c: Complaint) => c.ref ?? c.id;
+  const bref = (id: string) => db.bookings.find((b) => b.id === id)?.ref ?? id;
   const [tab, setTab] = useState<"complaints" | "cancellations">("complaints");
   const [sel, setSel] = useState<string | null>(params.get("id"));
   const [note, setNote] = useState("");
@@ -37,7 +39,7 @@ export function AdminComplaints() {
   const booking = (id: string) => db.bookings.find((b) => b.id === id);
   const who = (bookingId: string) => {
     const b = booking(bookingId);
-    const c = b ? db.customers.find((x) => x.id === b.customerId) : undefined;
+    const c = b ? customerOf(db, b) : undefined;
     return { b, c, p: b ? getProvider(b.providerId) : undefined };
   };
   const complaints = db.complaints.filter((c) => {
@@ -79,10 +81,10 @@ export function AdminComplaints() {
                     const { c: cu, p } = who(c.bookingId);
                     return (
                       <tr key={c.id} style={{ background: c.id === cur?.id ? "#F2FBFA" : undefined, cursor: "pointer" }} onClick={() => { setSel(c.id); setStatusOpen(false); setRefund(null); }}>
-                        <td><b>{c.id}</b><div className="small">{c.bookingId} · {fmtAgo(c.at)}</div></td>
+                        <td><b>{cref(c)}</b><div className="small">{bref(c.bookingId)} · {fmtAgo(c.at)}</div></td>
                         <td><div className="who"><Who name={cu?.name ?? "Customer"} src={cu?.avatar} /><div><b>{cu?.name}</b></div></div></td>
                         <td>{p?.name}</td>
-                        <td>{c.reason}{c.reason === OFF_PLATFORM_REASON ? <div style={{ marginTop: 4 }}><span className="badge b-red">Policy breach</span></div> : c.dispute ? <div style={{ marginTop: 4 }}><span className="badge b-amber">Dispute</span></div> : null}</td>
+                        <td>{c.reason}{c.reason === OFF_PLATFORM_REASON ? <div style={{ marginTop: 4 }}><span className="badge b-red">Policy breach</span></div> : c.dispute ? <div style={{ marginTop: 4 }}><DisputeBadge c={c} /></div> : null}</td>
                         <td><span className={`badge ${STATUS[c.status][1]}`}><i />{STATUS[c.status][0]}</span></td>
                       </tr>
                     );
@@ -95,7 +97,7 @@ export function AdminComplaints() {
                 <thead><tr><th>Booking</th><th>Customer</th><th>Provider</th><th>Reason</th><th>When</th></tr></thead>
                 <tbody>
                   {cancellations.map((b) => {
-                    const cu = db.customers.find((x) => x.id === b.customerId)!;
+                    const cu = customerOf(db, b);
                     return (
                       <tr key={b.id}>
                         <td><b>{b.ref ?? b.id}</b><div className="small">{b.title}</div></td>
@@ -124,7 +126,7 @@ export function AdminComplaints() {
             {reviews.length === 0 ? <p className="small" style={{ padding: "12px 0" }}>No reviews in this list.</p> : null}
             {reviews.slice(0, 8).map((b) => {
               const r = b.review!;
-              const cu = db.customers.find((x) => x.id === b.customerId)!;
+              const cu = customerOf(db, b);
               return (
                 <div key={b.id} style={{ display: "flex", gap: 10, padding: "12px 0", borderBottom: "1px solid #EEF2F6", opacity: r.hidden ? 0.5 : 1 }}>
                   <Who name={cu.name} src={cu.avatar} size={34} />
@@ -140,7 +142,7 @@ export function AdminComplaints() {
                     <div className="small" style={{ fontSize: 12, marginTop: 4, whiteSpace: "normal" }}>{r.text}</div>
                     <div className="small" style={{ marginTop: 2 }}>{b.title} · {b.ref ?? b.id}</div>
                   </div>
-                  <button type="button" className={`sbtn ${r.flagged && !r.hidden ? "d" : "o"}`} style={{ alignSelf: "center" }} onClick={() => { setReviewHidden(b.id, !r.hidden); toast(r.hidden ? "Review is visible again" : "Review hidden from the provider profile"); }}>
+                  <button type="button" className={`sbtn ${r.flagged && !r.hidden ? "d" : "o"}`} style={{ alignSelf: "center" }} onClick={async () => { if (await setReviewHidden(b.id, !r.hidden)) toast(r.hidden ? "Review is visible again" : "Review hidden from the provider profile"); }}>
                     <Ic n={r.hidden ? "eye" : "eyeOff"} s={14} c={r.flagged && !r.hidden ? "#D13438" : "#0B1F3A"} />
                     {r.hidden ? "Show" : "Hide"}
                   </button>
@@ -153,10 +155,10 @@ export function AdminComplaints() {
         {cur ? (
           <aside className="panel shadow" style={{ width: 380, flex: "none", display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="tk-h">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 id="tk-h">{cur.id}</h3>
+              <h3 id="tk-h">{cref(cur)}</h3>
               <span className={`badge ${STATUS[cur.status][1]}`}><i />{STATUS[cur.status][0]}</span>
             </div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Booking</span><b>{cur.bookingId}{who(cur.bookingId).b?.quotation ? ` · ${naira(who(cur.bookingId).b!.quotation!.amount)}` : ""}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Booking</span><b>{bref(cur.bookingId)}{who(cur.bookingId).b?.quotation ? ` · ${naira(who(cur.bookingId).b!.quotation!.amount)}` : ""}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Customer</span><b>{who(cur.bookingId).c?.name}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Reason</span><b>{cur.reason}</b></div>
             {cur.reason === OFF_PLATFORM_REASON ? <Link href={`/admin/providers?review=${encodeURIComponent(who(cur.bookingId).p?.name ?? "")}`} className="btn o" style={{ height: 40 }}>Review {who(cur.bookingId).p?.name}</Link> : null}
@@ -176,7 +178,7 @@ export function AdminComplaints() {
               {statusOpen ? (
                 <ul role="listbox" className="wcard fade-in" style={{ position: "absolute", left: 0, right: 0, top: 50, padding: 6, zIndex: 5, listStyle: "none", boxShadow: "0 16px 40px rgba(11,31,58,.14)" }}>
                   {(Object.keys(STATUS) as Complaint["status"][]).filter((s) => !disputed || s === "open" || s === "investigating").map((s) => (
-                    <li key={s} role="option" aria-selected={s === cur.status} tabIndex={0} className="pnav" style={{ height: 40 }} onClick={() => { setStatusOpen(false); if (s === "refund_recorded") return paidAmount ? setRefund("") : toast("There is no released payment to refund"); setComplaint(cur.id, { status: s }); toast(`${cur.id} marked ${STATUS[s][0].toLowerCase()}`); }}>
+                    <li key={s} role="option" aria-selected={s === cur.status} tabIndex={0} className="pnav" style={{ height: 40 }} onClick={() => { setStatusOpen(false); if (s === "refund_recorded") return paidAmount ? setRefund("") : toast("There is no released payment to refund"); void setComplaint(cur.id, { status: s }).then((ok) => ok && toast(`${cref(cur)} marked ${STATUS[s][0].toLowerCase()}`)); }}>
                       <span className={`badge ${STATUS[s][1]}`}><i />{STATUS[s][0]}</span>
                     </li>
                   ))}
@@ -194,7 +196,7 @@ export function AdminComplaints() {
                 </div>
               ))}
             </div>
-            <form onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; setComplaint(cur.id, {}, note.trim()); setNote(""); }}>
+            <form onSubmit={(e) => { e.preventDefault(); if (!note.trim()) return; void setComplaint(cur.id, {}, note.trim()); setNote(""); }}>
               <label className="inp" style={{ height: 44 }}>
                 <span className="sr-only">Add a note</span>
                 <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Add a note…" maxLength={300} />
@@ -208,9 +210,8 @@ export function AdminComplaints() {
                   e.preventDefault();
                   const v = Number(refund.replace(/\D/g, ""));
                   if (!v || v > paidAmount) return toast(`Refund must be between ₦1 and ${naira(paidAmount)}`);
-                  setComplaint(cur.id, { status: "refund_recorded", refund: v }, `Refund of ${naira(v)} recorded (processed in Paystack).`);
                   setRefund(null);
-                  toast(`Refund of ${naira(v)} recorded for ${cur.id}`);
+                  void setComplaint(cur.id, { status: "refund_recorded", refund: v }, `Refund of ${naira(v)} recorded (processed in Paystack).`).then((ok) => ok && toast(`Refund of ${naira(v)} recorded for ${cref(cur)}`));
                 }}
               >
                 <label className="inp" style={{ height: 44, flex: 1 }}><span style={{ color: "#6B7A90" }}>₦</span><span className="sr-only">Refund amount</span><input autoFocus inputMode="numeric" value={refund} onChange={(e) => { const n = e.target.value.replace(/\D/g, ""); setRefund(n ? Number(n).toLocaleString("en-NG") : ""); }} placeholder="Amount" /></label>
@@ -222,7 +223,7 @@ export function AdminComplaints() {
                 <Ic n="receipt" s={18} c="#0B1F3A" />
                 Record refund
               </button>
-              <button type="button" className="btn p  " style={{ flex: 1, height: 44 }} disabled={cur.status === "resolved"} onClick={() => { setComplaint(cur.id, { status: "resolved" }, "Marked resolved."); toast(`${cur.id} resolved. The customer was notified.`); }}>
+              <button type="button" className="btn p  " style={{ flex: 1, height: 44 }} disabled={cur.status === "resolved"} onClick={() => void setComplaint(cur.id, { status: "resolved" }, "Marked resolved.").then((ok) => ok && toast(`${cref(cur)} resolved. The customer was notified.`))}>
                 <Ic n="check" s={18} c="#FFFFFF" />
                 Resolve
               </button>
@@ -233,4 +234,13 @@ export function AdminComplaints() {
       </div>
     </>
   );
+}
+
+/** Where a dispute stands at a glance: waiting on the provider, provider late, or ready to decide. */
+function DisputeBadge({ c }: { c: Complaint }) {
+  if (c.dispute?.decision) return <span className="badge b-gray">Dispute decided</span>;
+  const due = respondState(c);
+  if (due && !due.late) return <span className="badge b-amber" title="The provider still has time to give their side">Dispute · provider has {due.hours}h</span>;
+  if (due?.late) return <span className="badge b-red">Dispute · provider late</span>;
+  return <span className="badge b-blue">Dispute · ready to decide</span>;
 }

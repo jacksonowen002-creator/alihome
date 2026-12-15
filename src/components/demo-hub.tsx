@@ -133,7 +133,7 @@ export function DemoHub() {
         <header style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
           <Logo scale={1.1} />
           <span className="badge b-navy">Phase 1 · frontend demo</span>
-          <p className="small" style={{ marginLeft: "auto", fontSize: 13 }}>{LIVE ? "Live system: accounts and data come from the Alihome server. The admin desk still uses sample data until milestone 5." : "All data is sample data stored in this browser. Open a phone or narrow the window to see the mobile app."}</p>
+          <p className="small" style={{ marginLeft: "auto", fontSize: 13 }}>{LIVE ? "Live system: accounts and data come from the Alihome server." : "All data is sample data stored in this browser. Open a phone or narrow the window to see the mobile app."}</p>
         </header>
 
         <section style={{ ...card, display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))", gap: 16 }} aria-label="Demo accounts">

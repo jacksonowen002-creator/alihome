@@ -15,7 +15,7 @@ beforeEach(async () => {
   await createProvider();
   ada = await s.signIn("08034127790", "customer", "Ada Okafor");
   emeka = await s.signIn("08125560193", "provider");
-  await sql("insert into listings (slug, provider_id, title, category, live) values ('deep-home-cleaning', $1, 'Deep home cleaning', 'Cleaning', true)", [emeka.user.id]);
+  await sql("insert into listings (slug, provider_id, title, category, live, status, reviewed_at) values ('deep-home-cleaning', $1, 'Deep home cleaning', 'Cleaning', true, 'live', now())", [emeka.user.id]);
   // Ada opens a chat with Emeka without requesting anything.
   threadId = (await s.call("POST", "/v1/threads", { token: ada.token, body: { providerId: emeka.user.id } })).body.id;
 });

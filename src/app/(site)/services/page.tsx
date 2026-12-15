@@ -5,6 +5,7 @@ import { MServices } from "@/components/mobile/customer/public";
 import { ServicesBrowser } from "@/components/site/services-browser";
 import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, getProvider, listings } from "@/lib/catalog";
+import { loadLiveCatalog } from "@/lib/live-catalog";
 
 /** Rendered per request so filters/query from the URL are in the server HTML (crawlable). */
 export const dynamic = "force-dynamic";
@@ -25,7 +26,8 @@ export const metadata: Metadata = {
   },
 };
 
-export default function Page() {
+export default async function Page() {
+  await loadLiveCatalog();
   return (
     <>
       <JsonLd
@@ -42,7 +44,7 @@ export default function Page() {
             {
               "@type": "ItemList",
               name: "Cleaning services in Lagos",
-              itemListElement: listings.map((l, i) => ({
+              itemListElement: listings.filter((l) => !l.hidden).map((l, i) => ({
                 "@type": "ListItem",
                 position: i + 1,
                 url: `${SITE.url}/services/${l.slug}`,

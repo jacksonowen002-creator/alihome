@@ -5,24 +5,29 @@ import type { Deps } from "../../deps.js";
 import { badRequest, forbidden } from "../../lib/errors.js";
 import { clientIp, noStore, parse, requireUser } from "../../lib/http.js";
 import { normalizeNgPhone } from "../../lib/phone.js";
-import { createAuthService } from "./service.js";
+import type { AuthService } from "./service.js";
 
 /**
  * One refresh cookie per role, so the customer app and the provider app can stay signed in side by side
  * in one browser (the demo is often tried that way).
  */
-export const REFRESH_COOKIE = { customer: "ah_rt", provider: "ah_rt_p" } as const;
-const phone = z.string().max(20).transform((v, ctx) => normalizeNgPhone(v) ?? (ctx.addIssue({ code: "custom", message: "Enter a valid Nigerian mobile number" }), z.NEVER));
-const email = z.string().trim().toLowerCase().max(254).pipe(z.email({ message: "Enter a valid email address" }));
-const role = z.enum(["customer", "provider"]);
+export const REFRESH_COOKIE = { customer: "ah_rt", provider: "ah_rt_p", admin: "ah_rt_a" } as const;
+export const phone = z.string().max(20).transform((v, ctx) => normalizeNgPhone(v) ?? (ctx.addIssue({ code: "custom", message: "Enter a valid Nigerian mobile number" }), z.NEVER));
+export const email = z.string().trim().toLowerCase().max(254).pipe(z.email({ message: "Enter a valid email address" }));
+const role = z.enum(["customer", "provider", "admin"]);
 /** Exactly one of phone or email (errors keep the field name, so the form can show them in place). */
-const oneTarget = (v: { phone?: string; email?: string }, ctx: z.RefinementCtx) => {
+export const oneTarget = (v: { phone?: string; email?: string }, ctx: z.RefinementCtx) => {
   if (!v.phone === !v.email) ctx.addIssue({ code: "custom", path: [v.phone ? "email" : "phone"], message: v.phone ? "Use your phone number or your email, not both" : "Enter your phone number or email" });
 };
-const requestBody = z.object({ role: role.default("customer"), phone: phone.optional(), email: email.optional() }).superRefine(oneTarget);
+/** Admins sign in with their email only (no SMS codes for the desk). */
+const adminByEmail = (v: { role: string; phone?: string }, ctx: z.RefinementCtx) => {
+  if (v.role === "admin" && v.phone) ctx.addIssue({ code: "custom", path: ["phone"], message: "Admins sign in with their email" });
+};
+const requestBody = z.object({ role: role.default("customer"), phone: phone.optional(), email: email.optional() }).superRefine(oneTarget).superRefine(adminByEmail);
 const verifyBody = z
   .object({ role: role.default("customer"), phone: phone.optional(), email: email.optional(), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"), name: z.string().trim().min(2).max(80).optional() })
-  .superRefine(oneTarget);
+  .superRefine(oneTarget)
+  .superRefine(adminByEmail);
 const roleQuery = z.object({ role: role.default("customer") });
 
 /**
@@ -33,8 +38,7 @@ function requireAppHeader(req: FastifyRequest) {
   if (req.headers["x-requested-with"] !== "alihome") throw forbidden("Missing app header");
 }
 
-export async function authRoutes(app: FastifyInstance, deps: Deps) {
-  const auth = createAuthService(deps);
+export async function authRoutes(app: FastifyInstance, deps: Deps, auth: AuthService) {
   const { config } = deps;
   // Codes: 20 tries per 15 minutes per visitor (on top of the per-number limits in the service).
   const strict = { rateLimit: { max: 20, timeWindow: "15 minutes", keyGenerator: (req: FastifyRequest) => `otp:${clientIp(req, config.CLIENT_IP_HEADER)}` } };

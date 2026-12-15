@@ -31,7 +31,7 @@ export async function catalogRoutes(app: FastifyInstance, deps: Deps) {
           .select({ l: listings, p: { id: users.id, name: users.name, avatarUrl: users.avatarUrl } })
           .from(listings)
           .innerJoin(users, eq(users.id, listings.providerId))
-          .where(and(eq(listings.live, true), eq(users.status, "active")))
+          .where(and(eq(listings.live, true), eq(users.status, "active"), eq(users.available, true)))
           .orderBy(desc(listings.rating), asc(listings.title))
       ).map(({ l, p }) => ({
         slug: l.slug,

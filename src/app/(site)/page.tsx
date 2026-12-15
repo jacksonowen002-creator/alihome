@@ -40,7 +40,7 @@ export default function Page() {
             {
               "@type": "ItemList",
               name: "Popular cleaning services in Lagos",
-              itemListElement: listings.map((l, i) => ({ "@type": "ListItem", position: i + 1, url: `${SITE.url}/services/${l.slug}`, name: l.title })),
+              itemListElement: listings.filter((l) => !l.hidden).map((l, i) => ({ "@type": "ListItem", position: i + 1, url: `${SITE.url}/services/${l.slug}`, name: l.title })),
             },
           ],
         }}

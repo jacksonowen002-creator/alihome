@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import pg from "pg";
 import { io, type Socket } from "socket.io-client";
 import { inject } from "vitest";
@@ -24,6 +26,10 @@ export class TestSms implements SmsSender {
 /** Captures codes instead of sending email. */
 export class TestMail implements MailSender {
   sent: { email: string; code: string }[] = [];
+  notices: { email: string; subject: string; text: string }[] = [];
+  async sendNotice(email: string, subject: string, text: string) {
+    this.notices.push({ email, subject, text });
+  }
   async sendOtp(email: string, code: string) {
     this.sent.push({ email, code });
   }
@@ -34,7 +40,7 @@ export class TestMail implements MailSender {
 
 export async function resetDb() {
   const pool = new pg.Pool({ connectionString: inject("databaseUrl"), max: 1 });
-  await pool.query("truncate messages, threads, refresh_tokens, otp_codes, users, categories restart identity cascade");
+  await pool.query("truncate support_tickets, uploads, admin_log, app_settings, provider_applications, messages, threads, refresh_tokens, otp_codes, users, categories restart identity cascade");
   await pool.end();
 }
 
@@ -58,11 +64,12 @@ export async function startServer(env: Record<string, string> = {}) {
     LOG_LEVEL: "silent",
     // Tests run the sweep by hand (bookings.releaseDue, payments.flushRefunds).
     JOBS_INTERVAL_SECONDS: "0",
+    UPLOAD_DIR: join(tmpdir(), "alihome-test-uploads"),
     ...env,
   });
   const sms = new TestSms();
   const mail = new TestMail();
-  const { app, deps, bookings, payments, feedback, routes } = await buildApp(config, { sms, mail, logger: false });
+  const { app, deps, bookings, payments, feedback, notes, housekeeping, routes } = await buildApp(config, { sms, mail, logger: false });
   await app.listen({ port: 0, host: "127.0.0.1" });
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 
@@ -93,6 +100,12 @@ export async function startServer(env: Record<string, string> = {}) {
     return { token: r2.body.accessToken as string, user: r2.body.user as { id: string; role: string; name: string }, cookie };
   };
 
+  /** Uploads a photo and returns its link. */
+  const upload = async (token: string, image: Buffer, type = "image/png") => {
+    const res = await fetch(base + "/v1/uploads", { method: "POST", headers: { "content-type": type, authorization: `Bearer ${token}` }, body: new Uint8Array(image) });
+    return { status: res.status, body: (await res.json()) as { url: string; error?: { code: string; message: string } } };
+  };
+
   const socket = (token?: string) =>
     new Promise<Socket>((resolve, reject) => {
       const s = io(base, { path: "/realtime", auth: token ? { token } : {}, transports: ["websocket"], reconnection: false, extraHeaders: { origin: ORIGIN } });
@@ -112,7 +125,7 @@ export async function startServer(env: Record<string, string> = {}) {
     return { token: r2.body.accessToken as string, user: r2.body.user as { id: string; role: string; name: string; email: string | null; phone: string | null }, cookie };
   };
 
-  return { app, deps, bookings, payments, feedback, routes, base, sms, mail, call, signIn, signInEmail, socket, close: () => app.close() };
+  return { app, deps, bookings, payments, feedback, notes, housekeeping, routes, base, sms, mail, call, signIn, signInEmail, socket, upload, close: () => app.close() };
 }
 
 export const next = <T = unknown>(s: Socket, event: string, ms = 3000) =>

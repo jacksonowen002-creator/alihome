@@ -1,6 +1,7 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 import type { DB } from "../../db/client.js";
 import type { Deps } from "../../deps.js";
+import { CONTACT } from "../../lib/contact.js";
 import { messages, threads, users } from "../../db/schema.js";
 import { badRequest, forbidden, notFound, tooMany } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
@@ -21,14 +22,12 @@ export type MessageDTO = {
 /** Ten messages per 10 seconds per user. Generous for people, tight for scripts. */
 const SEND_LIMIT = 10;
 const SEND_WINDOW = 10;
-/** Nigerian phone numbers, emails and 10-digit (NUBAN) account numbers. Flagged for the admin, never blocked. */
-const CONTACT = /(\+?234|\b0)[789][01]\d[\s.-]?\d{3}[\s.-]?\d{4}\b|\b\d{10}\b|[\w.+-]+@[\w-]+\.[\w.]+/;
 
 /** The database or an open transaction, so booking changes and their chat messages commit together. */
 export type Exec = DB | Parameters<Parameters<DB["transaction"]>[0]>[0];
 
 export function createChatService(deps: Deps) {
-  const { db, kv, realtime } = deps;
+  const { db, kv, realtime, files } = deps;
 
   type Members = { customerId: string; providerId: string };
   /** Who is in a thread. The pair never changes, so it is cached. */
@@ -121,6 +120,8 @@ export function createChatService(deps: Deps) {
     /** A customer starts (or reopens) the conversation with a provider. */
     async open(user: AuthUser, providerId: string) {
       if (user.role !== "customer") throw forbidden("Only customers start conversations");
+      const me = await db.query.users.findFirst({ where: eq(users.id, user.id), columns: { status: true } });
+      if (me?.status !== "active") throw forbidden("Your account can't start new conversations. Contact Alihome support.");
       const p = await db.query.users.findFirst({ where: and(eq(users.id, providerId), eq(users.role, "provider")) });
       if (!p || p.status !== "active") throw notFound("Provider not found");
       const [created] = await db.insert(threads).values({ customerId: user.id, providerId }).onConflictDoNothing().returning({ id: threads.id });
@@ -137,18 +138,41 @@ export function createChatService(deps: Deps) {
       return rows.reverse().map((m) => toDTO(m, t));
     },
 
-    /** Saves a text message and pushes it to both people's sockets. A repeated clientId returns the first copy. */
-    async send(user: AuthUser, threadId: string, input: { text: string; clientId?: string }) {
+    /** The last messages of several conversations in one query (the apps load their whole inbox at once). */
+    async recent(user: AuthUser, threadIds: string[], per: number) {
+      if (!threadIds.length) return [];
+      const rows = await db.execute<{ id: string; customer_id: string; provider_id: string; m: { id: string; sender_id: string; kind: MessageDTO["kind"]; body: string | null; attachment_url: string | null; booking_id: string | null; client_id: string | null; created_at: string } }>(sql`
+        select t.id, t.customer_id, t.provider_id, to_jsonb(m) as m
+        from ${threads} t
+        cross join lateral (select * from ${messages} x where x.thread_id = t.id order by x.created_at desc limit ${per}) m
+        where (t.customer_id = ${user.id} or t.provider_id = ${user.id}) and t.id in (${sql.join(threadIds.map((i) => sql`${i}`), sql`, `)})
+        order by m.created_at`);
+      return rows.rows.map(({ id, customer_id, m }): MessageDTO => ({
+        id: m.id,
+        threadId: id,
+        from: m.sender_id === customer_id ? "customer" : "provider",
+        kind: m.kind,
+        ...(m.body ? { text: m.body } : {}),
+        ...(m.attachment_url ? { src: m.attachment_url } : {}),
+        ...(m.booking_id ? { bookingId: m.booking_id } : {}),
+        ...(m.client_id ? { clientId: m.client_id } : {}),
+        at: new Date(m.created_at).toISOString(),
+      }));
+    },
+
+    /** Saves a text message or a photo and pushes it to both people's sockets. A repeated clientId returns the first copy. */
+    async send(user: AuthUser, threadId: string, input: { text?: string; photo?: string; clientId?: string }) {
       const t = await participant(user, threadId);
-      const text = input.text.trim();
-      if (!text) throw badRequest("Message is empty");
+      const text = input.photo ? "" : (input.text ?? "").trim();
+      if (!text && !input.photo) throw badRequest("Message is empty");
       if (text.length > 2000) throw badRequest("Message is too long");
       if ((await kv.incr(`rl:msg:${user.id}`, SEND_WINDOW)) > SEND_LIMIT) throw tooMany("You're sending messages too fast. Slow down a little.", SEND_WINDOW);
+      if (input.photo) await files.claim(user.id, [input.photo]);
 
       const now = new Date();
       const [row] = await db
         .insert(messages)
-        .values({ threadId, senderId: user.id, kind: "text", body: text, clientId: input.clientId, flagged: CONTACT.test(text), createdAt: now })
+        .values({ threadId, senderId: user.id, ...(input.photo ? { kind: "image" as const, attachmentUrl: input.photo } : { kind: "text" as const, body: text }), clientId: input.clientId, flagged: CONTACT.test(text), createdAt: now })
         .onConflictDoNothing({ target: [messages.senderId, messages.clientId] })
         .returning();
       if (!row) {
@@ -178,9 +202,25 @@ export function createChatService(deps: Deps) {
       realtime.toUsers([t.other], "typing", { threadId, from: t.side });
     },
 
-    /** Flagged messages for the admin (off-platform payment policy). Wired to the admin desk in a later milestone. */
+    /** Flagged messages for the admin (off-platform payment policy), with who sent them. */
     async flagged(limit = 50) {
-      return db.select().from(messages).where(eq(messages.flagged, true)).orderBy(desc(messages.createdAt)).limit(limit);
+      const rows = await db
+        .select({ m: messages, t: { customerId: threads.customerId, providerId: threads.providerId }, name: users.name })
+        .from(messages)
+        .innerJoin(threads, eq(threads.id, messages.threadId))
+        .innerJoin(users, eq(users.id, messages.senderId))
+        .where(eq(messages.flagged, true))
+        .orderBy(desc(messages.createdAt))
+        .limit(limit);
+      return rows.map(({ m, t, name }) => ({ ...toDTO(m, t), senderName: name, customerId: t.customerId, providerId: t.providerId }));
+    },
+
+    /** The admin reads a customer-provider conversation (bookings and disputes), oldest first. */
+    async adminHistory(customerId: string, providerId: string, limit = 200) {
+      const t = await db.query.threads.findFirst({ where: and(eq(threads.customerId, customerId), eq(threads.providerId, providerId)) });
+      if (!t) return [];
+      const rows = await db.select().from(messages).where(eq(messages.threadId, t.id)).orderBy(desc(messages.createdAt)).limit(limit);
+      return rows.reverse().map((m) => toDTO(m, t));
     },
   };
 }

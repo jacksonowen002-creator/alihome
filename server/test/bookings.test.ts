@@ -10,7 +10,7 @@ let addressId: string;
 const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
 
 async function listing(providerId: string, slug = "deep-home-cleaning", live = true) {
-  await sql("insert into listings (slug, provider_id, title, category, live) values ($1, $2, 'Deep home cleaning', 'Cleaning', $3)", [slug, providerId, live]);
+  await sql("insert into listings (slug, provider_id, title, category, live, status) values ($1, $2, 'Deep home cleaning', 'Cleaning', $3, case when $3 then 'live' else 'paused' end::listing_status)", [slug, providerId, live]);
 }
 
 beforeEach(async () => {
@@ -84,10 +84,11 @@ describe("rules the server enforces", () => {
     const b = (await request()).body.booking;
     expect((await respond(b.id, true)).status).toBe(409); // nothing quoted yet
     await quote(b.id);
-    expect((await quote(b.id)).status).toBe(409); // quoted twice
+    expect((await quote(b.id)).status).toBe(200); // a quotation can be updated until it's answered
     expect((await s.call("POST", `/v1/bookings/${b.id}/decline`, { token: emeka.token, body: {} })).status).toBe(409);
     await respond(b.id, true);
     expect((await respond(b.id, true)).status).toBe(409); // accepted twice
+    expect((await quote(b.id)).status).toBe(409); // and the price is final once accepted
     expect((await s.call("POST", `/v1/bookings/${b.id}/cancel`, { token: ada.token, body: { reason: "Changed my plans" } })).body.booking.status).toBe("cancelled");
     expect((await s.call("POST", `/v1/bookings/${b.id}/cancel`, { token: ada.token, body: { reason: "Again" } })).status).toBe(409);
   });

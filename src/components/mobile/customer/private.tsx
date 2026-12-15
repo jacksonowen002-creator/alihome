@@ -1,11 +1,13 @@
 "use client";
 
+import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
+import { RescheduleCard } from "@/components/design/job-changes";
 import { TypingBubble } from "@/components/design/typing-bubble";
 import { sendTyping, useTyping } from "@/lib/typing";
 import Link from "next/link";
 import { ConfirmRelease } from "@/components/design/confirm-release";
 import { DisputeCard } from "@/components/design/dispute-card";
-import { WANTS } from "@/components/design/dispute-card";
+import { EvidencePhotos, WANTS } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -16,7 +18,7 @@ import { getListing, getProvider } from "@/lib/catalog";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
 import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
 import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline, rate } from "@/lib/data/view";
-import { readFiles } from "@/lib/files";
+import { EVIDENCE_MAX, EVIDENCE_PX, readFiles, readImages } from "@/lib/files";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, OFF_PLATFORM_REASON, REFUND_RULE, reportHref } from "@/lib/policy";
 import { FirstAddress } from "@/components/site/first-address";
 import { LIVE } from "@/lib/api/client";
@@ -323,7 +325,7 @@ export function MChat({ providerId }: { providerId: string }) {
               {sep}
               <div style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" }}>
                 {m.kind === "image" ? (
-                  <div className="ph" style={{ width: 180, height: 120, borderRadius: 16, backgroundImage: `url(${m.src})` }} role="img" aria-label="Shared photo" />
+                  <EvidencePhotos list={m.src ? [m.src] : []} size={160} />
                 ) : (
                   <div className={`bub ${mine ? "out" : "in"}`}>{m.text}</div>
                 )}
@@ -337,8 +339,7 @@ export function MChat({ providerId }: { providerId: string }) {
       </main>
       <form className="m-composer" onSubmit={(e) => { e.preventDefault(); send(); }}>
         <input ref={file} type="file" accept="image/*" className="sr-only" aria-label="Send a photo" onChange={(e) => { readFiles(e.target.files, 1, ([src]) => src && sendMessage(tId, "customer", { src })); e.target.value = ""; }} />
-        {/* Photos in chat need file storage (next milestone). */}
-        {LIVE ? null : <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>}
+        <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
         <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
           <span className="sr-only">Message</span>
           <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "customer"); }} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
@@ -550,6 +551,7 @@ export function MBooking({ id }: { id: string }) {
           </div>
         </div>
         <DisputeCard b={b} role="customer" />
+        <RescheduleCard key={b.id} b={b} role="customer" />
         {dead ? (
           <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{b.status === "cancelled" ? `Cancelled: ${b.cancelReason ?? "by you"}.` : "This request was declined."} {cancelNote(b)}</span></div>
         ) : (
@@ -904,7 +906,7 @@ export function MHelp() {
                   {err ? <p className="err-text">{err}</p> : null}
                 </div>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                  <input ref={file} type="file" accept="image/*" multiple className="sr-only" aria-label="Add evidence photos" onChange={(e) => { readFiles(e.target.files, 4 - photos.length, (u) => setPhotos((x) => [...x, ...u])); e.target.value = ""; }} />
+                  <input ref={file} type="file" accept="image/*" multiple className="sr-only" aria-label="Add evidence photos" onChange={(e) => { void readImages(e.target.files, EVIDENCE_MAX - photos.length, EVIDENCE_PX).then((u) => setPhotos((x) => [...x, ...u].slice(0, EVIDENCE_MAX))); e.target.value = ""; }} />
                   {photos.map((src, i) => <div key={i} className="thumb" style={{ width: 64, height: 64, backgroundImage: `url(${src})` }} />)}
                   <button type="button" className="upl" style={{ width: 64, height: 64 }} onClick={() => file.current?.click()} aria-label="Add photos as evidence"><Ic n="camera" s={20} c="#00A896" /></button>
                   <span className="small" style={{ fontSize: 13 }}>Add photos as evidence (optional)</span>
@@ -1023,13 +1025,13 @@ export function MNotifications() {
 
 export function MProfile() {
   const { me, db, ready, state } = useCustomer();
-  const { signOut, updateProfile, saveAddress, removeAddress, setDefaultAddress, resetDemo, toast } = useActions();
+  const { signOut, setNotify, saveAddress, removeAddress, setDefaultAddress, resetDemo, toast } = useActions();
   const router = useRouter();
   const params = useSearchParams();
   const [edit, setEdit] = useState(false);
+  const [safety, setSafety] = useState(false);
   const [addr, setAddr] = useState<null | { id?: string; label: string; line: string; area: string }>(params.get("add") ? { label: "", line: "", area: "Lekki" } : null);
   const [list, setList] = useState(false);
-  const [form, setForm] = useState({ name: "", phone: "", email: "" });
   const PROFILE_AREAS = useAreas();
   if (!ready || !me) return <MLoading tabs="customer" />;
   const mine = db.bookings.filter((b) => b.customerId === ME);
@@ -1037,10 +1039,10 @@ export function MProfile() {
 
   return (
     <MScreen tabs="customer" label="Profile">
-      <AppBar title="Profile" back={false} end={<IconBtn icon="edit" label="Edit profile" onClick={() => { setForm({ name: me.name, phone: me.phone, email: me.email }); setEdit(true); }} />} />
+      <AppBar title="Profile" back={false} end={<IconBtn icon="edit" label="Edit profile" onClick={() => setEdit(true)} />} />
       <div className="m-body" style={{ paddingTop: 6 }}>
         <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-          <Avatar src={me.avatar} name={me.name} size={64} />
+          <ProfilePhoto as="customer" src={me.avatar} name={me.name} size={64} />
           <div style={{ minWidth: 0 }}>
             <h2 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{me.name}</h2>
             <div className="small" style={{ fontSize: 13 }}>{me.phone}</div>
@@ -1077,39 +1079,38 @@ export function MProfile() {
             ))}
           </div>
         </section>
+        <section id="notifications" className="m-card" style={{ padding: "6px 16px" }} aria-label="Notification settings">
+          {([["email", "Booking updates by email"], ["offers", "Offers and promotions"]] as const).map(([k, l]) => (
+            <label key={k} className="kv" style={{ padding: "12px 0", cursor: "pointer", fontSize: 14 }}>
+              <b style={{ fontWeight: 600 }}>{l}</b>
+              <input type="checkbox" role="switch" className="sr-only" checked={state.notify[k]} onChange={(e) => setNotify({ ...state.notify, [k]: e.target.checked })} />
+              <span className={`sw-t ${state.notify[k] ? "" : "off"}`} aria-hidden="true" />
+            </label>
+          ))}
+        </section>
         <div className="m-card m-list" style={{ overflow: "hidden" }}>
-          <Row icon="home" title="Saved addresses" sub={`${db.addresses.length} addresses`} onClick={() => setList(true)} />
+          <Row icon="home" title="Saved addresses" sub={db.addresses.length === 1 ? "1 address" : `${db.addresses.length} addresses`} onClick={() => setList(true)} />
           <Row icon="card" title="Payment history" sub="Paystack receipts" href="/bookings?tab=completed" />
           <Row icon="bell" title="Notifications" sub="In-app and email" href="/notifications" />
           <Row icon="map" title="My state" sub={`${state.location} · ${state.area}`} href="/location?next=/account" />
-          <Row icon="flag" title="Help & complaints" href="/help" />
+          <Row icon="flag" title="Help & complaints" sub="Report a problem with a booking" href="/help" />
+          <Row icon="chat" title="Contact support" href="/support" />
+          <Row icon="lock" title="Privacy & security" sub="Sign out everywhere, delete account" onClick={() => setSafety(true)} />
+          <Row icon="file" title="Terms & privacy policy" href="/terms" />
           <Row icon="briefcase" title="Become a provider" sub="Earn with Alihome · provider log in" href="/become-a-provider" />
-          <Row icon="refresh" title="Reset demo data" sub="Restore the sample bookings and chats" onClick={() => { resetDemo(); toast("Demo data restored"); }} />
+          {LIVE ? null : <Row icon="refresh" title="Reset demo data" sub="Restore the sample bookings and chats" onClick={() => { resetDemo(); toast("Demo data restored"); }} />}
           <Row icon="logout" title="Log out" danger onClick={() => { signOut(); toast("You are signed out"); router.push("/"); }} />
         </div>
       </div>
 
       <Sheet open={edit} onClose={() => setEdit(false)} title="Edit profile">
-        <form
-          style={{ display: "flex", flexDirection: "column", gap: 14 }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (form.name.trim().length < 2) return toast("Enter your full name");
-            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return toast("Enter a valid email");
-            updateProfile({ name: form.name.trim(), phone: form.phone.trim(), email: form.email.trim() });
-            setEdit(false);
-            toast("Profile updated");
-          }}
-        >
-          {([["name", "Full name", "text", "name"], ["phone", "Phone", "tel", "tel"], ["email", "Email", "email", "email"]] as const).map(([k, l, t, ac]) => (
-            <div key={k}>
-              <label className="m-label" htmlFor={`pf-${k}`}>{l}</label>
-              <div className="inp"><input id={`pf-${k}`} type={t} autoComplete={ac} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} /></div>
-            </div>
-          ))}
-          <button type="submit" className="btn p l pbtn">Save changes</button>
-        </form>
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <NameField as="customer" value={me.name} idp="pf" />
+          <ContactField as="customer" kind="phone" value={me.phone} idp="pf" />
+          <ContactField as="customer" kind="email" value={me.email} idp="pf" />
+        </div>
       </Sheet>
+      <Sheet open={safety} onClose={() => setSafety(false)} title="Privacy & security"><AccountSafety as="customer" /></Sheet>
 
       <Sheet open={Boolean(addr)} onClose={() => setAddr(null)} title={addr?.id ? "Edit address" : "Add address"}>
         {addr ? (

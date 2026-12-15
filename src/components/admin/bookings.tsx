@@ -6,9 +6,11 @@ import { useEffect, useState } from "react";
 import { Ic } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
-import type { Booking, BookingStatus } from "@/lib/data/types";
-import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, fmtClock, fmtDay, fmtShort, fmtTime, naira, openDispute, providerNet, threadId, timeline } from "@/lib/data/view";
-import { useActions, useStore } from "@/lib/store";
+import type { Booking, BookingStatus, Message } from "@/lib/data/types";
+import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, customerOf, fmtClock, fmtDay, fmtShort, fmtTime, naira, openDispute, providerNet, threadId, timeline } from "@/lib/data/view";
+import { useAdminActions, useAdminDb } from "@/lib/admin-store";
+import { loadBookingMessages } from "@/lib/api/admin";
+import { LIVE } from "@/lib/mode";
 
 const FILTERS: { id: "all" | BookingStatus | "dead"; label: string }[] = [
   { id: "all", label: "All statuses" },
@@ -28,9 +30,9 @@ const QUOTE_BADGE = { pending: ["Sent", "b-amber"], accepted: ["Accepted", "b-te
 export function AdminBookings() {
   const params = useSearchParams();
   const q = useAdminSearch();
-  const { state } = useStore();
-  const { adminCancelBooking, adminRelease, toast } = useActions();
-  const db = state.db;
+  const db = useAdminDb();
+  const { cancelBooking, release, toast } = useAdminActions();
+  const [liveMsgs, setLiveMsgs] = useState<Message[]>([]);
   const quotesView = params.get("view") === "quotes";
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [sel, setSel] = useState<string | null>(params.get("id"));
@@ -40,7 +42,7 @@ export function AdminBookings() {
   const [releasing, setReleasing] = useState(false);
   useEffect(() => { setChat(false); setReleasing(false); }, [sel]);
 
-  const cust = (b: Booking) => db.customers.find((c) => c.id === b.customerId)!;
+  const cust = (b: Booking) => customerOf(db, b);
   const rows = [...db.bookings]
     .filter((b) => (quotesView ? Boolean(b.quotation) : true))
     .filter((b) => filter === "all" || (filter === "dead" ? b.status === "cancelled" || b.status === "declined" : b.status === filter))
@@ -48,7 +50,19 @@ export function AdminBookings() {
     .sort((a, b) => (quotesView ? (b.quotation?.sentAt ?? "").localeCompare(a.quotation?.sentAt ?? "") : (b.events.at(-1)?.at ?? "").localeCompare(a.events.at(-1)?.at ?? "")));
   const cur = rows.find((r) => r.id === sel) ?? rows[0];
   const dead = cur ? cur.status === "cancelled" || cur.status === "declined" : false;
-  const messages = cur ? db.messages.filter((m) => m.threadId === threadId(cur.customerId, cur.providerId)) : [];
+  const messages = LIVE ? liveMsgs : cur ? db.messages.filter((m) => m.threadId === threadId(cur.customerId, cur.providerId)) : [];
+  const curId = cur?.id;
+  // Live mode: the conversation is loaded when the admin opens it.
+  useEffect(() => {
+    if (!LIVE || !chat || !curId) return;
+    let alive = true;
+    setLiveMsgs([]);
+    loadBookingMessages(curId).then((m) => alive && setLiveMsgs(m), () => alive && toast("Couldn't load the chat. Try again."));
+    return () => {
+      alive = false;
+    };
+  }, [chat, curId, toast]);
+  const label = (b: Booking) => b.ref ?? b.id;
 
   return (
     <>
@@ -57,7 +71,7 @@ export function AdminBookings() {
           type="button"
           className="sbtn o"
           style={{ height: 40, padding: "0 16px", fontSize: 13 }}
-          onClick={() => downloadCsv(quotesView ? "alihome-quotations.csv" : "alihome-bookings.csv", [["Booking", "Quote", "Customer", "Provider", "Service", "Area", "Date", "Amount", "Quote status", "Status"], ...rows.map((b) => [b.id, b.quotation?.ref ?? "", cust(b).name, getProvider(b.providerId).name, b.title, b.area, b.date.slice(0, 10), b.quotation?.amount ?? "", b.quotation?.status ?? "", CUSTOMER_STATUS[b.status].label])])}
+          onClick={() => downloadCsv(quotesView ? "alihome-quotations.csv" : "alihome-bookings.csv", [["Booking", "Quote", "Customer", "Provider", "Service", "Area", "Date", "Amount", "Quote status", "Status"], ...rows.map((b) => [label(b), b.quotation?.ref ?? "", cust(b).name, getProvider(b.providerId).name, b.title, b.area, b.date.slice(0, 10), b.quotation?.amount ?? "", b.quotation?.status ?? "", CUSTOMER_STATUS[b.status].label])])}
         >
           <Ic n="download" s={16} c="#0B1F3A" />
           Export CSV
@@ -99,7 +113,7 @@ export function AdminBookings() {
         {cur ? (
           <aside className="panel shadow" style={{ width: 304, flex: "none", display: "flex", flexDirection: "column", gap: 14 }} aria-labelledby="bk-h">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <h3 id="bk-h">{cur.id}</h3>
+              <h3 id="bk-h">{label(cur)}</h3>
               <span className={`badge ${CUSTOMER_STATUS[cur.status].badge}`}><i />{CUSTOMER_STATUS[cur.status].label}</span>
             </div>
             {cur.quotation ? (
@@ -150,14 +164,14 @@ export function AdminBookings() {
                 ))}
               </div>
             ) : null}
-            {openDispute(db, cur) ? <Link href={`/admin/complaints?id=${openDispute(db, cur)!.id}`} className="btn p" style={{ height: 42 }}>Decide dispute {openDispute(db, cur)!.id}</Link> : null}
+            {openDispute(db, cur) ? <Link href={`/admin/complaints?id=${openDispute(db, cur)!.id}`} className="btn p" style={{ height: 42 }}>Decide dispute {openDispute(db, cur)!.ref ?? openDispute(db, cur)!.id}</Link> : null}
             {cur.status === "in_progress" && cur.providerDoneAt ? (
               releasing ? (
                 <div role="group" aria-label="Release payment" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <p className="small">The customer hasn&apos;t confirmed. It is released automatically on {fmtDay(autoReleaseAt(cur) ?? cur.date)}. Releasing {naira(cur.payment?.amount ?? 0)} now can&apos;t be undone.</p>
                   <div style={{ display: "flex", gap: 8 }}>
                     <button type="button" className="btn o" style={{ flex: 1, height: 42 }} onClick={() => setReleasing(false)}>Not yet</button>
-                    <button type="button" className="btn p" style={{ flex: 1.4, height: 42 }} onClick={() => { adminRelease(cur.id); setReleasing(false); toast(`Payment for ${cur.id} released`); }}>Yes, release</button>
+                    <button type="button" className="btn p" style={{ flex: 1.4, height: 42 }} onClick={async () => { setReleasing(false); if (await release(cur.id)) toast(`Payment for ${label(cur)} released`); }}>Yes, release</button>
                   </div>
                 </div>
               ) : (
@@ -165,11 +179,11 @@ export function AdminBookings() {
               )
             ) : null}
             <div style={{ display: "flex", gap: 10, marginTop: "auto" }}>
-              <button type="button" className="btn o  " style={{ flex: 1, height: 42 }} onClick={() => setChat((v) => !v)}>
+              <button type="button" className="btn o  " style={{ flex: 1, height: 42, padding: "0 12px" }} onClick={() => setChat((v) => !v)}>
                 <Ic n="chat" s={18} c="#0B1F3A" />
                 {chat ? "Hide chat" : "View chat"}
               </button>
-              <button type="button" className="btn d  " style={{ flex: 1, height: 42 }} disabled={!["requested", "quoted", "awaiting_payment", "scheduled"].includes(cur.status)} title={["requested", "quoted", "awaiting_payment", "scheduled"].includes(cur.status) ? undefined : "Only bookings that haven't started can be cancelled"} onClick={() => { setReason(""); setCancelling(true); }}>
+              <button type="button" className="btn d  " style={{ flex: 1, height: 42, padding: "0 12px" }} disabled={!["requested", "quoted", "awaiting_payment", "scheduled"].includes(cur.status)} title={["requested", "quoted", "awaiting_payment", "scheduled"].includes(cur.status) ? undefined : "Only bookings that haven't started can be cancelled"} onClick={() => { setReason(""); setCancelling(true); }}>
                 Cancel booking
               </button>
             </div>
@@ -186,15 +200,14 @@ export function AdminBookings() {
             aria-labelledby="cx-h"
             className="wcard fade-in"
             style={{ position: "fixed", left: "50%", top: "30%", transform: "translateX(-50%)", width: 440, padding: 28, zIndex: 41, display: "flex", flexDirection: "column", gap: 14 }}
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (reason.trim().length < 5) return toast("Add a short reason for both parties");
-              adminCancelBooking(cur.id, reason.trim());
               setCancelling(false);
-              toast(`${cur.id} cancelled. Customer and provider were notified.`);
+              if (await cancelBooking(cur.id, reason.trim())) toast(`${label(cur)} cancelled. Customer and provider were notified.`);
             }}
           >
-            <h2 id="cx-h" className="h2">Cancel {cur.id}?</h2>
+            <h2 id="cx-h" className="h2">Cancel {label(cur)}?</h2>
             <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. {cur.payment ? `${naira(cur.payment.amount)} is refunded to the customer in full. Alihome covers the Paystack fee.` : "Nothing has been charged."}</p>
             <textarea className="ta" autoFocus aria-label="Reason" style={{ height: 80, width: "100%", resize: "none", outline: "none" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Provider unavailable on the booked date." />
             <div style={{ display: "flex", gap: 10 }}>

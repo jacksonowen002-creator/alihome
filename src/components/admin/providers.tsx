@@ -7,7 +7,9 @@ import { Ic } from "@/components/design/ic";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import type { AdminProvider, ProviderStatus } from "@/lib/data/types";
 import { fmtShort } from "@/lib/data/view";
-import { useActions, useStore } from "@/lib/store";
+import { useAdminActions, useAdminDb, useAdminReady } from "@/lib/admin-store";
+import { APP_PREFIX, loadApplicationDocuments } from "@/lib/api/admin";
+import { LIVE } from "@/lib/mode";
 
 const BADGE: Record<ProviderStatus, [string, string]> = {
   pending: ["Pending", "b-amber"],
@@ -21,9 +23,10 @@ type Tab = "all" | ProviderStatus;
 export function AdminProviders() {
   const params = useSearchParams();
   const global = useAdminSearch();
-  const { state } = useStore();
-  const { setProviderStatus, reviewApplication, toast } = useActions();
-  const db = state.db;
+  const db = useAdminDb();
+  const ready = useAdminReady();
+  const { setProviderStatus, decideApplication, toast } = useAdminActions();
+  const [doc, setDoc] = useState<{ name: string; src: string } | null>(null);
   const app = db.application;
 
   const appRow: AdminProvider | null =
@@ -54,10 +57,10 @@ export function AdminProviders() {
   const [confirm, setConfirm] = useState<null | { id: string; status: ProviderStatus }>(null);
 
   useEffect(() => {
-    if (!state.hydrated || sel) return;
+    if (!ready || sel) return;
     const byName = rows.find((r) => r.name === params.get("review"));
     setSel(byName?.id ?? rows.find((r) => r.status === "pending")?.id ?? rows[0]?.id ?? null);
-  }, [state.hydrated]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const counts: Record<Tab, number> = {
     all: rows.length,
@@ -69,11 +72,14 @@ export function AdminProviders() {
   const shown = rows.filter((r) => (tab === "all" || r.status === tab) && matches(q || global, r.name, r.business, r.areas.join(" "), r.phone));
   const current = rows.find((r) => r.id === sel);
 
-  function decide(id: string, status: ProviderStatus, reason?: string) {
+  async function decide(id: string, status: ProviderStatus, reason?: string) {
     const r = rows.find((x) => x.id === id)!;
-    if (id === "app") {
-      if (status === "verified" || status === "rejected") reviewApplication(status === "verified", status === "rejected" ? reason || "Please re-upload a clearer ID photo and a utility bill from the last 3 months." : undefined);
-    } else setProviderStatus(id, status, reason);
+    setConfirm(null);
+    let ok = true;
+    if (id === "app" || id.startsWith(APP_PREFIX)) {
+      if (status === "verified" || status === "rejected") ok = await decideApplication(id.slice(APP_PREFIX.length), status === "verified", status === "rejected" ? reason || "Please re-upload a clearer ID photo and a utility bill from the last 3 months." : reason);
+    } else ok = await setProviderStatus(id, status, reason);
+    if (!ok) return;
     toast(
       { verified: r.status === "suspended" ? `${r.name} is reactivated` : `${r.name} is verified and can receive requests`, rejected: `${r.name}'s application was rejected`, suspended: `${r.name} is suspended and hidden from search`, pending: `${r.name} moved back to review` }[status],
     );
@@ -87,13 +93,13 @@ export function AdminProviders() {
     if (r.status === "pending")
       return (
         <>
-          <button type="button" className={`${cls} ${small ? "p" : "p pbtn"}`} style={h} onClick={() => decide(r.id, "verified")}>{small ? "Verify" : <><Ic n="check" s={18} c="#FFFFFF" />Approve provider</>}</button>
+          <button type="button" className={`${cls} ${small ? "p" : "p pbtn"}`} style={h} onClick={() => void decide(r.id, "verified", note.trim() || undefined)}>{small ? "Verify" : <><Ic n="check" s={18} c="#FFFFFF" />Approve provider</>}</button>
           <button type="button" className={`${cls} o`} style={h} onClick={() => setConfirm({ id: r.id, status: "rejected" })}>Reject</button>
         </>
       );
     if (r.status === "verified") return <button type="button" className={`${cls} d`} style={h} onClick={() => setConfirm({ id: r.id, status: "suspended" })}>{small ? "Suspend" : "Suspend provider"}</button>;
-    if (r.status === "suspended") return <button type="button" className={`${cls} ${small ? "s" : "p"}`} style={h} onClick={() => decide(r.id, "verified")}>{small ? "Reactivate" : "Reactivate provider"}</button>;
-    return r.id === "app" ? <span className="small">Waiting for resubmission</span> : <button type="button" className={`${cls} o`} style={h} onClick={() => decide(r.id, "pending")}>Reopen review</button>;
+    if (r.status === "suspended") return <button type="button" className={`${cls} ${small ? "s" : "p"}`} style={h} onClick={() => void decide(r.id, "verified")}>{small ? "Reactivate" : "Reactivate provider"}</button>;
+    return r.id === "app" || r.id.startsWith(APP_PREFIX) ? <span className="small">Waiting for resubmission</span> : <button type="button" className={`${cls} o`} style={h} onClick={() => void decide(r.id, "pending")}>Reopen review</button>;
   };
 
   return (
@@ -165,9 +171,27 @@ export function AdminProviders() {
                 <div className="ibox" style={{ width: 36, height: 36, borderRadius: 10 }}><Ic n={d.kind === "id" ? "idcard" : "home"} s={18} c="#00A896" /></div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b style={{ font: "600 13px/18px Plus Jakarta Sans" }}>{d.name}</b>
-                  <div className="small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.file}</div>
+                  <div className="small" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{d.file === "missing" ? "Not uploaded" : LIVE ? "Uploaded" : d.file}</div>
                 </div>
-                <button type="button" aria-label={`View ${d.name}`} onClick={() => toast(`Opening ${d.file.split(" · ")[0]} in the secure viewer (available with the backend)`)}><Ic n="eye" s={18} c="#6B7A90" /></button>
+                {d.file === "missing" ? null : (
+                  <button
+                    type="button"
+                    aria-label={`View ${d.name}`}
+                    onClick={async () => {
+                      if (!LIVE || !current.id.startsWith(APP_PREFIX)) return toast(`Opening ${d.file.split(" · ")[0]} in the secure viewer on the live system`);
+                      try {
+                        const files = await loadApplicationDocuments(current.id.slice(APP_PREFIX.length));
+                        const src = d.kind === "id" ? files.nin : files.address;
+                        if (src) setDoc({ name: `${d.name} · ${current.name}`, src });
+                        else toast("This document wasn't uploaded");
+                      } catch {
+                        toast("Couldn't open the document. Try again.");
+                      }
+                    }}
+                  >
+                    <Ic n="eye" s={18} c="#6B7A90" />
+                  </button>
+                )}
               </div>
             ))}
             {current.note ? <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>{current.note}</span></div> : null}
@@ -178,6 +202,23 @@ export function AdminProviders() {
         ) : null}
       </div>
 
+      {doc ? (
+        <>
+          <div className="m-scrim" onClick={() => setDoc(null)} aria-hidden="true" />
+          <div role="dialog" aria-modal="true" aria-label={doc.name} className="wcard fade-in" style={{ position: "fixed", left: "50%", top: "50%", transform: "translate(-50%,-50%)", width: "min(860px, 92vw)", height: "min(640px, 86vh)", padding: 16, zIndex: 41, display: "flex", flexDirection: "column", gap: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{doc.name}</b>
+              <button type="button" className="cbtn" style={{ width: 32, height: 32 }} aria-label="Close" onClick={() => setDoc(null)}><Ic n="close" s={16} c="#0B1F3A" /></button>
+            </div>
+            {doc.src.startsWith("data:application/pdf") ? (
+              <iframe title={doc.name} src={doc.src} style={{ flex: 1, border: "1px solid #E6EBF1", borderRadius: 12 }} />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={doc.src} alt={doc.name} style={{ flex: 1, minHeight: 0, objectFit: "contain", background: "#F7F9FB", borderRadius: 12 }} />
+            )}
+          </div>
+        </>
+      ) : null}
       {confirm ? (
         <>
           <div className="m-scrim" onClick={() => setConfirm(null)} aria-hidden="true" />
@@ -190,7 +231,7 @@ export function AdminProviders() {
             <textarea id="cf-reason" className="ta" autoFocus style={{ height: 80, width: "100%", resize: "none", outline: "none" }} value={note} onChange={(e) => setNote(e.target.value)} placeholder={confirm.status === "suspended" ? "Two no-shows reported this month." : "ID photo is blurry. Please upload a clearer copy."} />
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="btn o" style={{ flex: 1, height: 44 }} onClick={() => setConfirm(null)}>Cancel</button>
-              <button type="button" className="btn d" style={{ flex: 1, height: 44 }} onClick={() => decide(confirm.id, confirm.status, note.trim() || undefined)}>{confirm.status === "suspended" ? "Suspend" : "Reject"}</button>
+              <button type="button" className="btn d" style={{ flex: 1, height: 44 }} onClick={() => void decide(confirm.id, confirm.status, note.trim() || undefined)}>{confirm.status === "suspended" ? "Suspend" : "Reject"}</button>
             </div>
           </div>
         </>

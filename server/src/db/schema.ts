@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgSequence, pgTable, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, jsonb, pgEnum, pgSequence, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 
 /*
  * Milestone 1: accounts, sessions and chat. Milestone 2: listings, addresses and bookings. Milestone 3: payments and the wallet.
@@ -12,6 +12,8 @@ export const userStatus = pgEnum("user_status", ["active", "blocked", "suspended
 export const messageKind = pgEnum("message_kind", ["text", "image", "quote", "system"]);
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+
+export type UserPrefs = { email?: boolean; offers?: boolean; /** Providers: working days, Monday first. */ days?: boolean[] };
 
 export const users = pgTable(
   "users",
@@ -26,13 +28,19 @@ export const users = pgTable(
     email: varchar("email", { length: 254 }),
     emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
     avatarUrl: text("avatar_url"),
+    /** What the person switched on or off: email copies of notifications, offers. Missing keys mean the default. */
+    prefs: jsonb("prefs").$type<UserPrefs>().notNull().default(sql`'{}'::jsonb`),
+    /** Providers: false hides their services and stops new requests (current jobs continue). */
+    available: boolean("available").notNull().default(true),
+    /** Set when the person deleted their account: name, contacts and photo are gone, records stay for the books. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("users_phone_role_uq").on(t.phone, t.role),
     uniqueIndex("users_verified_email_role_uq").on(t.email, t.role).where(sql`${t.emailVerifiedAt} is not null`),
-    check("users_has_login", sql`${t.phone} is not null or ${t.emailVerifiedAt} is not null`),
+    check("users_has_login", sql`${t.phone} is not null or ${t.emailVerifiedAt} is not null or ${t.deletedAt} is not null`),
   ],
 );
 
@@ -89,6 +97,9 @@ export const threads = pgTable(
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }),
     customerReadAt: timestamp("customer_read_at", { withTimezone: true }),
     providerReadAt: timestamp("provider_read_at", { withTimezone: true }),
+    /** When each side was last emailed about unread messages (once until they read the conversation). */
+    customerNudgedAt: timestamp("customer_nudged_at", { withTimezone: true }),
+    providerNudgedAt: timestamp("provider_nudged_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -132,6 +143,8 @@ export const categories = pgTable("categories", {
 
 /* ---------- milestone 2: listings, addresses, bookings ---------- */
 
+export const listingStatus = pgEnum("listing_status", ["draft", "review", "live", "paused", "rejected", "deleted"]);
+
 /** A provider's service page. No price by design: the only amount is the provider's quotation. */
 export const listings = pgTable(
   "listings",
@@ -148,10 +161,19 @@ export const listings = pgTable(
     gallery: text("gallery").array().notNull().default(sql`'{}'::text[]`),
     rating: integer("rating_x10").notNull().default(0),
     reviews: integer("reviews").notNull().default(0),
+    /** True only while status is live: what the site shows. */
     live: boolean("live").notNull().default(false),
+    /**
+     * draft: not sent yet. review: waiting for the admin. live. paused: by the provider. rejected: by the admin, with
+     * the reason in reviewNote; editing sends it back for review. deleted: gone for everyone, kept for old bookings.
+     */
+    status: listingStatus("status").notNull().default("draft"),
+    reviewNote: varchar("review_note", { length: 300 }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: createdAt(),
   },
-  (t) => [index("listings_provider_idx").on(t.providerId)],
+  (t) => [index("listings_provider_idx").on(t.providerId), check("listings_live_status", sql`${t.live} = (${t.status} = 'live')`)],
 );
 
 export const addressIcon = pgEnum("address_icon", ["home", "building", "heart"]);
@@ -191,6 +213,8 @@ export type QuotationRow = {
   status: "pending" | "accepted" | "declined";
 };
 
+export type RescheduleRow = { by: "customer" | "provider"; date: string; note: string; at: string };
+
 export const bookings = pgTable(
   "bookings",
   {
@@ -211,6 +235,8 @@ export const bookings = pgTable(
     providerDoneAt: timestamp("provider_done_at", { withTimezone: true }),
     payRemindedAt: timestamp("pay_reminded_at", { withTimezone: true }),
     cancelReason: varchar("cancel_reason", { length: 300 }),
+    /** A new start time one side proposed for a booked job, waiting for the other side. */
+    reschedule: jsonb("reschedule").$type<RescheduleRow>(),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -265,7 +291,7 @@ export const payments = pgTable(
     settledAt: timestamp("settled_at", { withTimezone: true }),
     /**
      * pending: Paystack still has to be asked. sending: one server is asking now. sent: Paystack accepted it.
-     * processed / failed: from the refund webhook.
+     * processed / failed: from the refund webhook. manual: the admin refunded it outside Alihome (failed or gave up).
      */
     refundState: varchar("refund_state", { length: 12 }),
     refundAttempts: integer("refund_attempts").notNull().default(0),
@@ -339,8 +365,11 @@ export const complaintStatus = pgEnum("complaint_status", ["open", "investigatin
 export const disputeWant = pgEnum("dispute_want", ["fix", "partial", "full"]);
 export const complaintRefSeq = pgSequence("complaint_ref_seq", { startWith: 120 });
 
+export type ComplaintNote = { who: string; at: string; text: string };
 export type DisputeResponse = { text: string; photos: string[]; at: string };
 export type DisputeDecisionRow = { type: "release" | "fix" | "partial" | "full"; refund: number; note: string; at: string; by: "admin" | "customer" };
+/** One message in a dispute's conversation. Customer, provider and the Alihome team all see every message. */
+export type DisputeMessage = { id: string; from: "customer" | "provider" | "admin"; name: string; text: string; photos: string[]; at: string };
 
 /**
  * A customer's complaint about a booking. With `want` (opened on a job in progress whose money is held) it is
@@ -362,6 +391,14 @@ export const complaints = pgTable(
     response: jsonb("response").$type<DisputeResponse>(),
     decision: jsonb("decision").$type<DisputeDecisionRow>(),
     refund: integer("refund"),
+    /** The admin's working notes, in order (milestone 5). */
+    notes: jsonb("notes").$type<ComplaintNote[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Disputes: the conversation between both parties and the Alihome team, with photo evidence. */
+    thread: jsonb("thread").$type<DisputeMessage[]>().notNull().default(sql`'[]'::jsonb`),
+    /** Disputes: the provider gives their side by then. The admin decides earlier only when both agree. */
+    respondBy: timestamp("respond_by", { withTimezone: true }),
+    /** Disputes: when the provider was reminded to respond (once). */
+    remindedAt: timestamp("reminded_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -409,4 +446,110 @@ export const notifications = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt), index("notifications_unread_idx").on(t.userId).where(sql`read_at is null`)],
+);
+
+/* ---------- milestone 5: admin desk, provider applications, site settings ---------- */
+
+export const applicationStatus = pgEnum("application_status", ["submitted", "approved", "rejected"]);
+/** KYC documents as data URLs until file storage exists (private: only the admin reads them). */
+export type ApplicationDocs = { nin?: string; address?: string };
+
+/** Someone applying to become a provider. Approval creates the provider account and its first live service. */
+export const providerApplications = pgTable(
+  "provider_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 80 }).notNull(),
+    business: varchar("business", { length: 80 }).notNull(),
+    phone: varchar("phone", { length: 16 }).notNull(),
+    email: varchar("email", { length: 254 }).notNull(),
+    category: varchar("category", { length: 60 }).notNull(),
+    state: varchar("state", { length: 40 }).notNull(),
+    city: varchar("city", { length: 60 }).notNull(),
+    areas: text("areas").array().notNull().default(sql`'{}'::text[]`),
+    experience: varchar("experience", { length: 40 }).notNull(),
+    documents: jsonb("documents").$type<ApplicationDocs>().notNull().default(sql`'{}'::jsonb`),
+    status: applicationStatus("status").notNull().default("submitted"),
+    note: varchar("note", { length: 300 }),
+    providerId: uuid("provider_id").references(() => users.id),
+    reviewedBy: uuid("reviewed_by").references(() => users.id),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("applications_created_idx").on(t.createdAt),
+    // One application waiting for review per phone number.
+    uniqueIndex("applications_one_open_per_phone_uq").on(t.phone).where(sql`status = 'submitted'`),
+  ],
+);
+
+/** What admins did, newest first on the desk. Never edited or deleted. */
+export const adminLog = pgTable(
+  "admin_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adminId: uuid("admin_id").references(() => users.id),
+    action: varchar("action", { length: 40 }).notNull(),
+    target: varchar("target", { length: 80 }),
+    text: varchar("text", { length: 300 }).notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_log_at_idx").on(t.at)],
+);
+
+/** Site settings edited on the admin desk (states and areas, categories, home banners). One row per key. */
+export const appSettings = pgTable("app_settings", {
+  key: varchar("key", { length: 40 }).primaryKey(),
+  value: jsonb("value").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ---------- uploads, favourites, support ---------- */
+
+/**
+ * Photos people uploaded (re-encoded, so no location data or hidden content survives). The file sits on the
+ * server's disk under its random name; a photo nothing uses a day later is deleted.
+ */
+export const uploads = pgTable(
+  "uploads",
+  {
+    name: varchar("name", { length: 60 }).primaryKey(),
+    ownerId: uuid("owner_id").notNull().references(() => users.id),
+    bytes: integer("bytes").notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("uploads_unused_idx").on(t.createdAt).where(sql`used_at is null`)],
+);
+
+export const favorites = pgTable(
+  "favorites",
+  {
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    listingId: uuid("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.listingId] })],
+);
+
+export const ticketRefSeq = pgSequence("ticket_ref_seq", { startWith: 300 });
+export type TicketMessage = { from: "user" | "admin"; name: string; text: string; at: string };
+
+/** Questions to the Alihome team that aren't about one booking (those are complaints). Visitors can write too, with an email. */
+export const tickets = pgTable(
+  "support_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ref: varchar("ref", { length: 20 }).notNull().unique().default(sql`'AH-SP-' || nextval('ticket_ref_seq')`),
+    userId: uuid("user_id").references(() => users.id),
+    name: varchar("name", { length: 80 }).notNull(),
+    email: varchar("email", { length: 254 }),
+    topic: varchar("topic", { length: 60 }).notNull(),
+    messages: jsonb("messages").$type<TicketMessage[]>().notNull(),
+    open: boolean("open").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("tickets_open_idx").on(t.open, t.updatedAt), index("tickets_user_idx").on(t.userId)],
 );

@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/index.js",
     "migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
+    "admin:add": "tsx --env-file-if-exists=.env src/cli/add-admin.ts",
     "db:generate": "drizzle-kit generate",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
@@ -30,6 +31,7 @@
     "jose": "6.3.0",
     "nodemailer": "10.6.6",
     "pg": "8.23.1",
+    "sharp": "0.35.6",
     "socket.io": "4.8.4",
     "zod": "4.6.7"
   },

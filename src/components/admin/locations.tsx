@@ -7,7 +7,8 @@ import { Ic, type IconName } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { AdminHead } from "@/components/admin/admin-shell";
 import { listings } from "@/lib/catalog";
-import { uid, useActions, useStore } from "@/lib/store";
+import { uid } from "@/lib/store";
+import { useAdminActions, useAdminDb } from "@/lib/admin-store";
 
 const ROW = { display: "flex", alignItems: "center", gap: 10, padding: "12px 0", borderBottom: "1px solid #EEF2F6" } as const;
 
@@ -45,11 +46,11 @@ const CAP = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** Admin locations, categories & banners (frame A05) — saved in shared settings the customer app reads. */
 export function AdminLocations() {
-  const { state } = useStore();
-  const a = useActions();
+  const db = useAdminDb();
+  const a = useAdminActions();
   const { toast } = a;
-  const settings = state.db.settings;
-  const verified = state.db.admin.providers.filter((p) => p.status === "verified").length;
+  const settings = db.settings;
+  const verified = db.admin.providers.filter((p) => p.status === "verified").length;
   const [adding, setAdding] = useState<"state" | "area" | "cat" | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Banner | null>(null);

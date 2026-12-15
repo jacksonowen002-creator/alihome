@@ -7,8 +7,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Star, Verified } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
-import { useUnavailableProviders } from "@/lib/live";
-import { AREA_COUNTS, SERVICE_TYPES, getProvider, listings, type Area, type ServiceType } from "@/lib/catalog";
+import { useProviderCounts, useUnavailableProviders } from "@/lib/live";
+import { LIVE } from "@/lib/mode";
+import { SERVICE_TYPES, getProvider, listings, type Area, type ServiceType } from "@/lib/catalog";
 import { useStore } from "@/lib/store";
 
 const SORTS = [
@@ -68,7 +69,9 @@ export function ServicesBrowser() {
   const areasParam = params.get("areas") ?? "";
   const areas = useMemo(() => areasParam.split(",").filter(Boolean) as Area[], [areasParam]);
   const off = useUnavailableProviders();
-  const minRating = params.get("rating") === "any" ? 0 : 4.5;
+  // Live: new providers have no reviews yet, so the list starts at any rating.
+  const minRating = LIVE ? (params.get("rating") === "4.5" ? 4.5 : 0) : params.get("rating") === "any" ? 0 : 4.5;
+  const counts = useProviderCounts();
   const available = params.get("available") !== "0";
   const sort = (params.get("sort") as SortId) || "top";
   const [saved, setSaved] = useState<string[]>([]);
@@ -90,7 +93,7 @@ export function ServicesBrowser() {
   const results = useMemo(() => {
     const needle = q.toLowerCase();
     return listings
-      .filter((l) => !off.has(l.providerId))
+      .filter((l) => !l.hidden && !off.has(l.providerId))
       .filter((l) => type === "all" || l.type === type)
       .filter((l) => !areas.length || l.areas.some((a) => areas.includes(a)))
       .filter((l) => l.rating >= minRating)
@@ -104,7 +107,7 @@ export function ServicesBrowser() {
     ...(q ? [{ label: `“${q}”`, clear: () => update({ q: null }) }] : []),
     ...(type !== "all" ? [{ label: SERVICE_TYPES.find((t) => t.id === type)!.label, clear: () => update({ type: null }) }] : []),
     ...areas.map((a) => ({ label: a, clear: () => toggleArea(a) })),
-    ...(minRating ? [{ label: "4.5 & up", clear: () => update({ rating: "any" }) }] : []),
+    ...(minRating ? [{ label: "4.5 & up", clear: () => update({ rating: LIVE ? null : "any" }) }] : []),
   ];
 
   return (
@@ -119,7 +122,7 @@ export function ServicesBrowser() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end" }}>
         <div>
           <h1 className="wh1" style={{ fontSize: 34, lineHeight: "42px" }}>Cleaning services in Lagos</h1>
-          <p className="p" style={{ marginTop: 6 }}>42 verified providers · quotes are free and there are no fixed prices</p>
+          <p className="p" style={{ marginTop: 6 }}>{counts.total} verified provider{counts.total === 1 ? "" : "s"} · quotes are free and there are no fixed prices</p>
         </div>
         <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
           <span className="small" style={{ fontSize: 13 }}>Sort by</span>
@@ -141,7 +144,7 @@ export function ServicesBrowser() {
           <div className="hr" />
           <div role="group" aria-labelledby="f-areas" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
             <b id="f-areas" style={H}>Areas</b>
-            {AREA_COUNTS.map(([a, n]) => {
+            {counts.areas.map(([a, n]) => {
               const on = areas.includes(a);
               return (
                 <label key={a} className="ckl" style={{ cursor: "pointer" }}>
@@ -161,7 +164,7 @@ export function ServicesBrowser() {
               { v: 4.5, label: "4.5 & up" },
             ].map((r) => (
               <label key={r.v} className="ckl" style={{ cursor: "pointer" }}>
-                <input type="radio" name="rating" className="sr-only" checked={minRating === r.v} onChange={() => update({ rating: r.v ? null : "any" })} />
+                <input type="radio" name="rating" className="sr-only" checked={minRating === r.v} onChange={() => update({ rating: LIVE ? (r.v ? "4.5" : null) : r.v ? null : "any" })} />
                 <span className={`radio2${minRating === r.v ? " a" : ""}`} aria-hidden="true" />
                 <Star s={14} />
                 {r.label}

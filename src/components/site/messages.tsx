@@ -1,11 +1,11 @@
 "use client";
 
-import { LIVE } from "@/lib/mode";
 import { useAcceptQuote } from "@/components/site/accept-quote";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Verified } from "@/components/design/glyphs";
+import { EvidencePhotos } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
@@ -161,7 +161,7 @@ export function Messages() {
             return (
               <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: mineMsg ? "flex-end" : "flex-start" }}>
                 {m.kind === "image" ? (
-                  <div className="ph" role="img" aria-label="Shared photo" style={{ width: 260, height: 170, borderRadius: 18, backgroundImage: `url(${m.src})`, [mineMsg ? "borderBottomRightRadius" : "borderBottomLeftRadius"]: 6 }} />
+                  <EvidencePhotos list={m.src ? [m.src] : []} size={200} />
                 ) : (
                   <div className={`bub ${mineMsg ? "out" : "in"}`} style={{ maxWidth: 420 }}>{m.text}</div>
                 )}
@@ -174,13 +174,7 @@ export function Messages() {
 
         <form onSubmit={send} style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "#fff", borderTop: "1px solid #E6EBF1", padding: "16px 24px", display: "flex", gap: 12, alignItems: "center" }}>
           <input ref={fileRef} type="file" accept="image/*" className="sr-only" aria-label="Send a photo" onChange={async (e) => { const [src] = await readImages(e.target.files, 1); if (src) sendMessage(tId, "customer", { src }); e.target.value = ""; }} />
-          {/* Photos and files in chat need file storage (next milestone). */}
-          {LIVE ? null : (
-            <>
-              <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => fileRef.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
-              <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Attach a file" onClick={() => fileRef.current?.click()}><Ic n="paperclip" s={20} c="#6B7A90" /></button>
-            </>
-          )}
+          <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => fileRef.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
           <label className="inp" style={{ flex: 1, height: 48, borderRadius: 999, background: "#F7F9FB" }}>
             <span className="sr-only">Message</span>
             <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "customer"); }} placeholder="Type a message..." maxLength={2000} />

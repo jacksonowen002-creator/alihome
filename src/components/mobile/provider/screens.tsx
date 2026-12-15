@@ -2,9 +2,13 @@
 
 import { TypingBubble } from "@/components/design/typing-bubble";
 import { sendTyping, useTyping } from "@/lib/typing";
-import { LIVE } from "@/lib/api/client";
+import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
+import { CancelJob, RescheduleCard } from "@/components/design/job-changes";
+import { toCsv } from "@/lib/csv";
+import { SERVICE_STATE, ServiceControls } from "@/components/provider/service-state";
+import { ApiError, LIVE, api } from "@/lib/api/client";
 import Link from "next/link";
-import { DisputeCard } from "@/components/design/dispute-card";
+import { DisputeCard, EvidencePhotos } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { AddBank } from "@/components/provider/add-bank";
 import { RemindPay } from "@/components/provider/remind-pay";
@@ -18,7 +22,7 @@ import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } 
 import { NotificationList } from "@/components/mobile/customer/private";
 import { useCategories } from "@/lib/live";
 import type { Booking, ProviderService } from "@/lib/data/types";
-import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId, rate } from "@/lib/data/view";
+import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, jobDate, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId, rate } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { PRO, uid, useActions, useStore, walletSummary } from "@/lib/store";
 
@@ -207,7 +211,7 @@ export function PJobs() {
   const shown = lists[tab];
   return (
     <MScreen tabs="provider" label="My jobs">
-      <AppBar title="My jobs" back={false} end={<IconBtn icon="calendar" label="Calendar" onClick={() => toast("Calendar sync arrives with the backend")} />} />
+      <AppBar title="My jobs" back={false} />
       <div className="m-body" style={{ paddingTop: 6 }}>
         {tab === "requests" ? (
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -248,6 +252,13 @@ export function useQuoteDraft(b: Booking | undefined, offerTo?: string) {
   useEffect(() => {
     if (b) setDate(new Date(b.date).toISOString().slice(0, 10) >= new Date().toISOString().slice(0, 10) ? new Date(b.date).toLocaleDateString("en-CA") : new Date(Date.now() + 864e5).toLocaleDateString("en-CA"));
     else setDate((d) => d || new Date(Date.now() + 864e5).toLocaleDateString("en-CA"));
+    // A sent quotation opens with its own figures when it is changed.
+    const sent = b?.status === "quoted" ? b.quotation : undefined;
+    if (sent) {
+      setAmount(sent.amount.toLocaleString("en-NG"));
+      setNotes(sent.notes ?? "");
+      setTime(new Date(sent.date).toTimeString().slice(0, 5));
+    }
   }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const value = Number(amount.replace(/\D/g, "")) || 0;
   const fee = Math.round(value * COMMISSION);
@@ -259,8 +270,7 @@ export function useQuoteDraft(b: Booking | undefined, offerTo?: string) {
     const [h, m] = time.split(":").map(Number);
     const q = { amount: value, date: joinDateTime(date, `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`), notes: notes.trim(), validHours: valid };
     if (b) {
-      sendQuotation(b.id, q);
-      return true;
+      return sendQuotation(b.id, q);
     }
     const saved = await sendOffer(offerTo!, { ...q, ...(service ? { listingSlug: service } : {}) });
     return saved != null;
@@ -332,6 +342,7 @@ export function PRequest() {
   const router = useRouter();
   const b = jobs.find((x) => x.id === params.get("id")) ?? jobs.find((x) => x.status === "requested");
   const q = useQuoteDraft(b);
+  const [revising, setRevising] = useState(false);
   if (!ready) return <MLoading />;
   if (!b) return (
     <MScreen tabs="provider">
@@ -340,7 +351,8 @@ export function PRequest() {
     </MScreen>
   );
   const c = customerOf(db, b);
-  const canQuote = b.status === "requested";
+  const revise = revising && b.status === "quoted";
+  const canQuote = b.status === "requested" || revise;
 
   const submit = async () => {
     if (!(await q.submit())) return;
@@ -349,7 +361,7 @@ export function PRequest() {
   };
 
   const bottom = canQuote ? (
-    <button type="button" className="btn p l pbtn" onClick={submit}><Ic n="send" s={18} c="#FFFFFF" />Send quotation</button>
+    <button type="button" className="btn p l pbtn" onClick={submit}><Ic n="send" s={18} c="#FFFFFF" />{revise ? "Send new quotation" : "Send quotation"}</button>
   ) : b.status === "scheduled" ? (
     <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started"); }}>Start job</button>
   ) : b.status === "in_progress" && !b.providerDoneAt ? (
@@ -360,7 +372,7 @@ export function PRequest() {
 
   return (
     <MScreen label="Job request" bottom={bottom}>
-      <AppBar title={canQuote ? "Job request" : (b.ref ?? b.id)} back="/provider" />
+      <AppBar title={b.status === "requested" ? "Job request" : (b.ref ?? b.id)} back="/provider" />
       <div className="m-body" style={{ paddingTop: 6 }}>
         <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
           <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
@@ -372,28 +384,31 @@ export function PRequest() {
             <IconBtn icon="chat" label={`Chat with ${c.name}`} href={`/provider/messages?with=${c.id}`} />
           </div>
           <p style={{ font: "400 14px/21px Plus Jakarta Sans", color: "#3B4A60" }}>{b.description}</p>
-          {b.photos.length ? <div className="m-scroll-x" style={{ gap: 10, margin: 0, padding: 0 }}>{b.photos.map((src, i) => <div key={i} className="thumb" style={{ width: 64, height: 64, borderRadius: 12, backgroundImage: `url(${src})` }} />)}</div> : null}
+          <EvidencePhotos list={b.photos} size={64} />
           <div className="small">{b.address.line}</div>
         </div>
         <DisputeCard b={b} role="provider" />
+        <RescheduleCard key={b.id} b={b} role="provider" />
         {canQuote ? (
           <>
-            <h2 className="m-sec-t" style={{ fontSize: 17 }}>Send official quotation</h2>
+            <h2 className="m-sec-t" style={{ fontSize: 17 }}>{revise ? "Change your quotation" : "Send official quotation"}</h2>
             <QuoteFields q={q} idp="pq" />
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
-            <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline this request</button>
+            {revise ? <button type="button" className="btn o" onClick={() => setRevising(false)}>Keep the old one</button> : <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline this request</button>}
           </>
         ) : b.quotation ? (
           <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="kv"><b>Quotation {b.quotation.ref}</b><Badge label={PROVIDER_STATUS[b.status].label} cls={PROVIDER_STATUS[b.status].badge} /></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Customer pays</span><b>{naira(b.quotation.amount)}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>You receive (90%)</span><b style={{ color: "#00877A" }}>{naira(b.quotation.amount * 0.9)}</b></div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(b.quotation.date)} · {fmtTime(b.quotation.date)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Job date</span><b>{fmtDay(jobDate(b))} · {fmtTime(jobDate(b))}</b></div>
             {b.quotation.notes ? <p className="small" style={{ fontSize: 13 }}>{b.quotation.notes}</p> : null}
             {b.payment ? <div className="kv" style={{ fontSize: 13 }}><span>Payment</span><b>{b.payment.status === "held" ? "Held by Alihome" : b.payment.status === "released" ? "Released to your wallet" : "Refunded to customer"}</b></div> : null}
             {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             {autoReleaseAt(b) ? <div className="kv" style={{ fontSize: 13 }}><span>Released by</span><b>{fmtDay(autoReleaseAt(b)!)} · {fmtTime(autoReleaseAt(b)!)}</b></div> : null}
             <RemindPay b={b} />
+            {b.status === "quoted" ? <button type="button" className="btn o" onClick={() => setRevising(true)}><Ic n="edit" s={16} c="#0B1F3A" />Change quotation</button> : null}
+            <CancelJob key={b.id} b={b} />
           </div>
         ) : (
           <div className="note"><Ic n="info" s={18} c="#C98A00" /><span>This request was {b.status}.</span></div>
@@ -404,6 +419,9 @@ export function PRequest() {
 }
 
 /* ================= Services tab + P04 Add a service ================= */
+
+const toLines = (s: string) => s.split("\n").map((x) => x.trim().slice(0, 80)).filter((x) => x.length > 1).slice(0, 12);
+const SAVED: Record<ProviderService["status"], string> = { live: "Saved. Your service is up to date.", paused: "Saved. The service is still paused.", review: "Sent for review. We'll tell you when it's live.", draft: "Draft saved", rejected: "Saved" };
 
 export function PServices() {
   const { ready, p } = useProviderData();
@@ -421,10 +439,11 @@ export function PServices() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                     <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>{s.title}</b>
-                    <Badge label={s.status === "live" ? "Live" : s.status === "review" ? "In review" : "Draft"} cls={s.status === "live" ? "b-teal" : s.status === "review" ? "b-amber" : "b-gray"} />
+                    <Badge {...SERVICE_STATE[s.status]} />
                   </div>
                   <div className="small">{s.category} · {s.areas.length} areas</div>
                   <div className="small" style={{ marginTop: 2 }}>Updated {fmtAgo(s.updatedAt)}</div>
+                  {s.status === "rejected" && s.reviewNote ? <div className="small" style={{ marginTop: 2, color: "#A3282C" }}>To fix: {s.reviewNote}</div> : null}
                 </div>
               </Link>
             </li>
@@ -446,6 +465,8 @@ export function PAddService() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Cleaning");
   const [desc, setDesc] = useState("");
+  const [includes, setIncludes] = useState("");
+  const [saving, setSaving] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -455,22 +476,26 @@ export function PAddService() {
       setTitle(existing.title);
       setCategory(existing.category);
       setDesc(existing.description);
+      setIncludes((existing.includes ?? []).join("\n"));
       setPhotos(existing.photos);
       setAreas(existing.areas);
     }
   }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!ready) return <MLoading />;
 
-  const save = (status: ProviderService["status"]) => {
+  const published = existing?.status === "live" || existing?.status === "paused";
+  const save = async (status: "draft" | "review") => {
     const e: Record<string, string> = {};
     if (title.trim().length < 4) e.title = "Give your service a clear title.";
-    if (status === "live" && desc.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
-    if (status === "live" && !areas.length) e.areas = "Pick at least one area.";
+    if (status !== "draft" && desc.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
+    if (status !== "draft" && !areas.length) e.areas = "Pick at least one area.";
     setErrors(e);
     if (Object.keys(e).length) return;
-    saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: desc.trim(), photos, areas, status, updatedAt: new Date().toISOString() });
-    if (LIVE) return; // the live action explains why it isn't saved yet
-    toast(status === "live" ? "Service published. Customers can now request quotes." : "Draft saved");
+    setSaving(true);
+    const saved = await saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: desc.trim(), includes: toLines(includes), photos, areas, status, updatedAt: new Date().toISOString() });
+    setSaving(false);
+    if (!saved) return;
+    toast(SAVED[saved]);
     router.push("/provider/services");
   };
 
@@ -479,13 +504,14 @@ export function PAddService() {
       label="Add a service"
       bottom={
         <div className="row2">
-          <button type="button" className="btn o l" style={{ flex: 1 }} onClick={() => save("draft")}>Save draft</button>
-          <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} onClick={() => save("live")}>Publish service</button>
+          {published ? null : <button type="button" className="btn o l" style={{ flex: 1 }} disabled={saving} onClick={() => void save("draft")}>Save draft</button>}
+          <button type="button" className="btn p l pbtn" style={{ flex: 1.2 }} disabled={saving} aria-busy={saving} onClick={() => void save("review")}>{saving ? "Saving…" : published ? "Save changes" : "Send for review"}</button>
         </div>
       }
     >
       <AppBar title={existing ? "Edit service" : "Add a service"} back="/provider/services" />
       <div className="m-body" style={{ paddingTop: 6 }}>
+        {existing ? <ServiceControls s={existing} onDeleted={() => router.push("/provider/services")} /> : null}
         <div>
           <label className="m-label" htmlFor="ps-title">Service title</label>
           <div className={`inp ${errors.title ? "err" : ""}`}><input id="ps-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Deep home cleaning" maxLength={60} /></div>
@@ -505,6 +531,10 @@ export function PAddService() {
           <label className="m-label" htmlFor="ps-desc">Description</label>
           <textarea id="ps-desc" className="ta" style={{ width: "100%", height: 104, resize: "none", outline: "none", display: "block", borderColor: errors.description ? "#E5484D" : undefined }} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Top-to-bottom clean of every room: kitchen degreasing, bathroom descaling, floors, windows and inside cabinets." maxLength={1000} />
           {errors.description ? <p className="err-text">{errors.description}</p> : null}
+        </div>
+        <div>
+          <label className="m-label" htmlFor="ps-inc">What&apos;s included (one per line)</label>
+          <textarea id="ps-inc" className="ta" style={{ width: "100%", height: 84, resize: "none", outline: "none", display: "block" }} value={includes} onChange={(e) => setIncludes(e.target.value)} placeholder={"Kitchen and bathrooms\nFloors and windows\nOwn supplies and equipment"} maxLength={900} />
         </div>
         <div>
           <span className="m-label">Photos</span>
@@ -554,7 +584,7 @@ export function PWallet() {
   const statement = () => {
     const rows = [["Date", "Description", "Reference", "Gross", "Commission", "Wallet", "Status"], ...p.wallet.map((t) => [t.at.slice(0, 10), t.title, t.ref, t.gross ?? "", t.commission ?? "", t.amount, t.status])];
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n")], { type: "text/csv" }));
+    a.href = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv" }));
     a.download = "alihome-statement.csv";
     a.click();
     toast("Statement downloaded");
@@ -713,6 +743,7 @@ export function PChat({ customerId }: { customerId: string }) {
   const services = p.services.filter((x) => x.status === "live");
   const [sending, setSending] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   const msgs = useMemo(() => db.messages.filter((m) => m.threadId === tId), [db.messages, tId]);
   const t = db.threads.find((x) => x.id === tId);
   const typing = useTyping(tId, "customer");
@@ -771,7 +802,7 @@ export function PChat({ customerId }: { customerId: string }) {
           }
           return (
             <div key={m.id} style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" }}>
-              {m.kind === "image" ? <div className="ph" style={{ width: 180, height: 120, borderRadius: 16, backgroundImage: `url(${m.src})` }} role="img" aria-label="Photo" /> : <div className={`bub ${mine ? "out" : "in"}`}>{m.text}</div>}
+              {m.kind === "image" ? <EvidencePhotos list={m.src ? [m.src] : []} size={160} /> : <div className={`bub ${mine ? "out" : "in"}`}>{m.text}</div>}
               {showTime ? <span className="btime">{fmtClock(m.at)}</span> : null}
             </div>
           );
@@ -781,6 +812,8 @@ export function PChat({ customerId }: { customerId: string }) {
       </main>
       <form className="m-composer" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) { sendMessage(tId, "provider", { text: draft.trim() }); setDraft(""); } }}>
         <button type="button" className="chat-offer" aria-label={open ? "Send a quotation" : "Send an offer"} onClick={startQuote}><Ic n="receipt" s={18} c="#00877A" />{open ? "Quote" : "Offer"}</button>
+        <input ref={file} type="file" accept="image/*" className="sr-only" aria-label="Choose a photo to send" onChange={(e) => { readFiles(e.target.files, 1, ([src]) => src && sendMessage(tId, "provider", { src })); e.target.value = ""; }} />
+        <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
         <label className="inp" style={{ flex: 1, height: 46, borderRadius: 999, background: "#F7F9FB" }}>
           <span className="sr-only">Message</span>
           <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "provider"); }} placeholder="Type a message..." maxLength={2000} enterKeyHint="send" />
@@ -815,12 +848,13 @@ export function PProfile() {
   if (!ready) return <MLoading tabs="provider" />;
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const done = jobs.filter((b) => b.status === "completed").length;
+  const shownService = p.services.find((s) => s.status === "live");
   return (
     <MScreen tabs="provider" label="Profile">
       <AppBar title="Profile" back={false} end={<IconBtn icon="bell" label="Notifications" href="/provider/notifications" />} />
       <div className="m-body" style={{ paddingTop: 6 }}>
         <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-          <Avatar src={p.avatar} name={p.name} size={64} verified={p.verification === "approved"} />
+          <ProfilePhoto as="provider" src={p.avatar} name={p.name} size={64} />
           <div>
             <h2 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{p.name}</h2>
             <div className="small" style={{ fontSize: 13 }}>{p.business}</div>
@@ -831,20 +865,31 @@ export function PProfile() {
           <div className="kv"><b>Availability</b><Toggle on={p.available} label="Available" onChange={(v) => setProvider({ available: v })} /></div>
           <div style={{ display: "flex", gap: 6 }}>
             {DAYS.map((d, i) => (
-              <button key={d} type="button" aria-pressed={p.days[i]} onClick={() => setProvider({ days: p.days.map((x, j) => (j === i ? !x : x)) })} style={{ flex: 1, padding: "10px 0", borderRadius: 12, background: p.available && p.days[i] ? "#E6F6F4" : "#F4F7FA", color: p.available && p.days[i] ? "#00877A" : "#98A4B5", font: "700 12px/16px Plus Jakarta Sans" }}>{d}</button>
+              <button key={d} type="button" aria-pressed={p.days[i]} onClick={() => setProvider({ days: p.days.map((x, j) => (j === i ? !x : x)) })} style={{ flex: 1, padding: "10px 0", textAlign: "center", borderRadius: 12, background: p.available && p.days[i] ? "#E6F6F4" : "#F4F7FA", color: p.available && p.days[i] ? "#00877A" : "#98A4B5", font: "700 12px/16px Plus Jakarta Sans" }}>{d}</button>
             ))}
           </div>
           <span className="small">Working hours {p.hours} · {p.areas.join(", ")}</span>
         </div>
+        <section id="details" className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 14 }} aria-label="Your details">
+          <NameField as="provider" value={p.name} idp="pp" />
+          <ContactField as="provider" kind="phone" value={p.phone} idp="pp" />
+          <ContactField as="provider" kind="email" value={p.email ?? ""} idp="pp" />
+          <div className="kv" style={{ gap: 12 }}><b>Email me about requests and payments</b><Toggle on={p.emails ?? true} label="Email notifications" onChange={(v) => setProvider({ emails: v })} /></div>
+        </section>
         <div className="m-card m-list" style={{ overflow: "hidden" }}>
           <Row icon="map" title="Areas served & documents" sub={p.areas.join(", ")} href="/provider/join?step=2" />
           <Row icon="idcard" title="Verification documents" sub={p.verification === "approved" ? "Approved" : "Under review"} href={p.verification === "approved" ? "/provider/join?step=2" : "/provider/verification"} />
           <Row icon="building" title="Payout accounts" sub={p.bank.map((b) => b.name).join(" · ")} href="/provider/payouts" />
-          <Row icon="eye" title="Preview public profile" href="/services/deep-home-cleaning" />
-          <Row icon="flag" title="Contact support" onClick={() => toast("Support: support@alihome.ng · replies within 24 hours")} />
+          {shownService ? <Row icon="eye" title="See your service as customers do" sub={shownService.title} href={`/services/${LIVE ? shownService.id : "deep-home-cleaning"}`} /> : null}
+          <Row icon="chat" title="Contact support" href="/provider/support" />
+          <Row icon="file" title="Terms & privacy policy" href="/terms" />
           <Row icon="home" title="Switch to customer app" href="/" />
           <Row icon="logout" title="Log out" danger onClick={() => { providerSignOut(); toast("Signed out of the provider app"); router.push("/become-a-provider"); }} />
         </div>
+        <section className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }} aria-label="Privacy and security">
+          <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>Privacy &amp; security</b>
+          <AccountSafety as="provider" />
+        </section>
       </div>
     </MScreen>
   );
@@ -860,6 +905,18 @@ export function PNotifications() {
 
 const CITIES = ["Lagos Island", "Lagos Mainland", "Ikeja"];
 const EXPERIENCE = ["Less than 1 year", "1–3 years", "3–5 years", "5+ years"];
+const DOC_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const DOC_MAX = 3 * 1024 * 1024;
+
+/** A picked document as a data URL (sent with the application until file storage exists). */
+function readDataUrl(f: File) {
+  return new Promise<string>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(f);
+  });
+}
 
 /**
  * P01. Signed-out visitors fill a new application (saved as a draft as they go, then submitted
@@ -881,6 +938,9 @@ export function PJoin() {
   const [areas, setAreas] = useState<string[]>([]);
   const [city, setCity] = useState("Lagos Island");
   const [docs, setDocs] = useState<{ nin?: string; address?: string }>({});
+  // Live mode: the files themselves (docs holds the names shown on screen).
+  const [docData, setDocData] = useState<{ nin?: string; address?: string }>({});
+  const [busy, setBusy] = useState(false);
   const [agree, setAgree] = useState(false);
   const [err, setErr] = useState("");
   const file = useRef<HTMLInputElement>(null);
@@ -911,6 +971,7 @@ export function PJoin() {
       if (form.name.trim().split(/\s+/).length < 2) return setErr("Enter your first and last name.");
       if (form.business.trim().length < 2) return setErr("Add a business name (your own name is fine).");
       if (!/^0?[789][01]\d{8}$/.test(digits) && !editing) return setErr("Enter a valid Nigerian mobile number.");
+      if (LIVE && !editing && !form.email.trim()) return setErr("Enter your email. We send your approval and sign-in codes there.");
       if (form.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) return setErr("Enter a valid email or leave it empty.");
       setErr("");
       if (!editing) saveApplication({ ...form, name: form.name.trim(), business: form.business.trim() });
@@ -927,6 +988,31 @@ export function PJoin() {
       router.push("/provider/profile");
       return;
     }
+    if (LIVE) {
+      if (!docData.nin || !docData.address) return setErr("Upload both documents again to submit.");
+      if (busy) return;
+      setBusy(true);
+      void api<{ application: { id: string; status: "submitted"; submittedAt: string } }>(null, "POST", "/v1/provider-applications", {
+        name: form.name.trim(),
+        business: form.business.trim(),
+        phone: form.phone,
+        email: form.email.trim(),
+        category: form.category,
+        state: "Lagos",
+        city,
+        areas,
+        experience: form.experience,
+        documents: { nin: docData.nin, address: docData.address },
+      })
+        .then(({ application }) => {
+          saveApplication({ areas, city, documents: docs, status: "submitted", submittedAt: application.submittedAt });
+          toast("Application submitted for verification");
+          router.push("/provider/verification");
+        })
+        .catch((e) => setErr(e instanceof ApiError ? e.message : "We couldn't send your application. Check your connection and try again."))
+        .finally(() => setBusy(false));
+      return;
+    }
     saveApplication({ areas, city, documents: docs, status: "draft" });
     submitApplication();
     toast("Application submitted for verification");
@@ -936,7 +1022,7 @@ export function PJoin() {
   return (
     <MScreen
       label="Become a provider"
-      bottom={<button type="button" className="btn p l pbtn" onClick={next}>{step === 1 ? "Continue" : editing ? "Save changes" : "Submit for verification"}</button>}
+      bottom={<button type="button" className="btn p l pbtn" onClick={next} disabled={busy} aria-busy={busy}>{step === 1 ? "Continue" : editing ? "Save changes" : busy ? "Sending…" : "Submit for verification"}</button>}
     >
       <AppBar
         title={editing ? "Profile & areas" : "Become a provider"}
@@ -958,7 +1044,7 @@ export function PJoin() {
               <h1 className="h2" style={{ fontSize: 22 }}>Tell us about you</h1>
               <p className="small" style={{ fontSize: 13, marginTop: 4 }}>Customers see your name and business on every quotation.</p>
             </div>
-            {([["name", "Full name", "name", "Emeka Nwosu", "text"], ["business", "Business name", "organization", "Sparkle Pro Cleaning", "text"], ["phone", "Phone number", "tel", "812 556 0193", "tel"], ["email", "Email (optional)", "email", "you@example.com", "email"]] as const).map(([k, l, ac, ph, t]) => (
+            {([["name", "Full name", "name", "Emeka Nwosu", "text"], ["business", "Business name", "organization", "Sparkle Pro Cleaning", "text"], ["phone", "Phone number", "tel", "812 556 0193", "tel"], ["email", LIVE && !editing ? "Email" : "Email (optional)", "email", "you@example.com", "email"]] as const).map(([k, l, ac, ph, t]) => (
               <div key={k}>
                 <label className="m-label" htmlFor={`pj-${k}`}>{l}</label>
                 <div className="inp"><input id={`pj-${k}`} type={t} autoComplete={ac} placeholder={ph} value={form[k]} onChange={(e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setErr(""); }} /></div>
@@ -1005,12 +1091,26 @@ export function PJoin() {
               <input
                 ref={file}
                 type="file"
-                accept="image/*,application/pdf"
+                accept={LIVE ? DOC_TYPES.join(",") : "image/*,application/pdf"}
                 className="sr-only"
                 aria-label="Upload document"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
-                  if (f) {
+                  if (f && LIVE && !editing) {
+                    const key = upFor;
+                    if (!DOC_TYPES.includes(f.type)) toast("Upload a JPG, PNG or PDF");
+                    else if (f.size > DOC_MAX) toast("Each document must be under 3 MB");
+                    else
+                      void readDataUrl(f).then(
+                        (url) => {
+                          setDocData((d) => ({ ...d, [key]: url }));
+                          setDocs((d) => ({ ...d, [key]: f.name }));
+                          setErr("");
+                          toast(`${f.name} uploaded`);
+                        },
+                        () => toast("That file could not be read"),
+                      );
+                  } else if (f) {
                     if (f.size > 8 * 1024 * 1024) toast("Files must be under 8 MB");
                     else {
                       setDocs((d) => ({ ...d, [upFor]: f.name }));
@@ -1045,7 +1145,7 @@ export function PJoin() {
               <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
                 <input type="checkbox" className="sr-only" checked={agree} onChange={(e) => { setAgree(e.target.checked); setErr(""); }} />
                 <span className={`cbox ${agree ? "a" : ""}`} aria-hidden="true">{agree ? <Ic n="check" s={14} c="#FFFFFF" w={2.4} /> : null}</span>
-                <span className="small" style={{ fontSize: 13 }}>I confirm these details are correct and agree to Alihome&apos;s <b style={{ color: "#00A896" }}>Provider Terms</b>. I will take payment only through Alihome, never in cash or by direct transfer.</span>
+                <span className="small" style={{ fontSize: 13 }}>I confirm these details are correct and agree to Alihome&apos;s <a href="/terms" target="_blank" style={{ color: "#00877A", fontWeight: 700 }}>Terms</a>. I will take payment only through Alihome, never in cash or by direct transfer.</span>
               </label>
             ) : null}
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>An admin reviews every provider before your profile goes live.</span></div>
@@ -1125,7 +1225,12 @@ export function PVerification() {
             ))}
           </ol>
         </div>
-        {status === "submitted" ? (
+        {status === "submitted" && LIVE ? (
+          <div className="note t" style={{ width: "100%", textAlign: "left", alignItems: "center" }}>
+            <Ic n="info" s={18} c="#00A896" />
+            <span style={{ flex: 1 }}>Once approved, we email {app?.email || "you"}. Then <Link href="/provider/login" style={{ color: "#00877A", fontWeight: 700 }}>log in</Link> with that email or your phone number.</span>
+          </div>
+        ) : status === "submitted" ? (
           <Link href="/admin/providers?tab=pending" className="note t" style={{ width: "100%", textAlign: "left", alignItems: "center" }}>
             <Ic n="info" s={18} c="#00A896" />
             <span style={{ flex: 1 }}><b>Demo:</b> approve this application from Admin → Providers (opens in this browser) and this screen updates.</span>

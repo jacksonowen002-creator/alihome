@@ -5,16 +5,33 @@ import { useEffect, useMemo, useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
 import { AdminHead, Who, adminQueue, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { getProvider } from "@/lib/catalog";
-import { CUSTOMER_STATUS, fmtAgo, naira, netPaid } from "@/lib/data/view";
+import { CUSTOMER_STATUS, customerOf, fmtAgo, naira, netPaid } from "@/lib/data/view";
 import { useStore } from "@/lib/store";
+import { LIVE } from "@/lib/mode";
+import { useAdminDb, useAdminName, useAdminOverview, useAdminReady } from "@/lib/admin-store";
+import type { Booking } from "@/lib/data/types";
+
+const DAY = 86_400_000;
+/** Bookings created in each of `n` buckets of `size` ms ending now (oldest first). */
+function buckets(bookings: Booking[], n: number, size: number, end: number) {
+  const out = Array<number>(n).fill(0);
+  for (const b of bookings) {
+    const i = n - 1 - Math.floor((end - new Date(b.events[0]?.at ?? 0).getTime()) / size);
+    if (i >= 0 && i < n) out[i]++;
+  }
+  return out;
+}
 
 const compact = (n: number) => (n >= 1e6 ? `₦${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2)}M` : naira(n));
 
 /** Admin dashboard (frame A01) on live data: history baseline + everything that happens in the app. */
 export function AdminDashboard() {
   const q = useAdminSearch();
-  const { state } = useStore();
-  const db = state.db;
+  useStore();
+  const db = useAdminDb();
+  const ov = useAdminOverview();
+  const ready = useAdminReady();
+  const name = useAdminName();
   const [range, setRange] = useState<"Week" | "Month" | "Year">("Year");
   const [greet, setGreet] = useState("Good morning");
   useEffect(() => {
@@ -23,6 +40,24 @@ export function AdminDashboard() {
   }, []);
 
   const m = useMemo(() => {
+    if (LIVE) {
+      const months = ov?.months ?? [];
+      const cur = months.at(-1) ?? { bookings: 0, gmv: 0 };
+      const prev = months.at(-2) ?? { bookings: 0, gmv: 0 };
+      const pct = (a: number, b: number) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
+      const queue = adminQueue(db, ov);
+      return {
+        totalBookings: months.reduce((s, h) => s + h.bookings, 0),
+        gmv: months.reduce((s, h) => s + h.gmv, 0),
+        commission: ov?.commission ?? 0,
+        bookingsDelta: pct(cur.bookings, prev.bookings),
+        gmvDelta: pct(cur.gmv, prev.gmv),
+        activeProviders: ov?.activeProviders ?? 0,
+        newProviders: 0,
+        queue,
+        monthBookings: cur.bookings,
+      };
+    }
     const seedTime = new Date(db.now).getTime();
     const live = db.bookings.filter((b) => new Date(b.events[0].at).getTime() > seedTime);
     const paid = db.bookings.filter((b) => b.payment);
@@ -45,11 +80,16 @@ export function AdminDashboard() {
       queue,
       monthBookings,
     };
-  }, [db]);
+  }, [db, ov]);
 
   const now = new Date();
   const months = Array.from({ length: 12 }, (_, i) => new Date(now.getFullYear(), now.getMonth() - 11 + i, 1).toLocaleDateString("en-GB", { month: "short" }));
-  const series = {
+  const t = now.getTime();
+  const series = LIVE ? {
+    Year: { labels: ov?.months.map((x) => x.label) ?? months, values: ov?.months.map((x) => x.bookings) ?? months.map(() => 0) },
+    Month: { labels: ["Wk 1", "Wk 2", "Wk 3", "Wk 4", "This wk"], values: buckets(db.bookings, 5, 7 * DAY, t) },
+    Week: { labels: Array.from({ length: 7 }, (_, i) => new Date(t - (6 - i) * DAY).toLocaleDateString("en-GB", { weekday: "short" })), values: buckets(db.bookings, 7, DAY, t) },
+  }[range] : {
     Year: { labels: months, values: [...db.admin.history.map((h) => h.bookings), m.monthBookings] },
     Month: { labels: ["Wk 1", "Wk 2", "Wk 3", "Wk 4", "Wk 5"], values: [0.21, 0.24, 0.22, 0.27, 0.06].map((f) => Math.round(m.monthBookings * f)) },
     Week: { labels: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], values: [5, 6, 6, 7, 9, 10, 4].map((v, i) => v + (i === (now.getDay() + 6) % 7 ? m.monthBookings - 168 : 0)) },
@@ -60,7 +100,7 @@ export function AdminDashboard() {
     { label: "Total bookings", value: m.totalBookings.toLocaleString("en-NG"), delta: `${m.bookingsDelta >= 0 ? "+" : ""}${m.bookingsDelta}%`, icon: "calendar", bg: "#E6F6F4", fg: "#00A896", href: "/admin/bookings" },
     { label: "Payments (GMV)", value: compact(m.gmv), delta: `${m.gmvDelta >= 0 ? "+" : ""}${m.gmvDelta}%`, icon: "card", bg: "#EAF1FC", fg: "#2D6CDF", href: "/admin/payments" },
     { label: "Commission (10%)", value: compact(m.commission), delta: `${m.gmvDelta >= 0 ? "+" : ""}${m.gmvDelta}%`, icon: "trend", bg: "#FFF4D6", fg: "#C98A00", href: "/admin/payments" },
-    { label: "Active providers", value: String(m.activeProviders), delta: `+${12 + Math.max(0, m.newProviders)}`, icon: "shield", bg: "#E6F6F4", fg: "#00A896", href: "/admin/providers?tab=verified" },
+    { label: "Active providers", value: String(m.activeProviders), delta: LIVE ? "verified" : `+${12 + Math.max(0, m.newProviders)}`, icon: "shield", bg: "#E6F6F4", fg: "#00A896", href: "/admin/providers?tab=verified" },
     { label: "Pending verifications", value: String(m.queue.counts.providers), delta: `${m.queue.counts.providers} new`, icon: "shieldClock", bg: "#FDECEC", fg: "#D13438", href: "/admin/providers?tab=pending" },
   ];
 
@@ -71,14 +111,14 @@ export function AdminDashboard() {
   const recent = [...db.bookings]
     .sort((a, b) => (b.events.at(-1)?.at ?? "").localeCompare(a.events.at(-1)?.at ?? ""))
     .filter((b) => {
-      const c = db.customers.find((x) => x.id === b.customerId)!;
-      return matches(q, b.id, c.name, getProvider(b.providerId).name, b.title, b.area);
+      const c = customerOf(db, b);
+      return matches(q, b.id, b.ref ?? "", c.name, getProvider(b.providerId).name, b.title, b.area);
     })
     .slice(0, 6);
 
   return (
     <>
-      <AdminHead title={`${greet}, Ernest`} sub={`Here is what is happening on Alihome in ${db.settings.states.filter((s) => s.live).map((s) => s.name).join(", ") || "Nigeria"} today.`}>
+      <AdminHead title={`${greet}, ${name.split(" ")[0]}`} sub={`Here is what is happening on Alihome in ${db.settings.states.filter((s) => s.live).map((s) => s.name).join(", ") || "Nigeria"} today.`}>
         <button
           type="button"
           className="sbtn o"
@@ -89,6 +129,20 @@ export function AdminDashboard() {
           Export report
         </button>
       </AdminHead>
+      {ov?.refunds.length ? (
+        <Link href="/admin/payments" className="note" style={{ background: "#FDECEC", color: "#8A1F22", alignItems: "center" }}>
+          <Ic n="alert" s={18} c="#D13438" />
+          <span style={{ flex: 1 }}><b>{ov.refunds.length} refund{ov.refunds.length > 1 ? "s" : ""} failed.</b> {ov.refunds.length > 1 ? "These customers haven't" : "This customer hasn't"} got the money back yet.</span>
+          <b>Fix now →</b>
+        </Link>
+      ) : null}
+      {ov?.stuck?.length ? (
+        <div className="note" style={{ alignItems: "center", flexWrap: "wrap" }}>
+          <Ic n="clock" s={18} c="#C98A00" />
+          <span><b>{ov.stuck.length} job{ov.stuck.length > 1 ? "s" : ""} started long ago and never finished.</b> The customer&apos;s money is still held. Ask both sides what happened:</span>
+          {ov.stuck.slice(0, 6).map((b) => <Link key={b.id} href={`/admin/bookings?id=${b.id}`} style={{ fontWeight: 700, textDecoration: "underline" }}>{b.ref}</Link>)}
+        </div>
+      ) : null}
       <div style={{ display: "flex", gap: 16 }}>
         {stats.map((x) => (
           <Link key={x.label} href={x.href} className="stat shadow">
@@ -96,8 +150,8 @@ export function AdminDashboard() {
               <span className="l">{x.label}</span>
               <div className="ibox" style={{ width: 36, height: 36, borderRadius: 12, background: x.bg }}><Ic n={x.icon} s={18} c={x.fg} /></div>
             </div>
-            <div className="v">{state.hydrated ? x.value : "–"}</div>
-            <div className="small"><b style={{ color: "#00877A" }}>{x.delta}</b> vs last month</div>
+            <div className="v">{ready ? x.value : "–"}</div>
+            <div className="small"><b style={{ color: "#00877A" }}>{x.delta}</b>{x.delta.endsWith("%") ? " vs last month" : ""}</div>
           </Link>
         ))}
       </div>
@@ -163,11 +217,11 @@ export function AdminDashboard() {
           </thead>
           <tbody>
             {recent.map((b) => {
-              const c = db.customers.find((x) => x.id === b.customerId)!;
+              const c = customerOf(db, b);
               const st = CUSTOMER_STATUS[b.status];
               return (
                 <tr key={b.id}>
-                  <td><b><Link href={`/admin/bookings?id=${b.id}`}>{b.id}</Link></b></td>
+                  <td><b><Link href={`/admin/bookings?id=${b.id}`}>{b.ref ?? b.id}</Link></b></td>
                   <td><div className="who"><Who name={c.name} src={c.avatar} /><div><b>{c.name}</b></div></div></td>
                   <td>{getProvider(b.providerId).name}</td>
                   <td>{b.title}</td>
@@ -184,7 +238,10 @@ export function AdminDashboard() {
       </section>
       {db.admin.log.length ? (
         <section className="panel shadow" aria-labelledby="log-h">
-          <h3 id="log-h" style={{ marginBottom: 10 }}>Activity log</h3>
+          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 10 }}>
+            <h3 id="log-h">Activity log</h3>
+            <Link href="/admin/team#log" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>View all</Link>
+          </div>
           <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 8 }}>
             {db.admin.log.slice(0, 6).map((l, i) => (
               <li key={i} className="kv" style={{ fontSize: 13 }}><span style={{ color: "#0B1F3A" }}>{l.text}</span><span className="small">{fmtAgo(l.at)}</span></li>

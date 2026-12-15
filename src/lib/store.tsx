@@ -10,6 +10,7 @@ import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
 import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
 import { autoReleaseAt, fmtDayTime, naira, threadId } from "@/lib/data/view";
 import { LIVE, accessToken, onSession, refresh, sessionUser, type Role } from "@/lib/api/client";
+import type { AdminLive } from "@/lib/api/admin";
 import { createLiveActions } from "@/lib/api/actions";
 import { loadLive, type LiveSlice } from "@/lib/api/sync";
 
@@ -33,6 +34,8 @@ export type State = {
   db: DB;
   /** Live mode: catalog providers with live listings in the API (the rest can't be booked yet). Null until loaded. */
   liveProviders?: string[] | null;
+  /** Live mode: the admin desk's data from /v1/admin (kept in memory only, never in localStorage). */
+  adminLive?: AdminLive | null;
 };
 
 /** Live mode starts from the demo settings and catalog, without the demo's people, bookings and messages. */
@@ -56,7 +59,13 @@ function liveSeed(): DB {
 
 const initial = (): State => ({ hydrated: false, signedIn: false, providerSignedIn: false, adminSignedIn: false, onboarded: false, location: "Lagos", area: "Lekki", notify: { inApp: true, email: true, offers: false }, db: LIVE ? liveSeed() : createSeed(), liveProviders: null });
 
-type Action = { type: "hydrate"; state: Partial<State> } | { type: "set"; patch: Partial<State> } | { type: "db"; fn: (db: DB) => void } | { type: "reset" } | { type: "live"; slice: LiveSlice };
+type Action =
+  | { type: "hydrate"; state: Partial<State> }
+  | { type: "set"; patch: Partial<State> }
+  | { type: "db"; fn: (db: DB) => void }
+  | { type: "reset" }
+  | { type: "live"; slice: LiveSlice }
+  | { type: "admin"; live: AdminLive | null };
 
 function reducer(state: State, a: Action): State {
   switch (a.type) {
@@ -70,12 +79,14 @@ function reducer(state: State, a: Action): State {
       return { ...state, db };
     }
     case "live": {
-      const { provider, liveProviders, ...rest } = a.slice;
-      const db = { ...state.db, ...rest, provider: provider ? { ...state.db.provider, ...provider } : state.db.provider };
+      const { provider, liveProviders, settings, favorites, prefs, ...rest } = a.slice;
+      const db = { ...state.db, ...rest, provider: provider ? { ...state.db.provider, ...provider } : state.db.provider, settings: settings ?? state.db.settings, favorites: favorites ?? state.db.favorites };
       // Keep a placeholder for the signed-in customer until their account loads (screens look up ME).
       if (!db.customers.some((c) => c.id === ME)) db.customers = [...db.customers, liveSeed().customers[0]];
-      return { ...state, db, liveProviders };
+      return { ...state, db, liveProviders, notify: prefs ? { ...state.notify, ...prefs } : state.notify };
     }
+    case "admin":
+      return { ...state, adminLive: a.live };
     case "reset":
       return { ...initial(), hydrated: true, signedIn: state.signedIn, providerSignedIn: state.providerSignedIn, adminSignedIn: state.adminSignedIn, onboarded: true, location: state.location, area: state.area };
   }
@@ -181,7 +192,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!state.hydrated) return;
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { hydrated, ...rest } = state;
+    const { hydrated, adminLive, ...rest } = state;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
   }, [state]);
 
@@ -227,7 +238,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 let liveSync: () => Promise<void> = async () => undefined;
 export const syncLive = () => liveSync();
 
-const ROLES: Role[] = ["customer", "provider"];
+/** The two apps that sync people's data and keep a realtime connection (the admin desk loads its own). */
+type AppRole = Exclude<Role, "admin">;
+const ROLES: AppRole[] = ["customer", "provider"];
 const REALTIME_EVENTS = ["message:new", "booking:updated", "notification:new", "thread:read"];
 
 /**
@@ -272,7 +285,7 @@ function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boo
     liveSync = sync;
     // A session that ends (expired, signed out elsewhere) signs that app out here too.
     return onSession((role, user) => {
-      if (!user) dispatch({ type: "set", patch: role === "customer" ? { signedIn: false } : { providerSignedIn: false } });
+      if (!user) dispatch({ type: "set", patch: role === "customer" ? { signedIn: false } : role === "provider" ? { providerSignedIn: false } : { adminSignedIn: false } });
     });
   }, [sync, dispatch]);
 
@@ -299,14 +312,14 @@ function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boo
   useEffect(() => {
     if (!LIVE || !hydrated) return;
     type Sock = { close(): void };
-    const socks: Partial<Record<Role, Sock>> = {};
+    const socks: Partial<Record<AppRole, Sock>> = {};
     let timer: ReturnType<typeof setTimeout> | undefined;
     let alive = true;
     const kick = () => {
       clearTimeout(timer);
       timer = setTimeout(() => void sync(), 250);
     };
-    const connect = async (role: Role) => {
+    const connect = async (role: AppRole) => {
       if (socks[role] || !(await accessToken(role)) || !alive) return;
       const { io } = await import("socket.io-client");
       if (socks[role] || !alive) return;
@@ -327,12 +340,12 @@ function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boo
       });
       socks[role] = s;
     };
-    const drop = (role: Role) => {
+    const drop = (role: AppRole) => {
       socks[role]?.close();
       setTypingSocket(role, null);
       delete socks[role];
     };
-    const off = onSession((role, user) => (user ? void connect(role) : drop(role)));
+    const off = onSession((role, user) => (role === "admin" ? undefined : user ? void connect(role) : drop(role)));
     for (const r of ROLES) if (sessionUser(r)) void connect(r);
     return () => {
       alive = false;
@@ -515,9 +528,33 @@ export function useActions() {
       setOnboarded: () => dispatch({ type: "set", patch: { onboarded: true } }),
       setLocation: (location: string, area: string) => dispatch({ type: "set", patch: { location, area } }),
       setNotify: (notify: State["notify"]) => dispatch({ type: "set", patch: { notify } }),
-      setAddresses: (list: Address[]) => run((db) => void (db.addresses = list)),
       resetDemo: () => dispatch({ type: "reset" }),
-      updateProfile: (p: { name?: string; phone?: string; email?: string }) => run((db) => void Object.assign(db.customers.find((c) => c.id === ME)!, p)),
+      /* account (customer or provider app) */
+      updateProfile: async (as: Audience, p: { name?: string; avatar?: string | null }): Promise<boolean> => {
+        run((db) => {
+          const who = as === "provider" ? db.provider : db.customers.find((c) => c.id === ME)!;
+          if (p.name) who.name = p.name;
+          if (p.avatar) who.avatar = p.avatar;
+        });
+        return true;
+      },
+      /** Demo: any 6-digit code works, like the demo sign-in. */
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      requestContact: async (as: Audience, t: { phone: string } | { email: string }): Promise<boolean> => true,
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      verifyContact: async (as: Audience, t: { phone: string } | { email: string }, code: string): Promise<boolean> => {
+        run((db) => void Object.assign(as === "provider" ? db.provider : db.customers.find((c) => c.id === ME)!, t));
+        return true;
+      },
+      signOutAll: async (as: Audience): Promise<boolean> => {
+        dispatch({ type: "set", patch: as === "provider" ? { providerSignedIn: false } : { signedIn: false } });
+        return true;
+      },
+      deleteAccount: async (as: Audience): Promise<boolean> => {
+        dispatch({ type: "reset" });
+        dispatch({ type: "set", patch: as === "provider" ? { providerSignedIn: false } : { signedIn: false } });
+        return true;
+      },
 
       /* customer */
       toggleFavorite: (slug: string) =>
@@ -620,12 +657,55 @@ export function useActions() {
           settle(db, b, b.payment?.amount ?? 0);
           if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: `${custName(db, b)} cancelled a booking`, body: `${b.title} · ${reason}`, href: "/provider/jobs" });
         }),
+      /** The provider can't do the job after all. A paid booking is refunded in full. */
+      cancelJob: async (id: string, reason: string): Promise<boolean> => {
+        run((db) => {
+          const b = bk(db, id);
+          if (!move(b, "cancelled")) return;
+          b.cancelReason = reason;
+          b.reschedule = undefined;
+          b.events.push({ type: "cancelled", at: iso(), note: `By the provider: ${reason}` });
+          if (b.quotation?.status === "pending") b.quotation.status = "declined";
+          const paid = b.payment?.amount ?? 0;
+          settle(db, b, paid);
+          notifyCustomer(db, b, { kind: "booking", title: `${first(getProvider(b.providerId).name)} cancelled your booking`, body: `${b.title} · ${reason}${paid ? " · You get all your money back." : ""}`, href: `/bookings/${b.id}` });
+        });
+        return true;
+      },
+      /** One side proposes a new time for a booked job; it moves only when the other side accepts. */
+      reschedule: async (as: Audience, id: string, date: string, note: string): Promise<boolean> => {
+        run((db) => {
+          const b = bk(db, id);
+          if (b.status !== "scheduled") return;
+          b.reschedule = { by: as, date, note, at: iso() };
+          b.events.push({ type: "reschedule", at: iso(), note: `New time proposed: ${fmtDayTime(date)}` });
+          const n = { kind: "booking" as const, body: `${b.title} · to ${fmtDayTime(date)}${note ? ` · ${note}` : ""}` };
+          if (as === "provider") notifyCustomer(db, b, { ...n, title: `${first(getProvider(b.providerId).name)} asks to move your job`, href: `/bookings/${b.id}` });
+          else if (b.providerId === PRO) notify(db, "provider", { ...n, title: `${custName(db, b)} asks to move a job`, href: `/provider/requests?id=${b.id}` });
+        });
+        return true;
+      },
+      answerReschedule: async (as: Audience, id: string, accept: boolean): Promise<boolean> => {
+        run((db) => {
+          const b = bk(db, id);
+          const r = b.reschedule;
+          if (!r || (accept && r.by === as)) return;
+          if (accept) b.date = r.date;
+          b.reschedule = undefined;
+          b.events.push({ type: "reschedule", at: iso(), note: accept ? `Moved to ${fmtDayTime(r.date)}` : r.by === as ? "New time withdrawn" : "Booked time kept" });
+          if (r.by === as) return;
+          const n = { kind: "booking" as const, title: accept ? "New time accepted" : "The booked time stays", body: `${b.title} · ${fmtDayTime(b.date)}` };
+          if (as === "provider") notifyCustomer(db, b, { ...n, href: `/bookings/${b.id}` });
+          else if (b.providerId === PRO) notify(db, "provider", { ...n, href: `/provider/requests?id=${b.id}` });
+        });
+        return true;
+      },
       /** With `want`, on a job whose payment is held, the complaint opens a dispute and the money stays held. */
       complain: async ({ want, ...c }: Omit<Complaint, "id" | "status" | "at" | "dispute"> & { want?: DisputeWant }): Promise<string | null> => {
         const id = `CMP-${Math.max(118, ...dbRef.current.complaints.map((x) => Number(x.id.split("-").pop()))) + 1}`;
         run((db) => {
           const b = bk(db, c.bookingId);
-          const dispute = want && b.payment?.status === "held" && b.status === "in_progress" && move(b, "disputed") ? { want } : undefined;
+          const dispute = want && b.payment?.status === "held" && b.status === "in_progress" && move(b, "disputed") ? { want, respondBy: new Date(Date.now() + 48 * 3_600_000).toISOString(), thread: [] } : undefined;
           db.complaints.unshift({ ...c, id, status: "open", at: iso(), notes: [], dispute });
           log(db, `New ${dispute ? "dispute" : "complaint"} ${id} on ${c.bookingId}`);
           if (dispute) {
@@ -642,9 +722,42 @@ export function useActions() {
           const c = db.complaints.find((x) => x.id === id);
           if (!c?.dispute || c.dispute.decision || c.dispute.response) return;
           c.dispute.response = { text, photos, at: iso() };
+          c.dispute.respondBy = undefined;
           const b = bk(db, c.bookingId);
           log(db, `${getProvider(b.providerId).name} responded to dispute ${id}`);
           notifyCustomer(db, b, { kind: "complaint", title: "The provider responded", body: `Dispute ${id} is with the Alihome team for a decision.`, href: `/bookings/${b.id}` });
+        }),
+      /** A message in an open dispute's conversation (the provider's first one is their side). */
+      disputeMessage: async (id: string, as: "customer" | "provider", text: string, photos: string[]): Promise<boolean> => {
+        let ok = false;
+        run((db) => {
+          const c = db.complaints.find((x) => x.id === id);
+          if (!c?.dispute || c.dispute.decision) return;
+          const b = bk(db, c.bookingId);
+          const at = iso();
+          const name = as === "customer" ? custName(db, b) : getProvider(b.providerId).name;
+          c.dispute.thread = [...(c.dispute.thread ?? []), { id: uid(), from: as, name, text, photos, at }];
+          if (as === "provider" && !c.dispute.response) {
+            c.dispute.response = { text, photos, at };
+            c.dispute.respondBy = undefined;
+          }
+          ok = true;
+          log(db, `${name} wrote on dispute ${id}`);
+          if (as === "provider") notifyCustomer(db, b, { kind: "complaint", title: `${name} on dispute ${id}`, body: text.slice(0, 90), href: `/bookings/${b.id}` });
+          else if (b.providerId === PRO) notify(db, "provider", { kind: "complaint", title: `${name} on dispute ${id}`, body: text.slice(0, 90), href: `/provider/requests?id=${b.id}` });
+        });
+        return ok;
+      },
+      /** Admin (demo): a message to both parties in a dispute. */
+      adminDisputeMessage: (id: string, text: string) =>
+        run((db) => {
+          const c = db.complaints.find((x) => x.id === id);
+          if (!c?.dispute || c.dispute.decision) return;
+          const b = bk(db, c.bookingId);
+          c.dispute.thread = [...(c.dispute.thread ?? []), { id: uid(), from: "admin", name: "Ernest · Alihome", text, photos: [], at: iso() }];
+          if (c.status === "open") c.status = "investigating";
+          notifyCustomer(db, b, { kind: "complaint", title: `Alihome on dispute ${id}`, body: text.slice(0, 90), href: `/bookings/${b.id}` });
+          if (b.providerId === PRO) notify(db, "provider", { kind: "complaint", title: `Alihome on dispute ${id}`, body: text.slice(0, 90), href: `/provider/requests?id=${b.id}` });
         }),
       /** Admin decision on an open dispute. `refund` is used for a partial refund only. */
       resolveDispute: (id: string, type: DisputeDecision, partial: number, note: string) =>
@@ -702,16 +815,19 @@ export function useActions() {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       sendOffer: (tId: string, o: { listingSlug?: string; amount: number; date: string; notes: string; validHours: number }): Promise<unknown> | void =>
         toast("Offers from chat work on the live site."),
-      sendQuotation: (id: string, q: { amount: number; date: string; notes: string; validHours: number }) =>
+      sendQuotation: async (id: string, q: { amount: number; date: string; notes: string; validHours: number }): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
-          if (!move(b, "quoted")) return;
-          b.quotation = { ref: `AH-QT-${20500 + db.bookings.length}`, amount: q.amount, scope: b.description.split(".")[0], notes: q.notes, supplies: "Provided by Emeka", date: q.date, validHours: q.validHours, sentAt: iso(), status: "pending" };
+          // A quotation the customer hasn't answered can be replaced by a new one.
+          if (b.status !== "quoted" && !move(b, "quoted")) return;
+          b.quotation = { ref: `AH-QT-${20500 + b.events.length * 100 + db.bookings.length}`, amount: q.amount, scope: b.description.split(".")[0], notes: q.notes, supplies: "Provided by Emeka", date: q.date, validHours: q.validHours, sentAt: iso(), status: "pending" };
           b.events.push({ type: "quoted", at: iso() });
           const t = ensureThread(db, b.customerId, PRO, b.id);
           post(db, t.id, "provider", { kind: "quote", bookingId: b.id });
           notifyCustomer(db, b, { kind: "quote", title: "New quotation from Emeka", body: `${naira(q.amount)} for ${b.title}. Review and accept.`, href: `/bookings/${b.id}/quotation` });
-        }),
+        });
+        return true;
+      },
       declineRequest: (id: string) =>
         run((db) => {
           const b = bk(db, id);
@@ -863,12 +979,22 @@ export function useActions() {
         }),
       removeBanner: (id: string) => run((db) => void (db.settings.banners = db.settings.banners.filter((x) => x.id !== id))),
       setProvider: (patch: Partial<DB["provider"]>) => run((db) => void Object.assign(db.provider, patch)),
-      saveService: (s: ProviderService) =>
+      /** Resolves to the status it was saved with, or null if it failed. */
+      saveService: async (s: ProviderService): Promise<ProviderService["status"] | null> => {
         run((db) => {
           const i = db.provider.services.findIndex((x) => x.id === s.id);
           if (i >= 0) db.provider.services[i] = s;
           else db.provider.services.unshift(s);
-        }),
+        });
+        return s.status;
+      },
+      setServiceStatus: async (id: string, status: "live" | "paused" | "deleted"): Promise<boolean> => {
+        run((db) => {
+          if (status === "deleted") db.provider.services = db.provider.services.filter((x) => x.id !== id);
+          else for (const s of db.provider.services) if (s.id === id) s.status = status;
+        });
+        return true;
+      },
       withdraw: (amount: number, bankId: string) =>
         run((db) => {
           const bank = db.provider.bank.find((x) => x.id === bankId)!;

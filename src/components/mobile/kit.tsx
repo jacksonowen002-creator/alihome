@@ -48,14 +48,14 @@ const CUSTOMER_TABS: { href: string; label: string; icon: IconName; match: (p: s
   { href: "/", label: "Home", icon: "home", match: (p) => p === "/" || p.startsWith("/services") || p === "/notifications" },
   { href: "/bookings", label: "Bookings", icon: "calendar", match: (p) => p.startsWith("/bookings") || p === "/checkout" },
   { href: "/messages", label: "Chat", icon: "chat", match: (p) => p.startsWith("/messages") },
-  { href: "/account", label: "Profile", icon: "user", match: (p) => p.startsWith("/account") || p === "/help" },
+  { href: "/account", label: "Profile", icon: "user", match: (p) => p.startsWith("/account") || p === "/help" || p === "/support" },
 ];
 const PROVIDER_TABS: typeof CUSTOMER_TABS = [
   { href: "/provider", label: "Jobs", icon: "briefcase", match: (p) => p === "/provider" || p.startsWith("/provider/jobs") || p.startsWith("/provider/requests") },
   { href: "/provider/services", label: "Services", icon: "layers", match: (p) => p.startsWith("/provider/services") },
   { href: "/provider/messages", label: "Chat", icon: "chat", match: (p) => p.startsWith("/provider/messages") },
   { href: "/provider/payouts", label: "Wallet", icon: "wallet", match: (p) => p.startsWith("/provider/payouts") },
-  { href: "/provider/profile", label: "Profile", icon: "user", match: (p) => p.startsWith("/provider/profile") || p.startsWith("/provider/notifications") },
+  { href: "/provider/profile", label: "Profile", icon: "user", match: (p) => p.startsWith("/provider/profile") || p.startsWith("/provider/notifications") || p.startsWith("/provider/support") },
 ];
 
 export function TabBar({ kind }: { kind: Tabs }) {

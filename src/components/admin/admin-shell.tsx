@@ -6,11 +6,16 @@ import { Suspense, createContext, useContext, useEffect, useRef, useState } from
 import { Logo } from "@/components/brand/logo";
 import { Ic, type IconName } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
+import type { AdminOverview } from "@/lib/api/admin";
 import type { DB } from "@/lib/data/types";
+import { toCsv } from "@/lib/csv";
 import { fmtAgo, naira } from "@/lib/data/view";
-import { useActions, useRequireAdmin, useStore } from "@/lib/store";
+import { useActions, useRequireAdmin } from "@/lib/store";
+import { useAdminActions, useAdminDb, useAdminName, useAdminOverview, useAdminSync } from "@/lib/admin-store";
+import { initialsAvatar } from "@/lib/catalog";
+import { ApiError, LIVE, requestCode, verifyCode } from "@/lib/api/client";
 
-type CountKey = "providers" | "withdrawals" | "complaints" | "reviews";
+type CountKey = "providers" | "withdrawals" | "complaints" | "reviews" | "services" | "support" | "flagged";
 type Item = { href: string; label: string; icon: IconName; count?: CountKey };
 const GROUPS: { title: string; items: Item[] }[] = [
   {
@@ -19,7 +24,8 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { href: "/admin", label: "Dashboard", icon: "chart" },
       { href: "/admin/customers", label: "Customers", icon: "users" },
       { href: "/admin/providers", label: "Providers", icon: "shield", count: "providers" },
-      { href: "/admin/locations#categories", label: "Services & categories", icon: "layers" },
+      { href: "/admin/services", label: "Services", icon: "sparkles", count: "services" },
+      { href: "/admin/locations#categories", label: "Categories", icon: "layers" },
       { href: "/admin/locations", label: "Locations", icon: "map" },
     ],
   },
@@ -32,13 +38,20 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { href: "/admin/payments#withdrawals", label: "Withdrawals", icon: "wallet", count: "withdrawals" },
       { href: "/admin/complaints", label: "Complaints", icon: "flag", count: "complaints" },
       { href: "/admin/complaints#reviews", label: "Reviews", icon: "starO", count: "reviews" },
+      { href: "/admin/support", label: "Support", icon: "chat", count: "support" },
+      { href: "/admin/flagged", label: "Flagged messages", icon: "alert" },
     ],
   },
-  { title: "MARKETING", items: [{ href: "/admin/locations#banners", label: "Promo banners", icon: "megaphone" }] },
+  { title: "MARKETING", items: [{ href: "/admin/locations#banners", label: "Promo banners", icon: "image" }, { href: "/admin/announcements", label: "Announcements", icon: "megaphone" }] },
+  { title: "ADMIN", items: [{ href: "/admin/team", label: "Team & activity", icon: "lock" }] },
 ];
 
 /** Items waiting for an admin decision, used for sidebar counts and the bell. */
-export function adminQueue(db: DB) {
+export function adminQueue(db: DB, ov?: AdminOverview | null) {
+  const services = ov ? ov.counts.services : db.provider.services.filter((s) => s.status === "review").length;
+  const support = ov ? ov.counts.support : (db.tickets ?? []).filter((t) => t.open).length;
+  const flagged = ov?.counts.flagged ?? 0;
+  const now = new Date().toISOString();
   const providers = db.admin.providers.filter((p) => p.status === "pending").length + (db.application?.status === "submitted" ? 1 : 0);
   const emekaPending = db.provider.wallet.filter((t) => t.kind === "withdrawal" && t.status === "pending");
   const withdrawals = db.admin.withdrawals.filter((w) => w.status === "pending" || w.status === "approved").length + emekaPending.length;
@@ -49,9 +62,13 @@ export function adminQueue(db: DB) {
     ...db.admin.providers.filter((p) => p.status === "pending").map((p) => ({ icon: "shield" as IconName, text: `${p.name} is waiting for verification`, sub: `${p.areas.join(", ")} · 2 documents`, href: `/admin/providers?review=${encodeURIComponent(p.name)}`, at: p.submittedAt })),
     ...emekaPending.map((t) => ({ icon: "wallet" as IconName, text: `Withdrawal ${naira(-t.amount)} · ${db.provider.name}`, sub: t.title, href: "/admin/payments#withdrawals", at: t.at })),
     ...db.admin.withdrawals.filter((w) => w.status === "pending").map((w) => ({ icon: "wallet" as IconName, text: `Withdrawal ${naira(w.amount)} · ${w.providerName}`, sub: w.bank, href: "/admin/payments#withdrawals", at: w.at })),
-    ...db.complaints.filter((c) => c.status === "open").map((c) => ({ icon: "flag" as IconName, text: `Complaint ${c.id}: ${c.reason}`, sub: c.bookingId, href: `/admin/complaints?id=${c.id}`, at: c.at })),
+    ...db.complaints.filter((c) => c.status === "open").map((c) => ({ icon: "flag" as IconName, text: `Complaint ${c.ref ?? c.id}: ${c.reason}`, sub: c.bookingId, href: `/admin/complaints?id=${c.id}`, at: c.at })),
+    ...(services ? [{ icon: "sparkles" as IconName, text: `${services} service${services > 1 ? "s" : ""} to review`, sub: "Providers are waiting to go live", href: "/admin/services", at: now }] : []),
+    ...(support ? [{ icon: "chat" as IconName, text: `${support} open support message${support > 1 ? "s" : ""}`, sub: "From customers, providers and visitors", href: "/admin/support", at: now }] : []),
+    ...(ov?.stuck ?? []).map((b) => ({ icon: "alert" as IconName, text: `Job ${b.ref} looks stuck`, sub: b.title, href: `/admin/bookings?id=${b.id}`, at: b.since })),
+    ...(ov?.refunds ?? []).map((r) => ({ icon: "alert" as IconName, text: `Refund ${naira(r.amount)} failed`, sub: r.customer, href: "/admin/payments", at: r.at })),
   ].sort((a, b) => b.at.localeCompare(a.at));
-  return { counts: { providers, withdrawals, complaints, reviews } as Record<CountKey, number>, items };
+  return { counts: { providers, withdrawals, complaints, reviews, services, support, flagged } as Record<CountKey, number>, items };
 }
 
 /** Global admin search query, read by the table screens to filter rows. */
@@ -72,10 +89,10 @@ function Private({ children }: { children: React.ReactNode }) {
 }
 
 function Bell() {
-  const { state } = useStore();
+  const db = useAdminDb();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { items } = adminQueue(state.db);
+  const { items } = adminQueue(db, useAdminOverview());
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
@@ -114,10 +131,12 @@ function Bell() {
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { state } = useStore();
-  const { adminSignOut, toast } = useActions();
+  useAdminSync();
+  const db = useAdminDb();
+  const name = useAdminName();
+  const { signOut, toast } = useAdminActions();
   const [q, setQ] = useState("");
-  const { counts } = adminQueue(state.db);
+  const { counts } = adminQueue(db, useAdminOverview());
   useEffect(() => setQ(""), [pathname]);
 
   return (
@@ -146,12 +165,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             ))}
           </nav>
           <div style={{ marginTop: "auto", display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, background: "rgba(255,255,255,.06)" }}>
-            <Photo src="/design/av2.jpg" alt="" className="avs" style={{ width: 36, height: 36 }} sizes="36px" />
+            <Photo src={LIVE ? initialsAvatar(name) : "/design/av2.jpg"} alt="" className="avs" style={{ width: 36, height: 36 }} sizes="36px" />
             <div style={{ flex: 1 }}>
-              <b style={{ font: "600 13px/18px Plus Jakarta Sans" }}>Ernest</b>
-              <div style={{ font: "400 11px/14px Plus Jakarta Sans", color: "rgba(255,255,255,.55)" }}>Super admin</div>
+              <b style={{ font: "600 13px/18px Plus Jakarta Sans" }}>{name.split(" ")[0]}</b>
+              <div style={{ font: "400 11px/14px Plus Jakarta Sans", color: "rgba(255,255,255,.55)" }}>Admin</div>
             </div>
-            <button type="button" aria-label="Log out" onClick={() => { adminSignOut(); toast("Signed out of the admin desk"); router.push("/admin/login"); }}>
+            <button type="button" aria-label="Log out" onClick={async () => { await signOut(); toast("Signed out of the admin desk"); router.push("/admin/login"); }}>
               <Ic n="logout" s={16} c="rgba(255,255,255,.6)" />
             </button>
           </div>
@@ -165,7 +184,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             </label>
             <Link href="/admin/locations" style={{ marginLeft: "auto" }} className="chip" aria-label="Live states and areas">
               <Ic n="pin" s={16} c="#00A896" />
-              {state.db.settings.states.filter((s) => s.live).map((s) => s.name).join(", ") || "No live state"}
+              {db.settings.states.filter((s) => s.live).map((s) => s.name).join(", ") || "No live state"}
               <Ic n="chevronDown" s={14} c="#6B7A90" />
             </Link>
             <Bell />
@@ -177,15 +196,53 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Admin sign-in (email + password). Demo: any password of 6+ characters. */
+/**
+ * Admin sign-in. Live: the admin's email and a 6-digit code sent to it (accounts are created on the server).
+ * Demo: any @alihome.ng email and a password of 6+ characters.
+ */
 function LoginForm() {
   const { adminSignIn, toast } = useActions();
   const router = useRouter();
   const params = useSearchParams();
   const next = params.get("next")?.startsWith("/admin") && params.get("next") !== "/admin/login" ? params.get("next")! : "/admin";
-  const [email, setEmail] = useState("ernest@alihome.ng");
+  const [email, setEmail] = useState(LIVE ? "" : "ernest@alihome.ng");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
+  async function submit() {
+    const mail = email.trim().toLowerCase();
+    if (!LIVE) {
+      if (!/^[^\s@]+@alihome\.ng$/i.test(mail)) return setErr("Use your @alihome.ng staff email.");
+      if (password.length < 6) return setErr("Enter your password (6+ characters).");
+      adminSignIn();
+      toast("Welcome back, Ernest");
+      return router.push(next);
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) return setErr("Enter your admin email.");
+    setBusy(true);
+    try {
+      if (step === "email") {
+        await requestCode({ email: mail }, "admin");
+        setStep("code");
+        setErr("");
+        return;
+      }
+      if (!/^\d{6}$/.test(code)) return setErr("Enter the 6-digit code from your email.");
+      const user = await verifyCode({ email: mail }, "admin", code);
+      adminSignIn();
+      toast(`Welcome back, ${user.name.split(" ")[0]}`);
+      router.push(next);
+    } catch (x) {
+      if (x instanceof ApiError && (x.code === "code_expired" || x.code === "code_locked")) setCode("");
+      setErr(x instanceof ApiError ? x.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="adm" style={{ minHeight: "100vh", height: "auto", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg,#0B1F3A 0%,#12395B 60%,#0E5A5A 100%)" }}>
       <form
@@ -193,30 +250,39 @@ function LoginForm() {
         style={{ width: 440, padding: 40, display: "flex", flexDirection: "column", gap: 18, boxShadow: "0 30px 80px rgba(0,0,0,.3)" }}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!/^[^\s@]+@alihome\.ng$/i.test(email.trim())) return setErr("Use your @alihome.ng staff email.");
-          if (password.length < 6) return setErr("Enter your password (6+ characters).");
-          adminSignIn();
-          toast("Welcome back, Ernest");
-          router.push(next);
+          void submit();
         }}
         noValidate
       >
         <Logo scale={1.2} href={null} />
         <div>
-          <h1 className="h2" style={{ fontSize: 24 }}>Admin desk</h1>
-          <p className="p" style={{ marginTop: 4 }}>Sign in to manage providers, bookings, payments and complaints.</p>
+          <h1 className="h2" style={{ fontSize: 24 }}>{step === "code" ? "Check your email" : "Admin desk"}</h1>
+          <p className="p" style={{ marginTop: 4 }}>{step === "code" ? `We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes.` : "Sign in to manage providers, bookings, payments and complaints."}</p>
         </div>
-        <div>
-          <label className="lbl" htmlFor="ad-email">Staff email</label>
-          <div className={`inp ${err && err.includes("email") ? "err" : ""}`}><Ic n="mail" s={18} c="#6B7A90" /><input id="ad-email" type="email" autoComplete="username" value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} /></div>
-        </div>
-        <div>
-          <label className="lbl" htmlFor="ad-pass">Password</label>
-          <div className={`inp ${err && err.includes("password") ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-pass" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => { setPassword(e.target.value); setErr(""); }} placeholder="••••••••" /></div>
-        </div>
+        {step === "email" ? (
+          <div>
+            <label className="lbl" htmlFor="ad-email">Staff email</label>
+            <div className={`inp ${err ? "err" : ""}`}><Ic n="mail" s={18} c="#6B7A90" /><input id="ad-email" type="email" autoComplete="username" autoFocus={LIVE} value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} placeholder="you@alihome.ng" /></div>
+          </div>
+        ) : (
+          <div>
+            <label className="lbl" htmlFor="ad-code">Code</label>
+            <div className={`inp ${err ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} placeholder="••••••" style={{ letterSpacing: ".4em", fontWeight: 700 }} /></div>
+          </div>
+        )}
+        {LIVE ? null : (
+          <div>
+            <label className="lbl" htmlFor="ad-pass">Password</label>
+            <div className={`inp ${err && err.includes("password") ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-pass" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => { setPassword(e.target.value); setErr(""); }} placeholder="••••••••" /></div>
+          </div>
+        )}
         {err ? <p className="err-text" role="alert" style={{ marginTop: -8 }}>{err}</p> : null}
-        <button type="submit" className="btn p l pbtn">Sign in</button>
-        <p className="small" style={{ textAlign: "center" }}>Demo: any password with 6+ characters.</p>
+        <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>{busy ? "Please wait…" : LIVE && step === "email" ? "Send code" : "Sign in"}</button>
+        {LIVE ? (
+          step === "code" ? <button type="button" className="small" style={{ textAlign: "center", color: "#00877A", fontWeight: 600 }} onClick={() => { setStep("email"); setCode(""); setErr(""); }}>Use a different email or resend</button> : null
+        ) : (
+          <p className="small" style={{ textAlign: "center" }}>Demo: any password with 6+ characters.</p>
+        )}
       </form>
     </main>
   );
@@ -250,9 +316,8 @@ export function matches(q: string, ...fields: (string | number | undefined)[]) {
 
 /** Download rows as CSV (used by every "Export" button). */
 export function downloadCsv(name: string, rows: (string | number)[][]) {
-  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+  a.href = URL.createObjectURL(new Blob([toCsv(rows)], { type: "text/csv" }));
   a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);

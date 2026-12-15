@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { EvidencePhotos } from "@/components/design/dispute-card";
+import { RescheduleCard } from "@/components/design/job-changes";
+import { readImages } from "@/lib/files";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { Sheet } from "@/components/mobile/kit";
@@ -11,7 +14,7 @@ import { CustAvatar } from "@/components/provider/dashboard";
 import { RemindPay } from "@/components/provider/remind-pay";
 import type { Booking, Message } from "@/lib/data/types";
 import { TypingBubble } from "@/components/design/typing-bubble";
-import { COMMISSION, PROVIDER_STATUS, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, naira, threadId } from "@/lib/data/view";
+import { COMMISSION, PROVIDER_STATUS, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, jobDate, naira, threadId } from "@/lib/data/view";
 import { sendTyping, useTyping } from "@/lib/typing";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { PRO, useActions, useStore } from "@/lib/store";
@@ -106,6 +109,7 @@ function Conversation({ customerId }: { customerId: string }) {
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
   const first = c.name.split(" ")[0];
   const typing = useTyping(tId, "customer");
 
@@ -173,7 +177,7 @@ function Conversation({ customerId }: { customerId: string }) {
               <div key={m.id} style={{ display: "contents" }}>
                 {sep}
                 <div style={{ display: "flex", flexDirection: "column", alignItems: mine ? "flex-end" : "flex-start" }}>
-                  {m.kind === "image" ? <div className="ph" role="img" aria-label="Shared photo" style={{ width: 240, height: 160, borderRadius: 18, backgroundImage: `url(${m.src})` }} /> : <div className={`bub ${mine ? "out" : "in"}`} style={{ maxWidth: 440 }}>{m.text}</div>}
+                  {m.kind === "image" ? <EvidencePhotos list={m.src ? [m.src] : []} size={200} /> : <div className={`bub ${mine ? "out" : "in"}`} style={{ maxWidth: 440 }}>{m.text}</div>}
                   {showTime ? <div className="btime" style={{ marginTop: 4 }}>{fmtClock(m.at)}{mine ? " ✓✓" : ""}</div> : null}
                 </div>
               </div>
@@ -183,6 +187,8 @@ function Conversation({ customerId }: { customerId: string }) {
         </div>
         <form onSubmit={send} className="pmsg-composer">
           <button type="button" className="chat-offer" onClick={startQuote} aria-label={open ? "Send a quotation" : "Send an offer"}><Ic n="receipt" s={18} c="#00877A" />{open ? "Quote" : "Offer"}</button>
+          <input ref={file} type="file" accept="image/*" className="sr-only" aria-label="Choose a photo to send" onChange={async (e) => { const el = e.target; const [src] = await readImages(el.files, 1); el.value = ""; if (src) sendMessage(tId, "provider", { src }); }} />
+          <button type="button" className="cbtn" style={{ border: "none", background: "#F1F4F8" }} aria-label="Send a photo" onClick={() => file.current?.click()}><Ic n="image" s={20} c="#6B7A90" /></button>
           <label className="inp" style={{ flex: 1, height: 48, borderRadius: 999, background: "#F7F9FB" }}>
             <span className="sr-only">Message</span>
             <input value={draft} onChange={(e) => { setDraft(e.target.value); if (e.target.value) sendTyping(tId, "provider"); }} placeholder={`Message ${first}…`} maxLength={2000} />
@@ -197,7 +203,7 @@ function Conversation({ customerId }: { customerId: string }) {
             <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Job details</b>
             <div className="ph" style={{ height: 130, borderRadius: 16, backgroundImage: `url(${coverOf(job)})` }} />
             <div className="kv" style={{ fontSize: 13 }}><span>Service</span><b>{job.title}</b></div>
-            <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{fmtDayTime(job.quotation?.date ?? job.date)}</b></div>
+            <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{fmtDayTime(jobDate(job))}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Address</span><b style={{ textAlign: "right" }}>{job.address.short}</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${PROVIDER_STATUS[job.status].badge}`}><i />{PROVIDER_STATUS[job.status].label}</span></div>
             {job.quotation ? (
@@ -208,6 +214,7 @@ function Conversation({ customerId }: { customerId: string }) {
             ) : null}
             {["scheduled", "in_progress", "awaiting_payment"].includes(job.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
+              <RescheduleCard key={job.id} b={job} role="provider" />
               <JobAction b={job} onQuote={startQuote} onStart={() => { startJob(job.id); toast("Job started"); }} onDone={() => { markDone(job.id); toast("Marked as done. The customer checks and releases the payment."); }} />
               <Link href={`/provider/requests?id=${job.id}`} className="btn o" style={{ height: 44 }}>Open job</Link>
             </div>

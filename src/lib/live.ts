@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { IconName } from "@/components/design/ic";
 import { LIVE, api } from "@/lib/api/client";
-import { LAGOS_AREAS, categories as CATALOG_CATEGORIES, getProvider, listings as CATALOG_LISTINGS, popular as CATALOG_POPULAR, providers as CATALOG_PROVIDERS, reviews as CATALOG_REVIEWS, topProviders as CATALOG_TOP } from "@/lib/catalog";
+import { AREA_COUNTS, LAGOS_AREAS, type Area, categories as CATALOG_CATEGORIES, getProvider, listings as CATALOG_LISTINGS, popular as CATALOG_POPULAR, providers as CATALOG_PROVIDERS, reviews as CATALOG_REVIEWS, topProviders as CATALOG_TOP } from "@/lib/catalog";
 import { fmtAgo } from "@/lib/data/view";
 import { ME, PRO, useStore } from "@/lib/store";
 
@@ -45,6 +45,17 @@ export function useUnavailableProviders(): Set<string> {
     if (LIVE) return new Set(CATALOG_PROVIDERS.map((p) => p.id).filter((id) => !(live ?? [PRO]).includes(id)));
     return new Set(list.filter((p) => p.status === "suspended" || p.status === "rejected").map((p) => p.id));
   }, [list, live]);
+}
+
+/** Provider counts for the services filters. Live mode: counted from the bookable services. */
+export function useProviderCounts(): { total: number; areas: [Area, number][] } {
+  const off = useUnavailableProviders();
+  return useMemo(() => {
+    if (!LIVE) return { total: 42, areas: AREA_COUNTS };
+    const shown = CATALOG_LISTINGS.filter((l) => !l.hidden && !off.has(l.providerId));
+    const per = (a: Area) => new Set(shown.filter((l) => l.areas.includes(a)).map((l) => l.providerId)).size;
+    return { total: new Set(shown.map((l) => l.providerId)).size, areas: AREA_COUNTS.map(([a]) => [a, per(a)]) };
+  }, [off]);
 }
 
 export function useBlocked(): boolean {
@@ -89,7 +100,7 @@ export function useListingReviews(slug: string): PublicReview[] {
 export function usePopular() {
   const off = useUnavailableProviders();
   if (!LIVE) return CATALOG_POPULAR;
-  return CATALOG_LISTINGS.filter((l) => !off.has(l.providerId)).map((l) => ({ title: l.title, rating: l.rating, reviews: l.reviews, areas: l.areaLabel, image: l.image, slug: l.slug }));
+  return CATALOG_LISTINGS.filter((l) => !l.hidden && !off.has(l.providerId)).map((l) => ({ title: l.title, rating: l.rating, reviews: l.reviews, areas: l.areaLabel, image: l.image, slug: l.slug }));
 }
 
 /** Home page "Top providers". Live mode: providers with live services only. */
@@ -97,7 +108,7 @@ export function useTopProviders() {
   const off = useUnavailableProviders();
   if (!LIVE) return CATALOG_TOP;
   const seen = new Set<string>();
-  return CATALOG_LISTINGS.filter((l) => !off.has(l.providerId) && !seen.has(l.providerId) && seen.add(l.providerId)).map((l) => {
+  return CATALOG_LISTINGS.filter((l) => !l.hidden && !off.has(l.providerId) && !seen.has(l.providerId) && seen.add(l.providerId)).map((l) => {
     const p = getProvider(l.providerId);
     return { name: p.short, avatar: p.avatar, rating: p.rating, area: l.areas[0], slug: l.slug };
   });

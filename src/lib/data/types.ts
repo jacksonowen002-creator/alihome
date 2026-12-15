@@ -50,7 +50,7 @@ export type Quotation = {
   status: "pending" | "accepted" | "declined";
 };
 
-export type BookingEventType = "requested" | "quoted" | "accepted" | "on_the_way" | "started" | "provider_done" | "confirmed" | "paid" | "cancelled" | "declined" | "reviewed" | "disputed" | "released" | "refunded" | "fix_agreed";
+export type BookingEventType = "requested" | "quoted" | "accepted" | "on_the_way" | "started" | "provider_done" | "confirmed" | "paid" | "cancelled" | "declined" | "reviewed" | "disputed" | "released" | "refunded" | "fix_agreed" | "reschedule";
 export type BookingEvent = { type: BookingEventType; at: ISO; note?: string };
 
 /**
@@ -75,6 +75,8 @@ export type Booking = {
   /** Live mode: the reference shown to people (AH-BK-1100); the id is the API's. */
   ref?: string;
   customerId: ID;
+  /** Admin desk, live mode: kept on the booking because a deleted account is not in the customer list. */
+  customerName?: string;
   providerId: ID;
   listingSlug: string;
   title: string;
@@ -91,6 +93,19 @@ export type Booking = {
   providerDoneAt?: ISO;
   payRemindedAt?: ISO; // last time the provider sent a payment or confirmation reminder
   cancelReason?: string;
+  /** A new start time one side proposed for a booked job, waiting for the other side. */
+  reschedule?: { by: "customer" | "provider"; date: ISO; note: string; at: ISO };
+};
+
+/** A question to the Alihome team (not about one booking: those are complaints). */
+export type Ticket = {
+  id: ID;
+  ref: string; // AH-SP-300
+  topic: string;
+  messages: { from: "user" | "admin"; name: string; text: string; at: ISO }[];
+  open: boolean;
+  at: ISO;
+  updatedAt: ISO;
 };
 
 export type MessageKind = "text" | "image" | "quote";
@@ -113,6 +128,7 @@ export type Thread = {
   unread: { customer: number; provider: number };
 };
 
+export type Announcement = { to: "customers" | "providers"; title: string; body: string; href: string };
 export type Audience = "customer" | "provider";
 export type NotificationKind = "quote" | "message" | "booking" | "payment" | "offer" | "review" | "request" | "payout" | "complaint";
 export type Notification = {
@@ -140,11 +156,16 @@ export type WalletTx = {
 
 export type DisputeWant = "fix" | "partial" | "full";
 export type DisputeDecision = "release" | "fix" | "partial" | "full";
+/** One message in a dispute's conversation. Customer, provider and the Alihome team all see every message. */
+export type DisputeMessage = { id: ID; from: "customer" | "provider" | "admin"; name: string; text: string; photos: string[]; at: ISO };
 /** Present when the complaint was opened on a job whose payment is still held. */
 export type Dispute = {
   want: DisputeWant;
   response?: { text: string; photos: string[]; at: ISO };
   decision?: { type: DisputeDecision; refund: number; note: string; at: ISO; by: "admin" | "customer" };
+  /** The provider gives their side by then (absent once they have). */
+  respondBy?: ISO;
+  thread?: DisputeMessage[];
 };
 
 export type Complaint = {
@@ -169,7 +190,12 @@ export type ProviderService = {
   description: string;
   photos: string[];
   areas: string[];
-  status: "live" | "draft" | "review";
+  /** What the job includes, one line each. */
+  includes?: string[];
+  /** A new service waits for the admin ("review"); the provider can pause a live one. */
+  status: "live" | "draft" | "review" | "paused" | "rejected";
+  /** Why the admin turned it down. */
+  reviewNote?: string;
   updatedAt: ISO;
 };
 
@@ -193,6 +219,9 @@ export type ProviderAccount = {
   services: ProviderService[];
   wallet: WalletTx[];
   monthEarned: number;
+  email?: string;
+  /** Email copies of notifications (on unless switched off). */
+  emails?: boolean;
 };
 
 /** A new provider's application, reviewed by the admin before the profile goes live. */
@@ -236,6 +265,8 @@ export type AdminProvider = {
 
 export type Withdrawal = {
   id: ID;
+  /** Live mode: the reference shown to people (AH-WD-200). */
+  ref?: string;
   providerId: ID;
   providerName: string;
   avatar?: string;
@@ -244,6 +275,8 @@ export type Withdrawal = {
   status: "pending" | "approved" | "paid" | "rejected";
   at: ISO;
   decidedAt?: ISO;
+  /** The full bank account, only while the transfer still has to be made. */
+  account?: { bank: string; number: string; holder: string };
 };
 
 export type Banner = {
@@ -284,6 +317,8 @@ export type DB = {
   favorites: string[];
   provider: ProviderAccount;
   application: ProviderApplication | null;
+  /** Demo mode: messages to support, per app (live mode asks the API). */
+  tickets?: (Ticket & { audience: Audience })[];
   settings: Settings;
   admin: AdminData;
 };

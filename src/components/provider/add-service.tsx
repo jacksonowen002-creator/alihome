@@ -1,6 +1,6 @@
 "use client";
 
-import { LIVE } from "@/lib/api/client";
+import { SERVICE_STATE, ServiceControls } from "@/components/provider/service-state";
 import { rate } from "@/lib/data/view";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -10,12 +10,15 @@ import { Photo } from "@/components/design/photo";
 import { PageHead } from "@/components/provider/provider-shell";
 import { useCategories } from "@/lib/live";
 import type { ProviderService } from "@/lib/data/types";
+import Link from "next/link";
 import { readImages } from "@/lib/files";
 import { uid, useActions, useStore } from "@/lib/store";
 
 const AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ajah", "Ikeja", "Yaba", "Surulere"];
 const SHORT: Record<string, string> = { "Victoria Island": "V.I." };
 const MAX = 8;
+const toLines = (s: string) => s.split("\n").map((x) => x.trim().slice(0, 80)).filter((x) => x.length > 1).slice(0, 12);
+const SAVED: Record<ProviderService["status"], string> = { live: "Saved. Your service is up to date.", paused: "Saved. The service is still paused.", review: "Sent for review. We'll tell you when it's live.", draft: "Draft saved", rejected: "Saved" };
 
 /** Desktop provider frame 02 — add a service (no price field). */
 export function AddService() {
@@ -29,6 +32,8 @@ export function AddService() {
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Cleaning");
   const [description, setDescription] = useState("");
+  const [includes, setIncludes] = useState("");
+  const [saving, setSaving] = useState(false);
   const [pics, setPics] = useState<string[]>([]);
   const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -39,6 +44,7 @@ export function AddService() {
     setTitle(existing.title);
     setCategory(existing.category);
     setDescription(existing.description);
+    setIncludes((existing.includes ?? []).join("\n"));
     setPics(existing.photos);
     setAreas(existing.areas);
   }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -48,17 +54,30 @@ export function AddService() {
     setPics((c) => [...c, ...urls]);
   }
 
-  function save(status: ProviderService["status"]) {
+  const published = existing?.status === "live" || existing?.status === "paused";
+  async function save(status: "draft" | "review") {
     const e: Record<string, string> = {};
     if (title.trim().length < 4) e.title = "Give your service a clear title.";
-    if (status === "live" && description.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
-    if (status === "live" && areas.length === 0) e.areas = "Pick at least one area.";
+    if (status !== "draft" && description.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
+    if (status !== "draft" && areas.length === 0) e.areas = "Pick at least one area.";
     setErrors(e);
     if (Object.keys(e).length) return;
-    saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: description.trim(), photos: pics, areas, status, updatedAt: new Date().toISOString() });
-    if (LIVE) return; // the live action explains why it isn't saved yet
-    toast(status === "live" ? "Service published. Customers can now request quotes." : "Draft saved");
-    if (status === "live") router.push("/provider");
+    setSaving(true);
+    const saved = await saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: description.trim(), includes: toLines(includes), photos: pics, areas, status, updatedAt: new Date().toISOString() });
+    setSaving(false);
+    if (!saved) return;
+    toast(SAVED[saved]);
+    // A new service now has its own address: leave the form so a second save can't add it twice.
+    if (!existing) clear();
+  }
+
+  function clear() {
+    setTitle("");
+    setDescription("");
+    setIncludes("");
+    setPics([]);
+    setErrors({});
+    router.push("/provider/services");
   }
 
   const cover = pics[0] ?? "/design/offer_kitchen.jpg";
@@ -68,7 +87,8 @@ export function AddService() {
     <>
       <PageHead title={existing ? "Edit service" : "Add a service"} sub="Describe what you offer. Customers request a quote; you set the amount per job." />
       <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-        <form className="wcard shadow" style={{ flex: 1, padding: 32, display: "flex", flexDirection: "column", gap: 20 }} onSubmit={(e) => { e.preventDefault(); save("live"); }} noValidate>
+        <form className="wcard shadow" style={{ flex: 1, padding: 32, display: "flex", flexDirection: "column", gap: 20 }} onSubmit={(e) => { e.preventDefault(); void save("review"); }} noValidate>
+          {existing ? <ServiceControls s={existing} onDeleted={clear} /> : null}
           <div style={{ display: "flex", gap: 16 }}>
             <div style={{ flex: 1 }}>
               <label className="lbl" htmlFor="s-title">Service title</label>
@@ -90,6 +110,10 @@ export function AddService() {
             <label className="lbl" htmlFor="s-desc">Description</label>
             <textarea id="s-desc" className="ta" style={{ height: 120, width: "100%", resize: "none", outline: "none", display: "block", borderColor: errors.description ? "#E5484D" : undefined }} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Top-to-bottom clean of every room: kitchen degreasing, bathroom descaling, floors, windows and inside cabinets. I bring eco-friendly supplies and equipment." maxLength={1200} />
             {errors.description ? <p className="err-text">{errors.description}</p> : null}
+          </div>
+          <div>
+            <label className="lbl" htmlFor="s-inc">What&apos;s included <span style={{ color: "#98A4B5", fontWeight: 400 }}>(one per line)</span></label>
+            <textarea id="s-inc" className="ta" style={{ height: 96, width: "100%", resize: "none", outline: "none", display: "block" }} value={includes} onChange={(e) => setIncludes(e.target.value)} placeholder={"Kitchen and bathrooms\nFloors and windows\nOwn supplies and equipment"} maxLength={900} />
           </div>
           <div>
             <span className="lbl" id="s-photos">Photos <span style={{ color: "#98A4B5", fontWeight: 400 }}>(up to 8)</span></span>
@@ -120,8 +144,9 @@ export function AddService() {
           </div>
           <div className="note t"><Ic n="info" s={18} c="#00A896" /><span>Alihome has no fixed prices. There is no price field: you send an official quotation for each job after chatting with the customer.</span></div>
           <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
-            <button type="button" className="btn o l" style={{ width: 160 }} onClick={() => save("draft")}>Save draft</button>
-            <button type="submit" className="btn p l pbtn" style={{ width: 200 }}>Publish service</button>
+            {existing ? <button type="button" className="btn g l" onClick={clear}>Add another instead</button> : null}
+            {published ? null : <button type="button" className="btn o l" style={{ width: 160 }} disabled={saving} onClick={() => void save("draft")}>Save draft</button>}
+            <button type="submit" className="btn p l pbtn" style={{ width: 200 }} disabled={saving} aria-busy={saving}>{saving ? "Saving…" : published ? "Save changes" : "Send for review"}</button>
           </div>
         </form>
         <aside style={{ width: 360, flex: "none", display: "flex", flexDirection: "column", gap: 12, position: "sticky", top: 24 }} aria-label="Customer preview">
@@ -151,10 +176,10 @@ export function AddService() {
           <div className="wcard shadow" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
             <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>Your services</b>
             {p.services.map((s) => (
-              <a key={s.id} href={`/provider/services?id=${s.id}`} className="kv" style={{ fontSize: 13 }}>
-                <span style={{ color: "#0B1F3A" }}>{s.title}</span>
-                <span className={`badge ${s.status === "live" ? "b-teal" : "b-gray"}`}>{s.status === "live" ? "Live" : "Draft"}</span>
-              </a>
+              <Link key={s.id} href={`/provider/services?id=${s.id}`} className="kv" style={{ fontSize: 13 }} aria-current={s.id === existing?.id ? "true" : undefined}>
+                <span style={{ color: "#0B1F3A", fontWeight: s.id === existing?.id ? 700 : 400 }}>{s.title}</span>
+                <span className={`badge ${SERVICE_STATE[s.status].cls}`}>{SERVICE_STATE[s.status].label}</span>
+              </Link>
             ))}
           </div>
         </aside>

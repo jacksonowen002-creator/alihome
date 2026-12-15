@@ -394,6 +394,7 @@ table.t td{padding:12px 10px;border-bottom:1px solid #EEF2F6;white-space:nowrap}
 .nav{height:42px;border-radius:12px;display:flex;align-items:center;gap:12px;padding:0 12px;font:500 14px/20px 'Plus Jakarta Sans';color:rgba(255,255,255,.68)}
 .nav.a{background:rgba(0,168,150,.18);color:#fff;font-weight:600}.nav.a svg{stroke:#2DD4BF}
 .nav .cnt{margin-left:auto;background:#FFB703;color:#0B1F3A;font:700 11px/14px 'Plus Jakarta Sans';border-radius:999px;padding:2px 7px}
+.side .nav{height:38px;flex:none}
 .ngrp{font:600 11px/14px 'Plus Jakarta Sans';letter-spacing:.08em;color:rgba(255,255,255,.4);padding:16px 12px 6px}
 .main{flex:1;display:flex;flex-direction:column;min-width:0}
 .topb{height:72px;display:flex;align-items:center;gap:16px;padding:0 32px;background:#fff;border-bottom:1px solid #E6EBF1}
@@ -410,7 +411,7 @@ th:first-child{border-radius:10px 0 0 10px}th:last-child{border-radius:0 10px 10
 td{padding:12px 9px;border-bottom:1px solid #EEF2F6;white-space:nowrap;vertical-align:middle}
 td b{font-weight:600}
 .who{display:flex;align-items:center;gap:10px}
-.sbtn{height:32px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;font:600 12px/16px 'Plus Jakarta Sans';white-space:nowrap}
+.sbtn{justify-content:center;height:32px;border-radius:999px;display:inline-flex;align-items:center;gap:6px;padding:0 12px;font:600 12px/16px 'Plus Jakarta Sans';white-space:nowrap}
 .sbtn.p{background:#00A896;color:#fff}.sbtn.s{background:#E6F6F4;color:#00877A}.sbtn.o{border:1px solid #DCE3EA;color:#0B1F3A;background:#fff}.sbtn.d{background:#FDECEC;color:#D13438}
 .tsearch{height:44px;border-radius:999px;background:#F4F7FA;display:flex;align-items:center;gap:10px;padding:0 16px;font:400 13px/18px 'Plus Jakarta Sans';color:#98A4B5;width:380px}
 
@@ -531,3 +532,4 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 .pmsg-composer .chat-offer{height:48px}
 .pmsg-side{width:300px;flex:none;background:#fff;border-left:1px solid #E6EBF1;padding:20px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
 .pmsg-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+.btn.d:disabled { opacity: .45; cursor: not-allowed; }

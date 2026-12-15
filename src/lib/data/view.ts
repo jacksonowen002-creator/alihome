@@ -56,6 +56,8 @@ export const shortName = (name: string) => {
   const [a, b] = name.split(" ");
   return b ? `${a} ${b[0]}.` : a;
 };
+/** When the job is: the quotation's date until it is accepted, then the booked time (which both sides can move). */
+export const jobDate = (b: Booking) => (b.quotation?.status === "pending" ? b.quotation.date : b.date);
 /** "4.9", or "New" while there are no reviews yet. */
 export const rate = (rating: number) => (rating > 0 ? rating.toFixed(1) : "New");
 export const bookingNo = (id: string) => `#${id.split("-").pop()}`;
@@ -90,7 +92,9 @@ export const isActive = (b: Booking) => ["requested", "quoted", "awaiting_paymen
 
 /* ---------- lookups ---------- */
 
-export const customerOf = (db: DB, b: Booking): Customer => db.customers.find((c) => c.id === b.customerId)!;
+/** The booking's customer. Someone who deleted their account is no longer in the list, but their bookings are. */
+export const customerOf = (db: DB, b: Booking): Customer =>
+  db.customers.find((c) => c.id === b.customerId) ?? { id: b.customerId, name: b.customerName ?? "Former customer", phone: "", email: "", state: "", area: b.area, since: b.date };
 export const providerOf = (b: Booking) => getProvider(b.providerId);
 export const listingOf = (b: Booking) => getListing(b.listingSlug);
 export const coverOf = (b: Booking) => b.photos[0] ?? listingOf(b)?.image ?? "/design/banner_cleaner.jpg";

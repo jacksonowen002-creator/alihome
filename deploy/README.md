@@ -34,8 +34,9 @@ Logs: `docker compose logs -f api` (sign-in codes appear here while `SMS_PROVIDE
 crontab -e      # add: 30 2 * * * /opt/alihome/deploy/backup.sh
 ```
 
-Dumps go to `deploy/backups/` and are kept 14 days. Copy them off the server too (Hostinger snapshots, or
+Database dumps and the uploaded photos go to `deploy/backups/` and are kept 14 days. Copy them off the server too (Hostinger snapshots, or
 rclone to cloud storage). Restore: `gunzip -c FILE | docker compose exec -T postgres psql -U alihome alihome`.
+Photos: `docker compose exec -T api tar -C /app/uploads -xf - < backups/photos-DATE.tar`.
 
 ## Without a domain (IP and port)
 
@@ -50,6 +51,7 @@ Set `COMPOSE_PROFILES=` (empty) in `.env` so Caddy doesn't start, and add a site
 ```nginx
 server {
     server_name api.example.com;
+    client_max_body_size 12m;                   # photos and provider documents
     location / {
         proxy_pass http://127.0.0.1:4000;
         proxy_http_version 1.1;

@@ -36,10 +36,18 @@ export function ProviderRating({ id }: { id: string }) {
   return <b>{rate(getProvider(id).rating)}</b>;
 }
 
-/** 2:1 photo grid (340 tall) with a lightbox behind "All N photos". */
-export function Gallery({ images, total, title }: { images: [string, string, string]; total: number; title: string }) {
+/** Photo grid (340 tall) with a lightbox. It shows only as many frames as there are photos. */
+export function Gallery({ images, total, title }: { images: string[]; total: number; title: string }) {
   const [open, setOpen] = useState<number | null>(null);
-  const all = [...images, "/design/offer_kitchen.jpg", "/design/pop_sofa.jpg", "/design/offer_movein.jpg"];
+  // The demo listings claim more photos than they carry; a real service shows only its own
+  const all = LIVE ? images : [...images, "/design/offer_kitchen.jpg", "/design/pop_sofa.jpg", "/design/offer_movein.jpg"];
+  const count = LIVE ? images.length : total;
+  const allButton = (
+    <button type="button" style={{ position: "absolute", right: 12, bottom: 12 }} className="fchip" onClick={() => setOpen(0)}>
+      <Ic n="image" s={14} c="#0B1F3A" />
+      All {count} photos
+    </button>
+  );
 
   useEffect(() => {
     if (open === null) return;
@@ -58,24 +66,25 @@ export function Gallery({ images, total, title }: { images: [string, string, str
         <button type="button" onClick={() => setOpen(0)} style={{ flex: 2, display: "flex" }} aria-label={`Open photos of ${title}`}>
           <Photo src={images[0]} alt={title} className="ph" style={{ flex: 1, borderRadius: 24 }} sizes="790px" priority />
         </button>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
-          <button type="button" onClick={() => setOpen(1)} style={{ flex: 1, display: "flex" }} aria-label="Open photo 2">
-            <Photo src={images[1]} alt={`${title}, example 2`} className="ph" style={{ flex: 1, borderRadius: 20 }} sizes="394px" />
-          </button>
-          <Photo src={images[2]} alt={`${title}, example 3`} className="ph" style={{ flex: 1, borderRadius: 20, position: "relative" }} sizes="394px">
-            <button type="button" style={{ position: "absolute", right: 12, bottom: 12 }} className="fchip" onClick={() => setOpen(0)}>
-              <Ic n="image" s={14} c="#0B1F3A" />
-              All {total} photos
+        {images.length > 1 ? (
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 12 }}>
+            <button type="button" onClick={() => setOpen(1)} style={{ flex: 1, display: "flex" }} aria-label="Open photo 2">
+              <Photo src={images[1]} alt={`${title}, example 2`} className="ph" style={{ flex: 1, borderRadius: 20 }} sizes="394px" />
             </button>
-          </Photo>
-        </div>
+            {images.length > 2 ? (
+              <Photo src={images[2]} alt={`${title}, example 3`} className="ph" style={{ flex: 1, borderRadius: 20, position: "relative" }} sizes="394px">
+                {allButton}
+              </Photo>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       {open !== null ? (
         <div role="dialog" aria-modal="true" aria-label={`${title} photos`} className="fade-in" style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(11,31,58,.92)", display: "flex", alignItems: "center", justifyContent: "center", gap: 24 }} onClick={() => setOpen(null)}>
           <button type="button" className="x" style={{ position: "absolute", right: 32, top: 32, background: "#fff" }} aria-label="Close" onClick={() => setOpen(null)}>
             <Ic n="close" s={18} c="#0B1F3A" />
           </button>
-          <button type="button" className="x" style={{ background: "#fff", width: 48, height: 48 }} aria-label="Previous photo" onClick={(e) => { e.stopPropagation(); setOpen((open - 1 + all.length) % all.length); }}>
+          <button type="button" className="x" style={{ background: "#fff", width: 48, height: 48, visibility: all.length > 1 ? undefined : "hidden" }} aria-label="Previous photo" onClick={(e) => { e.stopPropagation(); setOpen((open - 1 + all.length) % all.length); }}>
             <Ic n="arrowLeft" s={20} c="#0B1F3A" />
           </button>
           <div style={{ position: "relative", width: 960, height: 640, borderRadius: 24, overflow: "hidden" }} onClick={(e) => e.stopPropagation()}>
@@ -84,7 +93,7 @@ export function Gallery({ images, total, title }: { images: [string, string, str
               {open + 1} / {all.length}
             </span>
           </div>
-          <button type="button" className="x" style={{ background: "#fff", width: 48, height: 48 }} aria-label="Next photo" onClick={(e) => { e.stopPropagation(); setOpen((open + 1) % all.length); }}>
+          <button type="button" className="x" style={{ background: "#fff", width: 48, height: 48, visibility: all.length > 1 ? undefined : "hidden" }} aria-label="Next photo" onClick={(e) => { e.stopPropagation(); setOpen((open + 1) % all.length); }}>
             <Ic n="arrowRight" s={20} c="#0B1F3A" />
           </button>
         </div>
@@ -132,7 +141,8 @@ export function ReviewList({ slug }: { slug: string }) {
 }
 
 export function DetailActions({ slug, providerId, first }: { slug: string; providerId: string; first: string }) {
-  const paused = useUnavailableProviders().has(providerId);
+  const off = useUnavailableProviders();
+  const paused = off.has(providerId) || getListing(slug)?.hidden;
   return (
     <>
       {paused ? (

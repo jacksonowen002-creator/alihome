@@ -19,6 +19,7 @@ const NAV: { href: string; label: string; icon: IconName; count?: "requests" | "
   { href: "/provider/payouts", label: "Earnings & wallet", icon: "wallet" },
   { href: "/provider/notifications", label: "Notifications", icon: "bell" },
   { href: "/provider/profile", label: "Profile & areas", icon: "user" },
+  { href: "/provider/support", label: "Support", icon: "flag" },
 ];
 
 const PUBLIC = ["/provider/join", "/provider/verification", "/provider/login"];
@@ -103,7 +104,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
               e.preventDefault();
               const term = q.trim().toLowerCase();
               if (!term) return;
-              const hit = db.bookings.find((b) => b.providerId === PRO && (b.id.toLowerCase().includes(term) || b.title.toLowerCase().includes(term) || db.customers.find((c) => c.id === b.customerId)!.name.toLowerCase().includes(term)));
+              const hit = db.bookings.find((b) => b.providerId === PRO && (b.id.toLowerCase().includes(term) || b.title.toLowerCase().includes(term) || (db.customers.find((c) => c.id === b.customerId)?.name ?? "").toLowerCase().includes(term)));
               if (hit) router.push(`/provider/requests?id=${hit.id}`);
               else toast(`No jobs match “${q}”`);
             }}

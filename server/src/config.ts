@@ -31,6 +31,7 @@ const schema = z.object({
   HASH_PEPPER: z.string().min(32),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().positive().default(15 * 60),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(30),
+  ADMIN_SESSION_HOURS: z.coerce.number().int().positive().max(72).default(12),
   /** Cookie domain for the refresh token, e.g. .alihome.ng. Leave empty to scope it to the API host. */
   COOKIE_DOMAIN: z.string().optional(),
   /**
@@ -56,6 +57,11 @@ const schema = z.object({
 
   /** Public base URL of uploaded files (storage bucket). Booking photos must start with it. Unset: no photos accepted. */
   UPLOAD_PUBLIC_BASE: z.string().url().optional(),
+
+  /** Where uploaded photos are kept. A Docker volume in production: it must survive deploys and be backed up. */
+  UPLOAD_DIR: z.string().min(1).default(".uploads"),
+  /** The website's address, for links in emails. */
+  SITE_URL: z.string().url().default("https://alihome.ng").transform((u) => u.replace(/\/+$/, "")),
 
   /** Paystack secret key. sk_test_ on staging, sk_live_ in production. Unset: checkout answers 503 "not switched on". */
   PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_[A-Za-z0-9]{20,}$/, "PAYSTACK_SECRET_KEY must look like sk_test_… or sk_live_…").optional(),

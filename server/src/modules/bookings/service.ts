@@ -1,14 +1,14 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Deps } from "../../deps.js";
-import { addresses, bookingEvents, bookings, complaints, listings, payments, reviews, threads, users, type QuotationRow } from "../../db/schema.js";
+import { addresses, bookingEvents, bookings, complaints, listings, payments, reviews, threads, users, type QuotationRow, type RescheduleRow } from "../../db/schema.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, tooMany } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
 import type { ChatService, Exec, MessageDTO } from "../chat/service.js";
 import { heldPayment, paymentsFor, settle, type PaymentDTO } from "../payments/ledger.js";
 import type { Charge } from "../payments/paystack.js";
 import type { NotificationKind, NotificationService } from "../notifications/service.js";
-import { assertMove, AUTO_RELEASE_DAYS, MAX_PHOTOS, TABS, type BookingStatus } from "./rules.js";
+import { assertMove, AUTO_RELEASE_DAYS, STALE_DAYS, TABS, type BookingStatus } from "./rules.js";
 
 /** Same shape as the frontend's Booking (src/lib/data/types.ts), plus `ref` and the two people's names. */
 export type BookingDTO = {
@@ -35,6 +35,8 @@ export type BookingDTO = {
   autoReleaseAt?: string;
   payRemindedAt?: string;
   cancelReason?: string;
+  /** A new start time one side proposed, waiting for the other. */
+  reschedule?: RescheduleRow;
   createdAt: string;
 };
 
@@ -73,12 +75,12 @@ type Actor = AuthUser | "system";
 export type RefundQueue = { flushRefunds(): Promise<void> };
 
 export function createBookingService(deps: Deps, chat: ChatService, refunds: RefundQueue, notes: NotificationService) {
-  const { db, kv, realtime, config, log } = deps;
+  const { db, kv, realtime, files, log } = deps;
   const cust = alias(users, "c");
   const prov = alias(users, "p");
 
   /** Loads bookings with names and events in two queries, whatever the page size. */
-  async function hydrate(exec: Exec, where: ReturnType<typeof and>, opts: { limit?: number } = {}): Promise<BookingDTO[]> {
+  async function hydrate(exec: Exec, where: ReturnType<typeof and> | undefined, opts: { limit?: number } = {}): Promise<BookingDTO[]> {
     const q = exec
       .select({ b: bookings, slug: listings.slug, c: { id: cust.id, name: cust.name, avatarUrl: cust.avatarUrl }, p: { id: prov.id, name: prov.name, avatarUrl: prov.avatarUrl } })
       .from(bookings)
@@ -116,6 +118,7 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       ...(b.providerDoneAt && pays.get(b.id)?.status === "held" ? { autoReleaseAt: new Date(b.providerDoneAt.getTime() + AUTO_RELEASE_DAYS * DAY).toISOString() } : {}),
       ...(b.payRemindedAt ? { payRemindedAt: b.payRemindedAt.toISOString() } : {}),
       ...(b.cancelReason ? { cancelReason: b.cancelReason } : {}),
+      ...(b.reschedule ? { reschedule: b.reschedule } : {}),
       createdAt: b.createdAt.toISOString(),
     }));
   }
@@ -183,11 +186,14 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       },
     ];
 
-  /** Photos must already be in Alihome storage (pre-signed uploads). Nothing else is accepted, so no hot-linking or data URLs. */
-  function checkPhotos(photos: string[]) {
-    if (photos.length > MAX_PHOTOS) throw badRequest(`Up to ${MAX_PHOTOS} photos`);
-    const base = config.UPLOAD_PUBLIC_BASE;
-    if (photos.some((p) => !base || !p.startsWith(base.endsWith("/") ? base : base + "/"))) throw badRequest("Upload photos with Alihome first");
+  /** "Sat 20 Dec, 09:00" in Lagos, for messages. */
+  const lagos = (d: string | Date) => new Date(d).toLocaleString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+  /** The provider takes new requests, and works on that weekday (Lagos time; no days saved means every day). */
+  function checkAvailable(p: typeof users.$inferSelect, date: Date) {
+    if (!p.available) throw conflict(`${first(p.name)} isn't taking new jobs right now. Try another provider.`);
+    const day = new Date(date.getTime() + 3_600_000).getUTCDay();
+    if (p.prefs.days && p.prefs.days[(day + 6) % 7] === false) throw badRequest(`${first(p.name)} doesn't work on ${["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"][day]}. Pick another day.`);
   }
 
   /** The official quotation stored on a booking (numbered, dated, pending the customer's answer). */
@@ -211,7 +217,6 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
   return {
     /** For the complaints module: the same locked, recorded, notified change. */
     transition: change,
-    checkPhotos,
     kickRefunds,
 
     async get(user: AuthUser, id: string) {
@@ -230,7 +235,6 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
     /** A customer asks a provider for a quotation: creates the booking, opens the conversation and posts the request in it. */
     async request(user: AuthUser, input: { listingSlug: string; description: string; photos: string[]; addressId: string; date: string }) {
       if (user.role !== "customer") throw forbidden("Only customers request quotations");
-      checkPhotos(input.photos);
       const date = new Date(input.date);
       if (date.getTime() < Date.now() - 3_600_000 || date.getTime() > Date.now() + 180 * DAY) throw badRequest("Pick a date in the next 6 months");
 
@@ -239,9 +243,11 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       const listing = await db.query.listings.findFirst({ where: eq(listings.slug, input.listingSlug) });
       const provider = listing && (await db.query.users.findFirst({ where: eq(users.id, listing.providerId) }));
       if (!listing?.live || provider?.status !== "active") throw notFound("This service isn't available");
+      checkAvailable(provider, date);
       const address = await db.query.addresses.findFirst({ where: and(eq(addresses.id, input.addressId), eq(addresses.userId, user.id)) });
       if (!address) throw badRequest("Choose one of your saved addresses");
       if ((await kv.incr(`rl:booking:${user.id}`, 3600)) > REQUESTS_PER_HOUR) throw tooMany("You've sent a lot of requests. Try again in an hour.", 3600);
+      await files.claim(user.id, input.photos);
 
       let msgs: MessageDTO[] = [];
       let sent: Awaited<ReturnType<NotificationService["insert"]>> = [];
@@ -302,25 +308,28 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       return dto;
     },
 
-    /** requested → quoted. The provider's official price; the amount is the only number the customer will be charged. */
+    /** requested → quoted, or a new price while the last one is unanswered or expired. The provider's official price; the amount is the only number the customer will be charged. */
     sendQuotation(user: AuthUser, id: string, q: QuoteInput) {
       return change(user, id, "provider", async (b, tx, now) => {
         assertMove(b.status, "quoted");
+        const revised = b.status === "quoted";
         const quotation = await buildQuotation(tx, q, b.description, now);
         await tx.update(bookings).set({ status: "quoted", quotation, updatedAt: now }).where(eq(bookings.id, id));
         return {
-          events: [{ type: "quoted" }],
+          events: [{ type: "quoted", ...(revised ? { note: "Quotation updated" } : {}) }],
           messages: async (t, ex) => [await chat.insertAs(ex, t, user.id, { kind: "quote", bookingId: id }, now)],
-          notify: (d) => [{ to: "customer", kind: "quote", title: `${first(d.provider.name)} sent a quotation`, body: `${d.title} · ${naira(q.amount)} · valid for ${q.validHours} hours`, href: at(d) }],
+          notify: (d) => [{ to: "customer", kind: "quote", title: `${first(d.provider.name)} ${revised ? "updated your" : "sent a"} quotation`, body: `${d.title} · ${naira(q.amount)} · valid for ${q.validHours} hours`, href: at(d) }],
         };
       });
     },
 
     /** quoted → awaiting_payment (accept) or declined. An expired quotation answers 410. */
-    respond(user: AuthUser, id: string, accept: boolean, addressId?: string) {
+    respond(user: AuthUser, id: string, accept: boolean, addressId?: string, quotationRef?: string) {
       return change(user, id, "customer", async (b, tx, now) => {
         const q = b.quotation;
         if (!q || q.status !== "pending") throw new HttpError(409, "conflict", "There's no quotation waiting for an answer.");
+        // The provider may have sent a new price while this one was on screen: never accept an amount nobody saw.
+        if (quotationRef && quotationRef !== q.ref) throw conflict("The provider just updated this quotation. Check the new price first.");
         assertMove(b.status, accept ? "awaiting_payment" : "declined");
         if (accept && new Date(q.sentAt).getTime() + q.validHours * 3_600_000 < now.getTime()) throw new HttpError(410, "expired", "This quotation has expired. Ask the provider for a new one.");
         // An offer made in chat may still need the customer's address (or the customer picks a different one).
@@ -360,13 +369,18 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       });
     },
 
-    /** The customer cancels before the job starts. A paid (scheduled) booking is refunded in full. */
+    /**
+     * Either side cancels before the job starts. A paid (scheduled) booking is refunded in full. A provider who
+     * can't take a new request declines it instead.
+     */
     cancel(user: AuthUser, id: string, reason: string) {
-      return change(user, id, "customer", async (b, tx, now) => {
+      const side = user.role === "provider" ? "provider" : "customer";
+      return change(user, id, side, async (b, tx, now) => {
+        if (side === "provider" && b.status === "requested") throw conflict("Decline this request instead.");
         assertMove(b.status, "cancelled");
         const quotation = b.quotation?.status === "pending" ? { ...b.quotation, status: "declined" as const } : b.quotation;
-        await tx.update(bookings).set({ status: "cancelled", cancelReason: reason.trim(), quotation, updatedAt: now }).where(eq(bookings.id, id));
-        const events: Ev[] = [{ type: "cancelled", note: reason.trim() }];
+        await tx.update(bookings).set({ status: "cancelled", cancelReason: reason.trim(), quotation, reschedule: null, updatedAt: now }).where(eq(bookings.id, id));
+        const events: Ev[] = [{ type: "cancelled", note: `${side === "provider" ? "By the provider: " : ""}${reason.trim()}`.slice(0, 300) }];
         const p = b.status === "scheduled" ? await heldPayment(tx, id) : undefined;
         if (b.status === "scheduled" && !p) throw new Error(`Scheduled booking ${b.ref} has no held payment`);
         if (p) events.push(...(await settle(tx, b, p, p.amount, now)));
@@ -374,7 +388,9 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
           events,
           ...(p ? { after: kickRefunds } : {}),
           notify: (d) => [
-            { to: "provider", kind: "booking", title: `${d.customer.name} cancelled a booking`, body: `${d.title} · ${reason.trim()}`, href: "/provider/jobs" },
+            side === "customer"
+              ? { to: "provider", kind: "booking", title: `${d.customer.name} cancelled a booking`, body: `${d.title} · ${reason.trim()}`, href: "/provider/jobs" }
+              : { to: "customer", kind: "booking", title: `${first(d.provider.name)} cancelled your booking`, body: `${d.title} · ${reason.trim()}${p ? " · You get all your money back." : ""}`, href: at(d) },
             ...(p ? [{ to: "customer" as const, kind: "payment" as const, title: `Refund of ${naira(p.amount)}`, body: `${d.title} · the refund goes back to the card or account you paid with.`, href: at(d) }] : []),
           ],
         };
@@ -385,8 +401,50 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
     start(user: AuthUser, id: string) {
       return change(user, id, "provider", async (b, tx, now) => {
         assertMove(b.status, "in_progress");
-        await tx.update(bookings).set({ status: "in_progress", updatedAt: now }).where(eq(bookings.id, id));
+        await tx.update(bookings).set({ status: "in_progress", reschedule: null, updatedAt: now }).where(eq(bookings.id, id));
         return { events: [{ type: "on_the_way" }, { type: "started" }], notify: (d) => [{ to: "customer", kind: "booking", title: "Job started", body: `${first(d.provider.name)} started your ${d.title}.`, href: at(d) }] };
+      });
+    },
+
+    /** One side asks to move a booked job. Nothing changes until the other side accepts. */
+    reschedule(user: AuthUser, id: string, input: { date: string; note: string }) {
+      const side = user.role === "provider" ? "provider" : "customer";
+      return change(user, id, side, async (b, tx, now) => {
+        if (b.status !== "scheduled") throw conflict("Only a booked job that hasn't started can be moved.");
+        const to = new Date(input.date);
+        if (to.getTime() <= now.getTime() || to.getTime() > now.getTime() + 180 * DAY) throw badRequest("Pick a time in the next 6 months");
+        if (to.getTime() === b.date.getTime()) throw badRequest("That's the time it's already booked for");
+        if ((await kv.incr(`rl:reschedule:${id}:${side}`, 86_400)) > 5) throw tooMany("You've proposed several times today. Agree on a time in the chat first.", 86_400);
+        await tx.update(bookings).set({ reschedule: { by: side, date: to.toISOString(), note: input.note, at: now.toISOString() }, updatedAt: now }).where(eq(bookings.id, id));
+        return {
+          events: [{ type: "reschedule", note: `New time proposed: ${lagos(to)}` }],
+          notify: (d) => [
+            side === "provider"
+              ? { to: "customer", kind: "booking", title: `${first(d.provider.name)} asks to move your job`, body: `${d.title} · to ${lagos(to)}${input.note ? ` · ${input.note}` : ""}. Accept or keep the booked time.`, href: at(d) }
+              : { to: "provider", kind: "booking", title: `${d.customer.name} asks to move a job`, body: `${d.title} · to ${lagos(to)}${input.note ? ` · ${input.note}` : ""}. Accept or keep the booked time.`, href: `/provider/requests?id=${d.id}` },
+          ],
+        };
+      });
+    },
+
+    answerReschedule(user: AuthUser, id: string, accept: boolean) {
+      const side = user.role === "provider" ? "provider" : "customer";
+      return change(user, id, side, async (b, tx, now) => {
+        const r = b.reschedule;
+        if (!r || b.status !== "scheduled") throw conflict("There's no new time waiting for an answer.");
+        const own = r.by === side;
+        if (own && accept) throw conflict("The other side has to accept the new time.");
+        const to = new Date(r.date);
+        if (accept && to <= now) throw new HttpError(410, "expired", "That time has passed. Propose another one.");
+        await tx.update(bookings).set({ reschedule: null, ...(accept ? { date: to } : {}), updatedAt: now }).where(eq(bookings.id, id));
+        const other = side === "provider" ? ("customer" as const) : ("provider" as const);
+        return {
+          events: [{ type: "reschedule", note: accept ? `Moved to ${lagos(to)}` : own ? "New time withdrawn" : "Booked time kept" }],
+          notify: (d) =>
+            own
+              ? []
+              : [{ to: other, kind: "booking", title: accept ? "New time accepted" : "The booked time stays", body: `${d.title} · ${lagos(d.date)}`, href: other === "customer" ? at(d) : `/provider/requests?id=${d.id}` }],
+        };
       });
     },
 
@@ -483,6 +541,105 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
         };
       });
       return done;
+    },
+
+    /**
+     * Closes what nobody finished: requests without an answer, quotations long expired, accepted quotations never
+     * paid (a payment that still arrives is refunded by markPaid). Run by the sweep.
+     */
+    async expireStale(now = new Date()) {
+      const cutoff = new Date(now.getTime() - STALE_DAYS * DAY);
+      const due = await db
+        .select({ id: bookings.id })
+        .from(bookings)
+        .where(and(inArray(bookings.status, ["requested", "quoted", "awaiting_payment"]), lte(bookings.updatedAt, cutoff)))
+        .limit(100);
+      let count = 0;
+      for (const { id } of due) {
+        try {
+          await change("system", id, "system", async (b, tx, t) => {
+            const q = b.quotation;
+            if (b.updatedAt > cutoff || !["requested", "quoted", "awaiting_payment"].includes(b.status)) return { events: [] };
+            if (b.status === "quoted" && q && new Date(q.sentAt).getTime() + q.validHours * 3_600_000 > now.getTime()) return { events: [] };
+            const unpaid = b.status === "awaiting_payment";
+            const why = unpaid ? `Not paid within ${STALE_DAYS} days` : b.status === "quoted" ? "The quotation expired without an answer" : `No answer within ${STALE_DAYS} days`;
+            await tx
+              .update(bookings)
+              .set({ status: unpaid ? "cancelled" : "declined", ...(unpaid ? { cancelReason: why } : {}), ...(q?.status === "pending" ? { quotation: { ...q, status: "declined" as const } } : {}), updatedAt: t })
+              .where(eq(bookings.id, id));
+            count++;
+            return {
+              events: [{ type: unpaid ? "cancelled" : "declined", note: why }],
+              notify: (d) => [
+                { to: "customer", kind: "booking", title: `${d.title} was closed`, body: `${why}. You can send a new request any time.`, href: b.status === "requested" ? "/services" : at(d) },
+                { to: "provider", kind: "booking", title: `${d.ref} was closed`, body: `${d.title} for ${d.customer.name}. ${why}.`, href: "/provider/jobs" },
+              ],
+            };
+          });
+        } catch (err) {
+          if (!(err instanceof HttpError)) log.error({ err, booking: id }, "Closing a stale booking failed");
+        }
+      }
+      return count;
+    },
+
+    /* ---------- admin desk (milestone 5) ---------- */
+
+    /** Every booking, newest first (the admin desk filters and searches them). */
+    adminList(limit = 500) {
+      return hydrate(db, undefined, { limit });
+    },
+
+    async adminGet(id: string) {
+      const [b] = await hydrate(db, eq(bookings.id, id));
+      if (!b) throw notFound("Booking not found");
+      return b;
+    },
+
+    /** The admin cancels a booking before the job starts. A paid (scheduled) booking is refunded in full. */
+    adminCancel(id: string, reason: string) {
+      return change("system", id, "system", async (b, tx, now) => {
+        // A disputed job's money is held: it ends only through the dispute decision (which settles it).
+        if (b.status === "disputed") throw conflict("This job is in dispute. Decide the dispute instead: a full refund cancels it.");
+        assertMove(b.status, "cancelled");
+        const why = reason.trim();
+        const quotation = b.quotation?.status === "pending" ? { ...b.quotation, status: "declined" as const } : b.quotation;
+        await tx.update(bookings).set({ status: "cancelled", cancelReason: why, quotation, reschedule: null, updatedAt: now }).where(eq(bookings.id, id));
+        const events: Ev[] = [{ type: "cancelled", note: `By Alihome: ${why}`.slice(0, 300) }];
+        const p = b.status === "scheduled" ? await heldPayment(tx, id) : undefined;
+        if (b.status === "scheduled" && !p) throw new Error(`Scheduled booking ${b.ref} has no held payment`);
+        if (p) events.push(...(await settle(tx, b, p, p.amount, now)));
+        return {
+          events,
+          ...(p ? { after: kickRefunds } : {}),
+          notify: (d) => [
+            { to: "customer", kind: "booking", title: `${d.ref} was cancelled by Alihome`, body: `${why}${p ? ` · ${naira(p.amount)} will be refunded.` : ""}`, href: at(d) },
+            { to: "provider", kind: "booking", title: `${d.ref} was cancelled by Alihome`, body: why, href: "/provider/jobs" },
+          ],
+        };
+      });
+    },
+
+    /** Paid jobs that started over a week ago and were never marked done: the money is stuck until someone acts. */
+    async stuckJobs(now = new Date()) {
+      const rows = await db
+        .select({ id: bookings.id, ref: bookings.ref, title: bookings.title, since: bookings.updatedAt })
+        .from(bookings)
+        .where(and(eq(bookings.status, "in_progress"), isNull(bookings.providerDoneAt), lte(bookings.updatedAt, new Date(now.getTime() - STALE_DAYS * DAY))))
+        .orderBy(asc(bookings.updatedAt))
+        .limit(50);
+      return rows.map((r) => ({ ...r, since: r.since.toISOString() }));
+    },
+
+    /** The admin releases held money early: the provider marked the job done and the customer hasn't answered. */
+    adminRelease(id: string) {
+      return change("system", id, "system", async (b, tx, now) => {
+        if (b.status !== "in_progress" || !b.providerDoneAt) throw conflict("Only a job the provider marked done can be released.");
+        const p = await heldPayment(tx, id);
+        if (!p) throw conflict("There's no held payment on this booking.");
+        await tx.update(bookings).set({ status: "completed", updatedAt: now }).where(eq(bookings.id, id));
+        return { events: [{ type: "confirmed", note: "Released by Alihome" }, ...(await settle(tx, b, p, 0, now))], notify: released("admin") };
+      });
     },
 
     /**

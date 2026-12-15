@@ -5,6 +5,7 @@ import { bankAccounts, bookings, payments, users, walletEntries } from "../../db
 import { badRequest, conflict, HttpError, notFound, tooMany, unauthorized } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
 import type { BookingService } from "../bookings/service.js";
+import type { NotificationService } from "../notifications/service.js";
 import { commissionOn } from "./ledger.js";
 import type { Charge, Paystack } from "./paystack.js";
 
@@ -32,7 +33,7 @@ export type WalletTxDTO = {
 const mask = (n: string) => `•••• ${n.slice(-4)}`;
 const bankDTO = (a: typeof bankAccounts.$inferSelect) => ({ id: a.id, name: `${a.bankName} ${mask(a.accountNumber)}`, bank: a.bankName, holder: a.holder });
 
-export function createPaymentService(deps: Deps, paystack: Paystack) {
+export function createPaymentService(deps: Deps, paystack: Paystack, notes: NotificationService) {
   const { db, kv, cache, log } = deps;
   // Set after construction: bookings need the refund queue, and payments need bookings to mark them paid.
   let bookings_: BookingService | undefined;
@@ -110,6 +111,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack) {
           const state = body.event === "refund.processed" ? "processed" : "failed";
           const [p] = await db.update(payments).set({ refundState: state }).where(eq(payments.reference, ref)).returning({ id: payments.id });
           if (state === "failed" && p) log.error({ reference: ref }, "Paystack refund failed: needs the admin");
+          if (state === "failed" && p) notes.alertAdmins("A refund failed", `Paystack couldn't send the refund for ${ref}. The customer is still waiting for their money.`, "/admin/payments");
           break;
         }
         default:
@@ -147,6 +149,56 @@ export function createPaymentService(deps: Deps, paystack: Paystack) {
           log[last ? "error" : "warn"]({ err, reference: p.reference, attempt: p.refundAttempts }, last ? "Refund gave up: needs the admin" : "Refund failed, will retry");
         }
       }
+    },
+
+    /**
+     * Refunds that need a person: Paystack refused them (webhook), or the sweep gave up after MAX_REFUND_ATTEMPTS.
+     * Until one is handled the customer hasn't got their money back, so the admin desk shows them first.
+     */
+    async refundIssues() {
+      const rows = await db
+        .select({ p: payments, ref: bookings.ref, title: bookings.title, customer: users.name })
+        .from(payments)
+        .innerJoin(bookings, eq(bookings.id, payments.bookingId))
+        .innerJoin(users, eq(users.id, payments.customerId))
+        .where(or(eq(payments.refundState, "failed"), and(sql`${payments.refundState} in ('pending', 'sending')`, gte(payments.refundAttempts, MAX_REFUND_ATTEMPTS))))
+        .orderBy(desc(payments.settledAt))
+        .limit(100);
+      return rows.map(({ p, ref, title, customer }) => ({
+        id: p.id,
+        bookingId: p.bookingId,
+        bookingRef: ref,
+        title,
+        customer,
+        reference: p.reference,
+        amount: p.refunded ?? p.amount,
+        state: p.refundState === "failed" ? ("failed" as const) : ("gave_up" as const),
+        attempts: p.refundAttempts,
+        at: (p.settledAt ?? p.createdAt).toISOString(),
+      }));
+    },
+
+    /** The admin sends a stuck refund to Paystack again (after fixing the cause, or Paystack being down). */
+    async retryRefund(id: string) {
+      const [p] = await db
+        .update(payments)
+        .set({ refundState: "pending", refundAttempts: 0, refundTryAt: null })
+        .where(and(eq(payments.id, id), or(eq(payments.refundState, "failed"), and(sql`${payments.refundState} in ('pending', 'sending')`, gte(payments.refundAttempts, MAX_REFUND_ATTEMPTS)))))
+        .returning({ id: payments.id, reference: payments.reference });
+      if (!p) throw conflict("This refund isn't stuck.");
+      void this.flushRefunds().catch((err) => log.error({ err }, "Refund flush failed"));
+      return p;
+    },
+
+    /** The admin refunded it another way (from the Paystack dashboard, or by bank transfer): stop tracking it as stuck. */
+    async refundDoneByHand(id: string) {
+      const [p] = await db
+        .update(payments)
+        .set({ refundState: "manual" })
+        .where(and(eq(payments.id, id), or(eq(payments.refundState, "failed"), and(sql`${payments.refundState} in ('pending', 'sending')`, gte(payments.refundAttempts, MAX_REFUND_ATTEMPTS)))))
+        .returning({ id: payments.id, reference: payments.reference });
+      if (!p) throw conflict("This refund isn't stuck.");
+      return p;
     },
 
     /** Nigerian banks for the payout form. Changes rarely, so cached for a day. */
@@ -243,6 +295,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack) {
         return row!;
       });
       log.info({ provider: user.id, ref: entry.ref, amount: input.amount }, "Withdrawal requested");
+      notes.alertAdmins(`Withdrawal ${entry.ref}: ₦${input.amount.toLocaleString("en-NG")}`, `A provider asked to withdraw ₦${input.amount.toLocaleString("en-NG")} to ${bank.bankName}. Send the transfer, then mark it paid on the desk.`, "/admin/payments#withdrawals");
       return { id: entry.id, kind: entry.kind, title: entry.title, ref: entry.ref, amount: entry.amount, at: entry.createdAt.toISOString(), status: entry.status } satisfies WalletTxDTO;
     },
   };
