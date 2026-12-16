@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
+import { InboxLink } from "@/components/design/inbox-link";
 import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
 import { NotificationList } from "@/components/mobile/customer/private";
 import { useCategories } from "@/lib/live";
@@ -70,11 +71,11 @@ export function PHome() {
         <div className="top">
           <Logo scale={1.1} href="/provider" />
           <div className="acts">
-            <span className="chip" style={{ background: "#fff" }}><span className="badge b-navy">Provider</span></span>
             <Link href="/provider/notifications" className="bell" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
               <Ic n="bell" s={20} c="#0B1F3A" />
               {unread ? <i /> : null}
             </Link>
+            <InboxLink side="provider" />
           </div>
         </div>
         <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
@@ -83,6 +84,7 @@ export function PHome() {
             <h1 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{greet}, {p.name.split(" ")[0]}</h1>
             <p className="small" style={{ fontSize: 13 }}>{p.business} · {p.areas[0]}</p>
           </div>
+          <span className="badge b-navy" style={{ marginLeft: "auto", flex: "none" }}>Provider</span>
         </div>
       </div>
       <div className="m-body" style={{ paddingTop: 18 }}>

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Verified } from "@/components/design/glyphs";
 import { EvidencePhotos } from "@/components/design/dispute-card";
+import { ChatQuote, ServiceLinks, useProviderServices } from "@/components/design/chat-quote";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
@@ -42,6 +43,8 @@ export function Messages() {
   const msgs = db.messages.filter((m) => m.threadId === tId);
   const booking = db.bookings.find((b) => b.id === (params.get("booking") ?? thread?.bookingId));
   const typing = useTyping(tId, "provider");
+  const services = useProviderServices(activeId ?? "");
+  const from = params.get("service");
 
   useEffect(() => {
     if (thread?.unread.customer) readThread(tId, "customer");
@@ -122,7 +125,8 @@ export function Messages() {
             <h2 style={{ font: "700 16px/22px Plus Jakarta Sans", display: "flex", gap: 6, alignItems: "center" }}>{provider.name} <Verified s={16} /></h2>
             <div className="small" style={{ color: "#00A896" }}>{typing ? "typing…" : `Online${booking ? ` · ${booking.title}` : ""}`}</div>
           </div>
-          <Link href={`/services/${listing?.slug ?? "standard-home-cleaning"}`} className="cbtn" aria-label="Provider profile"><Ic n="more" s={18} c="#0B1F3A" /></Link>
+          <ChatQuote key={activeId} providerId={activeId} from={from} booking={booking} />
+          {listing ?? services[0] ? <Link href={`/services/${(listing ?? services[0]).slug}`} className="cbtn" aria-label="Provider profile" title="Provider profile"><Ic n="user" s={18} c="#0B1F3A" /></Link> : null}
         </div>
 
         <ChatWarning report={reportHref(booking?.id)} />
@@ -204,7 +208,18 @@ export function Messages() {
             <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>About {provider.name.split(" ")[0]}</b>
             <div className="kv" style={{ fontSize: 13 }}><span>Rating</span><b>{rate(provider.rating)} ★</b></div>
             <div className="kv" style={{ fontSize: 13 }}><span>Jobs done</span><b>{provider.jobs}</b></div>
-            <Link href="/services" className="btn p l pbtn" style={{ marginTop: "auto" }}><Ic n="send" s={18} c="#FFFFFF" />Request a quote</Link>
+            <div className="hr" />
+            {services.length ? (
+              <div>
+                <b style={{ font: "700 14px/20px Plus Jakarta Sans" }}>Request a quote for</b>
+                <div style={{ margin: "8px -10px 0" }}><ServiceLinks services={services} /></div>
+              </div>
+            ) : (
+              <>
+                <div className="note" role="status"><Ic n="info" s={18} c="#C98A00" /><span>{provider.name.split(" ")[0]} isn&apos;t taking new requests right now.</span></div>
+                <Link href="/services" className="btn o l">See other providers</Link>
+              </>
+            )}
           </>
         )}
       </aside>

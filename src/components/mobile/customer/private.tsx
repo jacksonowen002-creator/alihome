@@ -15,6 +15,7 @@ import { Star, Verified } from "@/components/design/glyphs";
 import { Ic, type IconName } from "@/components/design/ic";
 import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
 import { getListing, getProvider } from "@/lib/catalog";
+import { ChatQuote } from "@/components/design/chat-quote";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
 import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
 import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline, rate } from "@/lib/data/view";
@@ -245,6 +246,7 @@ export function MChat({ providerId }: { providerId: string }) {
   const { sendMessage, readThread, respondQuote, toast } = useActions();
   const p = getProvider(providerId);
   const tId = threadId(ME, providerId);
+  const params = useSearchParams();
   const { accept, busy: accepting, addressSheet } = useAcceptQuote();
   const [draft, setDraft] = useState("");
   const end = useRef<HTMLDivElement>(null);
@@ -278,6 +280,7 @@ export function MChat({ providerId }: { providerId: string }) {
           <h1 style={{ font: "700 16px/22px Plus Jakarta Sans", display: "flex", alignItems: "center", gap: 6 }}>{p.name}<Verified s={16} /></h1>
           <span className="small" style={{ color: "#00A896" }}>{typing ? "typing…" : booking ? `Online · ${booking.title}` : "Online"}</span>
         </div>
+        <ChatQuote providerId={providerId} from={params.get("service")} booking={booking} mobile />
         <ChatWarning report={reportHref(booking?.id)} />
       </header>
       <main id="main" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }} aria-live="polite">

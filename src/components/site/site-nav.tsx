@@ -8,6 +8,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Ic, type IconName } from "@/components/design/ic";
+import { InboxLink } from "@/components/design/inbox-link";
 import { LocationModal } from "@/components/site/location-modal";
 import { ME, useActions, useStore } from "@/lib/store";
 
@@ -45,7 +46,7 @@ function SearchBox() {
 const MENU: [string, string, IconName][] = [
   ["/account", "My account", "user"],
   ["/bookings", "My bookings", "calendar"],
-  ["/messages", "Messages", "chat"],
+  ["/messages", "Inbox", "chat"],
   ["/notifications", "Notifications", "bell"],
   ["/provider", "Provider app", "briefcase"],
 ];
@@ -153,9 +154,7 @@ export function SiteNav() {
               <Ic n="bell" s={20} c="#0B1F3A" />
               {unread ? <i /> : null}
             </Link>
-            <Link href="/messages" className="cbtn" aria-label="Messages">
-              <Ic n="chat" s={20} c="#0B1F3A" />
-            </Link>
+            <InboxLink side="customer" />
             <UserMenu name={me.name} avatar={me.avatar} />
           </>
         ) : (

@@ -6,7 +6,7 @@
  * `PRO`, the ids the screens look for; everyone else keeps their API id. Providers seen by a customer
  * take their catalog id from the listing, so names, photos and ratings come from the catalog as before.
  */
-import { applyLiveListings, getListing, getProvider, initialsAvatar, type LiveListing } from "@/lib/catalog";
+import { applyLiveListings, getListing, getProvider, initialsAvatar, registerLiveProvider, type LiveListing } from "@/lib/catalog";
 import { ME, PRO } from "@/lib/data/seed";
 import type { Address, Booking, Complaint, Customer, DB, Message, Notification, ProviderAccount, ProviderService, Settings, Thread, WalletTx } from "@/lib/data/types";
 import { threadId } from "@/lib/data/view";
@@ -74,6 +74,10 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
     provider ? api<{ listings: ServiceDTO[] }>("provider", "GET", "/v1/provider/listings").then((r) => r.listings) : [],
   ]);
 
+  // First, so services and providers that only exist in the API are known below.
+  const slugs = listings?.listings ?? null;
+  if (slugs) applyLiveListings(slugs);
+
   // API user id → the id the screens use.
   const provIds = new Map<string, string>();
   for (const b of [...(c?.bookings ?? []), ...(p?.bookings ?? [])]) {
@@ -89,7 +93,15 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
   }
   if (provider) provIds.set(provider.id, PRO);
   const cid = (id: string) => (customer && id === customer.id ? ME : id);
-  const pid = (id: string) => provIds.get(id) ?? PRO;
+  // A provider without a service in the list (paused, or just left) keeps their own name, never someone else's.
+  const pid = (id: string, person: Person) => {
+    const known = provIds.get(id);
+    if (known) return known;
+    const added = registerLiveProvider(person);
+    provIds.set(id, added);
+    apiProviderId.set(added, id);
+    return added;
+  };
 
   const customers = new Map<string, Customer>();
   if (customer) {
@@ -107,8 +119,8 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
     if (bookings.has(b.id)) continue;
     addPerson(b.customer, b.area, b.createdAt);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const { customer: _c, provider: _p, createdAt: _at, autoReleaseAt: _r, ...rest } = b;
-    bookings.set(b.id, { ...rest, customerId: cid(b.customerId), providerId: pid(b.providerId) });
+    const { customer: _c, provider: person, createdAt: _at, autoReleaseAt: _r, ...rest } = b;
+    bookings.set(b.id, { ...rest, customerId: cid(b.customerId), providerId: pid(b.providerId, person) });
   }
 
   // Threads: one per conversation, with each side's unread count.
@@ -121,7 +133,7 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
       if (!id) {
         const booking = t.bookingId ? bookings.get(t.bookingId) : undefined;
         const customerId = role === "customer" ? ME : cid(t.other.id);
-        const providerId = role === "provider" ? PRO : (booking?.providerId ?? pid(t.other.id));
+        const providerId = role === "provider" ? PRO : (booking?.providerId ?? pid(t.other.id, t.other));
         if (role === "provider") addPerson(t.other);
         id = threadId(customerId, providerId);
         threadFor.set(t.id, id);
@@ -149,8 +161,6 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
   const complaints = new Map<string, Complaint>();
   for (const x of [...(c?.complaints ?? []), ...(p?.complaints ?? [])]) if (!complaints.has(x.id)) complaints.set(x.id, x);
 
-  const slugs = listings?.listings ?? null;
-  if (slugs) applyLiveListings(slugs);
   const liveProviders = slugs ? [...new Set(slugs.map((l) => getListing(l.slug)?.providerId).filter((x): x is string => !!x))] : [PRO];
 
   return {

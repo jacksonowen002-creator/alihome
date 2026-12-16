@@ -139,10 +139,9 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
               id="otp"
               inputMode="numeric"
               autoComplete="one-time-code"
-              maxLength={6}
               value={code}
               autoFocus
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
               placeholder="••••••"
               style={{ letterSpacing: ".5em", font: "700 18px/24px Plus Jakarta Sans" }}
               aria-invalid={Boolean(errors.code)}

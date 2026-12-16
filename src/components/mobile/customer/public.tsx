@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Star, Verified } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
+import { InboxLink } from "@/components/design/inbox-link";
 import { Photo } from "@/components/design/photo";
 import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit";
 import { RegisteredBusiness } from "@/components/site/registered-business";
@@ -139,19 +140,22 @@ export function MHome() {
         <div className="top">
           <Logo scale={1.1} />
           <div className="acts">
-            <Link href="/location" className="chip" aria-label={`Location ${state.location}, change`}>
-              <span className="pinbg"><Ic n="pin" s={14} c="#00A896" /></span>
-              {state.location}
-              <Ic n="chevronDown" s={14} c="#6B7A90" />
-            </Link>
             <Link href={me ? "/notifications" : "/welcome?next=/notifications"} className="bell" aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}>
               <Ic n="bell" s={20} c="#0B1F3A" />
               {state.hydrated && me && unread ? <i /> : null}
             </Link>
+            <InboxLink side="customer" guest={!me} />
           </div>
         </div>
         <div>
-          <h1 className="hi">Hi, {me ? me.name.split(" ")[0] : "there"}</h1>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <h1 className="hi" style={{ minWidth: 0, overflowWrap: "anywhere" }}>Hi, {me ? me.name.split(" ")[0] : "there"}</h1>
+            <Link href="/location" className="chip" style={{ flex: "none" }} aria-label={`Location ${state.location}, change`}>
+              <span className="pinbg"><Ic n="pin" s={14} c="#00A896" /></span>
+              {state.location}
+              <Ic n="chevronDown" s={14} c="#6B7A90" />
+            </Link>
+          </div>
           <p className="sub">What does your home need today?</p>
         </div>
         <form
@@ -534,7 +538,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
       label={l.title}
       bottom={
         <div className="row2">
-          <Link href={`/messages?with=${p.id}`} className="cbtn" style={{ width: 52, height: 52 }} aria-label={`Chat with ${p.name}`}><Ic n="chat" s={20} c="#0B1F3A" /></Link>
+          <Link href={`/messages?with=${p.id}&service=${l.slug}`} className="cbtn" style={{ width: 52, height: 52 }} aria-label={`Chat with ${p.name}`}><Ic n="chat" s={20} c="#0B1F3A" /></Link>
           {paused ? (
             <Link href="/services" className="btn o l pbtn" style={{ flex: 1 }}>See other providers</Link>
           ) : (
@@ -592,7 +596,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
             <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{p.name}</b>
             <div className="small">ID verified · Since {p.since}</div>
           </div>
-          <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}`} />
+          <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}&service=${l.slug}`} />
         </div>
         <section>
           <h2 className="m-label">Areas served</h2>

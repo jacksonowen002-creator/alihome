@@ -1,9 +1,10 @@
 /**
- * Company registration shown on the home page. Fill in the real details from the CAC certificate.
- * Until then the section says the number and certificate are coming soon. Never put a made-up number here.
+ * Company registration shown on the home page, exactly as on the CAC certificate of incorporation (12 December 2026).
+ * Never put a made-up number here; anything left empty shows as coming soon.
  */
 export const COMPANY = {
-  rc: "", // registration number exactly as on the certificate, e.g. "RC 1234567"
-  certificate: "", // image in public/, e.g. "/design/cac-certificate.jpg"
+  name: "Alihome Nexora Limited",
+  rc: "10067175",
+  certificate: "/design/cac-certificate.jpg", // image in public/
   cacLogo: "", // official CAC logo file in public/ (optional; a neutral icon is used without it)
 };

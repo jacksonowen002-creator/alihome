@@ -156,7 +156,7 @@ export function DetailActions({ slug, providerId, first }: { slug: string; provi
           Request a quote
         </Link>
       )}
-      <Link href={`/messages?with=${providerId}`} className="btn o  " style={{ height: 46 }}>
+      <Link href={`/messages?with=${providerId}&service=${slug}`} className="btn o  " style={{ height: 46 }}>
         <Ic n="chat" s={18} c="#0B1F3A" />
         Chat with {first}
       </Link>

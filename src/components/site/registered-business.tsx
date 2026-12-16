@@ -5,14 +5,14 @@ import { COMPANY } from "@/lib/company";
 
 /** CAC registration strip under the home banner (web and mobile). Details come from lib/company.ts. */
 export function RegisteredBusiness() {
-  const { rc, certificate, cacLogo } = COMPANY;
+  const { name, rc, certificate, cacLogo } = COMPANY;
   return (
     <section className="cac" aria-labelledby="cac-h">
       <div className="cac-a">
         <Verified s={40} />
         <div>
           <h2 id="cac-h">A registered and trusted business</h2>
-          <p>Alihome is a registered Nigerian business with the Corporate Affairs Commission (CAC).</p>
+          <p>Alihome is run by {name}, a company registered in Nigeria with the Corporate Affairs Commission (CAC).</p>
         </div>
       </div>
       <div className="cac-b">
@@ -23,7 +23,7 @@ export function RegisteredBusiness() {
         </div>
       </div>
       {certificate ? (
-        <a className="cac-c" href={certificate} target="_blank" rel="noopener noreferrer">
+        <a className="cac-c" href={certificate} target="_blank" rel="noopener noreferrer" aria-label="View certificate (opens in a new tab)">
           <Photo src={certificate} alt="" className="cac-doc" sizes="64px" />
           <span className="btn o" style={{ height: 42 }}>View certificate</span>
         </a>

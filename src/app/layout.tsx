@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { DeviceProvider } from "@/components/device";
+import { MessageBanner } from "@/components/design/message-banner";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import "./globals.css";
 import "@/styles/design.css";
@@ -62,7 +63,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body>
         <StoreProvider>
-          <DeviceProvider initialMobile={isMobile}>{children}</DeviceProvider>
+          <DeviceProvider initialMobile={isMobile}>{children}<MessageBanner /></DeviceProvider>
           <ServiceWorkerRegister />
         </StoreProvider>
       </body>

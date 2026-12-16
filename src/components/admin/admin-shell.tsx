@@ -244,10 +244,10 @@ function LoginForm() {
   }
 
   return (
-    <main className="adm" style={{ minHeight: "100vh", height: "auto", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg,#0B1F3A 0%,#12395B 60%,#0E5A5A 100%)" }}>
+    <main className="adm" style={{ width: "100%", padding: 16, minHeight: "100vh", height: "auto", alignItems: "center", justifyContent: "center", background: "linear-gradient(135deg,#0B1F3A 0%,#12395B 60%,#0E5A5A 100%)" }}>
       <form
         className="wcard"
-        style={{ width: 440, padding: 40, display: "flex", flexDirection: "column", gap: 18, boxShadow: "0 30px 80px rgba(0,0,0,.3)" }}
+        style={{ width: "100%", maxWidth: 440, padding: "40px clamp(20px, 6vw, 40px)", display: "flex", flexDirection: "column", gap: 18, boxShadow: "0 30px 80px rgba(0,0,0,.3)" }}
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
@@ -259,15 +259,16 @@ function LoginForm() {
           <h1 className="h2" style={{ fontSize: 24 }}>{step === "code" ? "Check your email" : "Admin desk"}</h1>
           <p className="p" style={{ marginTop: 4 }}>{step === "code" ? `We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes.` : "Sign in to manage providers, bookings, payments and complaints."}</p>
         </div>
+        {/* The keys make the code box a new element, so it takes the cursor when it appears */}
         {step === "email" ? (
-          <div>
+          <div key="email">
             <label className="lbl" htmlFor="ad-email">Staff email</label>
             <div className={`inp ${err ? "err" : ""}`}><Ic n="mail" s={18} c="#6B7A90" /><input id="ad-email" type="email" autoComplete="username" autoFocus={LIVE} value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} placeholder="you@alihome.ng" /></div>
           </div>
         ) : (
-          <div>
+          <div key="code">
             <label className="lbl" htmlFor="ad-code">Code</label>
-            <div className={`inp ${err ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} placeholder="••••••" style={{ letterSpacing: ".4em", fontWeight: 700 }} /></div>
+            <div className={`inp ${err ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-code" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }} placeholder="••••••" style={{ letterSpacing: ".4em", fontWeight: 700 }} /></div>
           </div>
         )}
         {LIVE ? null : (

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Ic, type IconName } from "@/components/design/ic";
+import { InboxLink } from "@/components/design/inbox-link";
 import { Photo } from "@/components/design/photo";
 import { useIsMobile } from "@/components/device";
 import { WebPage } from "@/components/site/web-page";
@@ -117,6 +118,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
             <Ic n="bell" s={20} c="#0B1F3A" />
             {state.hydrated && notes ? <i /> : null}
           </Link>
+          <InboxLink side="provider" />
           <Link href="/provider/profile" style={{ display: "flex", gap: 10, alignItems: "center", padding: "4px 14px 4px 4px", border: "1px solid #E6EBF1", borderRadius: 999 }} aria-label={`Profile: ${p.name}, ${p.business}`}>
             <Photo src={p.avatar} alt="" className="avs" style={{ width: 36, height: 36 }} sizes="36px" />
             <div>

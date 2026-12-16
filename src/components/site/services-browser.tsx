@@ -252,7 +252,7 @@ export function ServicesBrowser() {
                         </div>
                       </div>
                       <div style={{ display: "flex", gap: 8 }}>
-                        <Link href={`/messages?with=${p.id}`} className="btn o" style={{ height: 40, flex: "none", width: 44, padding: 0 }} aria-label={`Chat with ${p.name}`}>
+                        <Link href={`/messages?with=${p.id}&service=${l.slug}`} className="btn o" style={{ height: 40, flex: "none", width: 44, padding: 0 }} aria-label={`Chat with ${p.name}`}>
                           <Ic n="chat" s={16} c="#0B1F3A" />
                         </Link>
                         <Link href={`/quote?service=${l.slug}`} className="btn s" style={{ height: 40, flex: 1 }}>

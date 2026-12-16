@@ -236,7 +236,7 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
         <div>
           <label className="lbl" htmlFor="pl-code">Verification code</label>
           <div className={`inp ${err ? "err" : ""}`}>
-            <input id="pl-code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} placeholder="••••••" style={{ letterSpacing: ".5em", fontWeight: 700 }} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} />
+            <input id="pl-code" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} placeholder="••••••" style={{ letterSpacing: ".5em", fontWeight: 700 }} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }} />
           </div>
           <div className="small" style={{ marginTop: 8, display: "flex", justifyContent: "space-between", gap: 12 }}>
             {seconds > 0 ? <span>Resend code in 0:{String(seconds).padStart(2, "0")}</span> : <button type="button" disabled={busy} style={{ color: "#00A896", fontWeight: 600 }} onClick={async () => { if (await send()) { setCode(""); toast("A new code is on its way"); } }}>Resend code</button>}
