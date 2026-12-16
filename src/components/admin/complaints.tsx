@@ -21,6 +21,9 @@ const STATUS: Record<Complaint["status"], [string, string]> = {
   resolved: ["Resolved", "b-gray"],
 };
 
+/** Reviews shown at first, and added by each "Show more". */
+const REVIEWS_STEP = 8;
+
 /** Admin complaints, refunds & review moderation (frame A06) on shared data. */
 export function AdminComplaints() {
   const q = useAdminSearch();
@@ -35,6 +38,7 @@ export function AdminComplaints() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [refund, setRefund] = useState<string | null>(null);
   const [reviewFilter, setReviewFilter] = useState<"all" | "flagged" | "hidden">("all");
+  const [reviewCount, setReviewCount] = useState(REVIEWS_STEP);
 
   const booking = (id: string) => db.bookings.find((b) => b.id === id);
   const who = (bookingId: string) => {
@@ -119,12 +123,12 @@ export function AdminComplaints() {
               <h3 id="rv-h">Reviews moderation</h3>
               <div style={{ display: "flex", gap: 6 }}>
                 {(["all", "flagged", "hidden"] as const).map((f) => (
-                  <button key={f} type="button" className={`fchip ${reviewFilter === f ? "a" : ""}`} style={{ height: 30, padding: "0 12px" }} onClick={() => setReviewFilter(f)}>{f[0].toUpperCase() + f.slice(1)}</button>
+                  <button key={f} type="button" className={`fchip ${reviewFilter === f ? "a" : ""}`} style={{ height: 30, padding: "0 12px" }} onClick={() => { setReviewFilter(f); setReviewCount(REVIEWS_STEP); }}>{f[0].toUpperCase() + f.slice(1)}</button>
                 ))}
               </div>
             </div>
             {reviews.length === 0 ? <p className="small" style={{ padding: "12px 0" }}>No reviews in this list.</p> : null}
-            {reviews.slice(0, 8).map((b) => {
+            {reviews.slice(0, reviewCount).map((b) => {
               const r = b.review!;
               const cu = customerOf(db, b);
               return (
@@ -149,6 +153,7 @@ export function AdminComplaints() {
                 </div>
               );
             })}
+            {reviews.length > reviewCount ? <button type="button" className="sbtn o" style={{ marginTop: 14 }} onClick={() => setReviewCount((n) => n + REVIEWS_STEP)}>Show more ({reviews.length - reviewCount} left)</button> : null}
           </section>
         </div>
 

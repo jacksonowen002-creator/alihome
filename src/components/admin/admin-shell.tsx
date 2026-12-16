@@ -10,10 +10,12 @@ import type { AdminOverview } from "@/lib/api/admin";
 import type { DB } from "@/lib/data/types";
 import { toCsv } from "@/lib/csv";
 import { fmtAgo, naira } from "@/lib/data/view";
-import { useActions, useRequireAdmin } from "@/lib/store";
+import { useStore, useActions, useRequireAdmin } from "@/lib/store";
 import { useAdminActions, useAdminDb, useAdminName, useAdminOverview, useAdminSync } from "@/lib/admin-store";
 import { initialsAvatar } from "@/lib/catalog";
+import { armSound, chime } from "@/lib/sound";
 import { ApiError, LIVE, requestCode, verifyCode } from "@/lib/api/client";
+import { codeSentTo, forgetCodeSent, haveCodeHint, rememberCodeSent, tooSoon } from "@/lib/api/code-step";
 
 type CountKey = "providers" | "withdrawals" | "complaints" | "reviews" | "services" | "support" | "flagged";
 type Item = { href: string; label: string; icon: IconName; count?: CountKey };
@@ -39,7 +41,7 @@ const GROUPS: { title: string; items: Item[] }[] = [
       { href: "/admin/complaints", label: "Complaints", icon: "flag", count: "complaints" },
       { href: "/admin/complaints#reviews", label: "Reviews", icon: "starO", count: "reviews" },
       { href: "/admin/support", label: "Support", icon: "chat", count: "support" },
-      { href: "/admin/flagged", label: "Flagged messages", icon: "alert" },
+      { href: "/admin/chats", label: "Chat monitoring", icon: "eye", count: "flagged" },
     ],
   },
   { title: "MARKETING", items: [{ href: "/admin/locations#banners", label: "Promo banners", icon: "image" }, { href: "/admin/announcements", label: "Announcements", icon: "megaphone" }] },
@@ -65,6 +67,7 @@ export function adminQueue(db: DB, ov?: AdminOverview | null) {
     ...db.complaints.filter((c) => c.status === "open").map((c) => ({ icon: "flag" as IconName, text: `Complaint ${c.ref ?? c.id}: ${c.reason}`, sub: c.bookingId, href: `/admin/complaints?id=${c.id}`, at: c.at })),
     ...(services ? [{ icon: "sparkles" as IconName, text: `${services} service${services > 1 ? "s" : ""} to review`, sub: "Providers are waiting to go live", href: "/admin/services", at: now }] : []),
     ...(support ? [{ icon: "chat" as IconName, text: `${support} open support message${support > 1 ? "s" : ""}`, sub: "From customers, providers and visitors", href: "/admin/support", at: now }] : []),
+    ...(flagged ? [{ icon: "eye" as IconName, text: `${flagged} chat message${flagged > 1 ? "s" : ""} to check`, sub: "Contact details or paying outside Alihome", href: "/admin/chats", at: now }] : []),
     ...(ov?.stuck ?? []).map((b) => ({ icon: "alert" as IconName, text: `Job ${b.ref} looks stuck`, sub: b.title, href: `/admin/bookings?id=${b.id}`, at: b.since })),
     ...(ov?.refunds ?? []).map((r) => ({ icon: "alert" as IconName, text: `Refund ${naira(r.amount)} failed`, sub: r.customer, href: "/admin/payments", at: r.at })),
   ].sort((a, b) => b.at.localeCompare(a.at));
@@ -92,7 +95,21 @@ function Bell() {
   const db = useAdminDb();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { items } = adminQueue(db, useAdminOverview());
+  const ov = useAdminOverview();
+  const { items } = adminQueue(db, ov);
+  const { toast } = useStore();
+  // Something new to decide while the desk is open: say it, with the chime.
+  const known = useRef<Set<string> | null>(null);
+  useEffect(() => armSound(), []);
+  useEffect(() => {
+    if (LIVE && !ov) return;
+    const now = items.map((n) => `${n.href} ${n.text}`);
+    const news = known.current ? items.filter((n) => !known.current!.has(`${n.href} ${n.text}`)) : [];
+    known.current = new Set([...(known.current ?? []), ...now]);
+    if (!news.length) return;
+    toast(news.length > 1 ? `${news.length} new things need your attention` : news[0]!.text);
+    chime(now.join());
+  }, [items, ov, toast]);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
@@ -201,6 +218,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
  * Demo: any @alihome.ng email and a password of 6+ characters.
  */
 function LoginForm() {
+  const { state } = useStore();
   const { adminSignIn, toast } = useActions();
   const router = useRouter();
   const params = useSearchParams();
@@ -211,6 +229,18 @@ function LoginForm() {
   const [step, setStep] = useState<"email" | "code">("email");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (state.hydrated && state.adminSignedIn) router.replace(next);
+  }, [state.hydrated, state.adminSignedIn, router, next]);
+
+  // Back from the inbox (or after a reload): straight to the code box.
+  useEffect(() => {
+    const sent = codeSentTo("admin")?.email;
+    if (!sent) return;
+    setEmail(sent);
+    setStep("code");
+  }, []);
 
   async function submit() {
     const mail = email.trim().toLowerCase();
@@ -226,16 +256,24 @@ function LoginForm() {
     try {
       if (step === "email") {
         await requestCode({ email: mail }, "admin");
+        rememberCodeSent("admin", { email: mail });
+        setCode("");
         setStep("code");
         setErr("");
         return;
       }
       if (!/^\d{6}$/.test(code)) return setErr("Enter the 6-digit code from your email.");
       const user = await verifyCode({ email: mail }, "admin", code);
+      forgetCodeSent("admin");
       adminSignIn();
       toast(`Welcome back, ${user.name.split(" ")[0]}`);
       router.push(next);
     } catch (x) {
+      if (step === "email" && tooSoon(x)) {
+        rememberCodeSent("admin", { email: mail });
+        setStep("code");
+        return setErr(haveCodeHint(x));
+      }
       if (x instanceof ApiError && (x.code === "code_expired" || x.code === "code_locked")) setCode("");
       setErr(x instanceof ApiError ? x.message : "That didn't work. Try again.");
     } finally {
@@ -280,7 +318,7 @@ function LoginForm() {
         {err ? <p className="err-text" role="alert" style={{ marginTop: -8 }}>{err}</p> : null}
         <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>{busy ? "Please wait…" : LIVE && step === "email" ? "Send code" : "Sign in"}</button>
         {LIVE ? (
-          step === "code" ? <button type="button" className="small" style={{ textAlign: "center", color: "#00877A", fontWeight: 600 }} onClick={() => { setStep("email"); setCode(""); setErr(""); }}>Use a different email or resend</button> : null
+          step === "code" ? <button type="button" className="small" style={{ textAlign: "center", color: "#00877A", fontWeight: 600 }} onClick={() => { forgetCodeSent("admin"); setStep("email"); setCode(""); setErr(""); }}>Use a different email or resend</button> : null
         ) : (
           <p className="small" style={{ textAlign: "center" }}>Demo: any password with 6+ characters.</p>
         )}

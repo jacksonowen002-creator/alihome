@@ -6,13 +6,15 @@ import { useEffect, useRef, useState } from "react";
 import { GoogleMark } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
+import { codeSentTo, forgetCodeSent, haveCodeHint, rememberCodeSent, tooSoon } from "@/lib/api/code-step";
 import { useActions, useStore } from "@/lib/store";
 
 type Mode = "phone" | "email";
 
 /** Only internal paths are allowed as a post-login destination. */
-function safeNext(next: string | null) {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/services";
+/** Where to go after signing in: the page they came from, or else their dashboard (on a phone that is the home screen). */
+function safeNext(next: string | null, mobile: boolean) {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : mobile ? "/" : "/bookings";
 }
 
 export function AuthForm({ mobile = false }: { mobile?: boolean }) {
@@ -21,7 +23,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const W = mobile ? "100%" : 440;
   const router = useRouter();
   const params = useSearchParams();
-  const next = safeNext(params.get("next"));
+  const next = safeNext(params.get("next"), mobile);
 
   // Live: email first (SMS codes start once the SMS account is ready; the demo numbers work by phone).
   const [mode, setMode] = useState<Mode>(LIVE ? "email" : "phone");
@@ -39,8 +41,14 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const codeRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (state.hydrated && state.signedIn) router.replace(next);
-  }, [state.hydrated, state.signedIn, router, next]);
+    if (!state.hydrated) return;
+    if (state.signedIn) router.replace(next);
+    else if (LIVE && state.providerSignedIn) {
+      // Sent here from a customer page: say why it didn't open.
+      if (params.get("next")) toast("You're logged in as a provider. Log out to use a customer account.");
+      router.replace("/provider");
+    }
+  }, [state.hydrated, state.signedIn, state.providerSignedIn, router, next, params, toast]);
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -51,14 +59,31 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const digits = phone.replace(/\D/g, "");
   const target = (): Target => (mode === "phone" ? { phone: `0${digits}` } : { email: email.trim() });
 
+  // Back from the inbox (or after a reload): straight to the code box.
+  useEffect(() => {
+    const sent = codeSentTo("customer");
+    if (!sent) return;
+    if (sent.email) setEmail(sent.email);
+    else if (sent.phone) setPhone(sent.phone.replace(/^0/, "").replace(/^(\d{3})(\d{3})/, "$1 $2 "));
+    setMode(sent.email ? "email" : "phone");
+    setStep("code");
+  }, []);
+
   /** Live: asks the API to send a code. Returns false (with the reason shown) if it couldn't. */
   async function send() {
     if (!LIVE) return true;
     setBusy(true);
     try {
       await requestCode(target(), "customer");
+      rememberCodeSent("customer", target());
       return true;
     } catch (e) {
+      if (step === "details" && tooSoon(e)) {
+        rememberCodeSent("customer", target());
+        setStep("code");
+        setErrors({ code: haveCodeHint(e) });
+        return false;
+      }
       setErrors({ contact: e instanceof ApiError ? e.message : "Couldn't send the code. Try again." });
       return false;
     } finally {
@@ -97,6 +122,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   }
 
   function finish(user: { name?: string; phone?: string; email?: string } = { name: name.trim() || undefined, phone: digits ? `+234 ${phone}` : undefined, email: email.trim() || undefined }) {
+    forgetCodeSent("customer");
     signIn(user);
     toast(`Welcome${user.name ? `, ${user.name.split(" ")[0]}` : " back"}`);
     router.push(next);
@@ -121,7 +147,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
           finish();
         }}
       >
-        <button type="button" className="btn g" style={{ alignSelf: "flex-start", padding: 0, height: 24 }} onClick={() => setStep("details")}>
+        <button type="button" className="btn g" style={{ alignSelf: "flex-start", padding: 0, height: 24 }} onClick={() => { forgetCodeSent("customer"); setErrors({}); setCode(""); setStep("details"); }}>
           <Ic n="arrowLeft" s={18} c="#00A896" />
           Back
         </button>

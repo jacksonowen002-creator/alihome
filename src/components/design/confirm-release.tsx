@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ActButton } from "@/components/design/act-button";
 import { Ic } from "@/components/design/ic";
 import { getProvider } from "@/lib/catalog";
 import type { Booking } from "@/lib/data/types";
@@ -9,7 +10,7 @@ import { useActions } from "@/lib/store";
 
 /** "Confirm job completed" in two steps, because it releases the held money and can't be undone. */
 export function ConfirmRelease({ b, onDone }: { b: Booking; onDone: () => void }) {
-  const { confirmCompletion, toast } = useActions();
+  const { confirmCompletion } = useActions();
   const [sure, setSure] = useState(false);
   const name = getProvider(b.providerId).name.split(" ")[0];
   const amount = naira(b.payment?.amount ?? 0);
@@ -26,7 +27,7 @@ export function ConfirmRelease({ b, onDone }: { b: Booking; onDone: () => void }
       <p className="small" style={{ fontSize: 13, textAlign: "center" }}>Happy with the work? This releases {amount} and can&apos;t be undone.</p>
       <div style={{ display: "flex", gap: 10 }}>
         <button type="button" className="btn o l" style={{ flex: 1 }} onClick={() => setSure(false)}>Not yet</button>
-        <button type="button" className="btn p l pbtn" style={{ flex: 1.6 }} autoFocus onClick={() => { confirmCompletion(b.id); toast(`${amount} released for ${name}. Thank you!`); onDone(); }}>Yes, release</button>
+        <ActButton className="btn p l pbtn" style={{ flex: 1.6 }} autoFocus act={() => confirmCompletion(b.id)} done={`${amount} released for ${name}. Thank you!`} then={onDone}>Yes, release</ActButton>
       </div>
     </div>
   );

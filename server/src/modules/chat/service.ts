@@ -1,7 +1,7 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { DB } from "../../db/client.js";
 import type { Deps } from "../../deps.js";
-import { CONTACT } from "../../lib/contact.js";
+import { inspect, SERIOUS, splitPhone, type FlagReason } from "../../lib/contact.js";
 import { messages, threads, users } from "../../db/schema.js";
 import { badRequest, forbidden, notFound, tooMany } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
@@ -27,7 +27,8 @@ const SEND_WINDOW = 10;
 export type Exec = DB | Parameters<Parameters<DB["transaction"]>[0]>[0];
 
 export function createChatService(deps: Deps) {
-  const { db, kv, realtime, files } = deps;
+  const { db, kv, realtime, files, push, log } = deps;
+  const REASON_TEXT: Record<FlagReason, string> = { phone: "phone number", email: "email", bank: "bank account", pay_outside: "paying outside Alihome", other_app: "moving to another app", link: "link" };
 
   type Members = { customerId: string; providerId: string };
   /** Who is in a thread. The pair never changes, so it is cached. */
@@ -60,7 +61,41 @@ export function createChatService(deps: Deps) {
     at: m.createdAt.toISOString(),
   });
 
-  return {
+  /** The reasons to flag a message, including a phone number sent in pieces over the last ten minutes. */
+  async function reasonsFor(senderId: string, threadId: string, text: string): Promise<FlagReason[]> {
+    const found = inspect(text);
+    if (found.length || !/^[\d\s.,+-]{1,14}$/.test(text)) return found;
+    const before = await db
+      .select({ body: messages.body })
+      .from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.senderId, senderId), eq(messages.kind, "text"), gt(messages.createdAt, new Date(Date.now() - 600_000))))
+      .orderBy(desc(messages.createdAt))
+      .limit(10);
+    const parts = [text];
+    for (const b of before) {
+      if (!/^[\d\s.,+-]{1,14}$/.test(b.body ?? "")) break;
+      parts.unshift(b.body!);
+      if (splitPhone(parts)) return ["phone"];
+    }
+    return found;
+  }
+
+  /** After a message is saved: a push to the other person's devices, and a note to the admins when it is serious. */
+  async function afterSend(t: Members & { other: string }, senderId: string, side: "customer" | "provider", threadId: string, reasons: FlagReason[]) {
+    const people = await db.select({ id: users.id, name: users.name }).from(users).where(sql`${users.id} in (${t.customerId}, ${t.providerId})`);
+    const name = (id: string) => people.find((p) => p.id === id)?.name ?? "Someone";
+    // One buzz per conversation every 30 seconds. The text stays out of it: lock screens are public.
+    if ((await kv.incr(`rl:push:${t.other}:${threadId}`, 30)) === 1) {
+      const href = side === "customer" ? `/provider/messages?with=${t.customerId}` : "/messages";
+      push.toUsers([{ userId: t.other, message: { title: name(senderId), body: "Sent you a message on Alihome", href, tag: `chat:${threadId}` } }]);
+    }
+    const serious = reasons.filter((r) => SERIOUS.includes(r));
+    if (serious.length) await service.onSerious(`${name(t.customerId)} and ${name(t.providerId)}`, serious.map((r) => REASON_TEXT[r]).join(", "), threadId);
+  }
+
+  const service = {
+    /** Set at start-up: tells the admins about a chat that looks like money leaving Alihome. */
+    onSerious: (async () => undefined) as (names: string, reasons: string, threadId: string) => Promise<unknown>,
     participant,
 
     /**
@@ -78,7 +113,8 @@ export function createChatService(deps: Deps) {
      * Not rate-limited (the booking routes are); text that looks like contact details is still flagged. Call `announce` after commit.
      */
     async insertAs(exec: Exec, t: Members & { id: string }, senderId: string, v: { kind: "text" | "image" | "quote" | "system"; body?: string; attachmentUrl?: string; bookingId?: string }, at = new Date()) {
-      const [row] = await exec.insert(messages).values({ threadId: t.id, senderId, kind: v.kind, body: v.body, flagged: v.kind === "text" && !!v.body && CONTACT.test(v.body), attachmentUrl: v.attachmentUrl, bookingId: v.bookingId, createdAt: at }).returning();
+      const reasons = v.kind === "text" ? inspect(v.body ?? "") : [];
+      const [row] = await exec.insert(messages).values({ threadId: t.id, senderId, kind: v.kind, body: v.body, flagged: reasons.length > 0, flagReasons: reasons, attachmentUrl: v.attachmentUrl, bookingId: v.bookingId, createdAt: at }).returning();
       const side = senderId === t.customerId ? { lastMessageAt: at, customerReadAt: at } : { lastMessageAt: at, providerReadAt: at };
       await exec.update(threads).set(side).where(eq(threads.id, t.id));
       return toDTO(row!, t);
@@ -169,10 +205,11 @@ export function createChatService(deps: Deps) {
       if ((await kv.incr(`rl:msg:${user.id}`, SEND_WINDOW)) > SEND_LIMIT) throw tooMany("You're sending messages too fast. Slow down a little.", SEND_WINDOW);
       if (input.photo) await files.claim(user.id, [input.photo]);
 
+      const reasons = text ? await reasonsFor(user.id, threadId, text) : [];
       const now = new Date();
       const [row] = await db
         .insert(messages)
-        .values({ threadId, senderId: user.id, ...(input.photo ? { kind: "image" as const, attachmentUrl: input.photo } : { kind: "text" as const, body: text }), clientId: input.clientId, flagged: CONTACT.test(text), createdAt: now })
+        .values({ threadId, senderId: user.id, ...(input.photo ? { kind: "image" as const, attachmentUrl: input.photo } : { kind: "text" as const, body: text }), clientId: input.clientId, flagged: reasons.length > 0, flagReasons: reasons, createdAt: now })
         .onConflictDoNothing({ target: [messages.senderId, messages.clientId] })
         .returning();
       if (!row) {
@@ -184,6 +221,7 @@ export function createChatService(deps: Deps) {
       await db.update(threads).set(t.side === "customer" ? { lastMessageAt: now, customerReadAt: now } : { lastMessageAt: now, providerReadAt: now }).where(eq(threads.id, threadId));
       const dto = toDTO(row, t);
       realtime.toUsers([t.customerId, t.providerId], "message:new", dto);
+      void afterSend(t, user.id, t.side, threadId, reasons).catch((err) => log.error({ err }, "After-message work failed"));
       return dto;
     },
 
@@ -222,6 +260,74 @@ export function createChatService(deps: Deps) {
       const rows = await db.select().from(messages).where(eq(messages.threadId, t.id)).orderBy(desc(messages.createdAt)).limit(limit);
       return rows.reverse().map((m) => toDTO(m, t));
     },
+
+    /**
+     * Conversations for the admin's chat monitoring. open: flagged messages nobody has looked at, newest first.
+     * all: every conversation. `q` searches the two names. `flags` per person counts their flagged messages everywhere.
+     */
+    async adminThreads(o: { open: boolean; q?: string; limit?: number }) {
+      const like = o.q ? `%${o.q.replace(/[\\%_]/g, "\\$&")}%` : null;
+      const rows = await db.execute<{
+        id: string; customer_id: string; provider_id: string; customer: string; provider: string; c_avatar: string | null; p_avatar: string | null; c_status: string; p_status: string;
+        c_flags: number; p_flags: number; last_at: Date | null; last_body: string | null; last_kind: string | null; total: number; open: number; flagged: number; reasons: string[] | null; bookings: number;
+      }>(sql`
+        select t.id, t.customer_id, t.provider_id, c.name as customer, p.name as provider, c.avatar_url as c_avatar, p.avatar_url as p_avatar, c.status as c_status, p.status as p_status,
+               (select count(*)::int from messages m where m.sender_id = c.id and m.flagged) as c_flags,
+               (select count(*)::int from messages m where m.sender_id = p.id and m.flagged) as p_flags,
+               t.last_message_at as last_at, lm.body as last_body, lm.kind as last_kind,
+               s.total, s.open, s.flagged, s.reasons,
+               (select count(*)::int from bookings b where b.customer_id = c.id and b.provider_id = p.id) as bookings
+        from threads t
+        join users c on c.id = t.customer_id
+        join users p on p.id = t.provider_id
+        left join lateral (select body, kind from messages m where m.thread_id = t.id order by m.created_at desc limit 1) lm on true
+        cross join lateral (
+          select count(*)::int as total, (count(*) filter (where m.flagged))::int as flagged, (count(*) filter (where m.flagged and m.reviewed_at is null))::int as open,
+                 max(m.created_at) filter (where m.flagged and m.reviewed_at is null) as open_at,
+                 (select array_agg(distinct r) from messages x, unnest(case when x.flag_reasons = '{}' then '{contact}' else x.flag_reasons end) r where x.thread_id = t.id and x.flagged ${o.open ? sql`and x.reviewed_at is null` : sql``}) as reasons
+          from messages m where m.thread_id = t.id) s
+        where s.total > 0 ${o.open ? sql`and s.open > 0` : sql``} ${like ? sql`and (c.name ilike ${like} or p.name ilike ${like})` : sql``}
+        order by ${o.open ? sql`s.open_at` : sql`t.last_message_at`} desc nulls last
+        limit ${o.limit ?? 100}`);
+      return rows.rows.map((r) => ({
+        id: r.id,
+        customer: { id: r.customer_id, name: r.customer, avatarUrl: r.c_avatar, status: r.c_status, flags: r.c_flags },
+        provider: { id: r.provider_id, name: r.provider, avatarUrl: r.p_avatar, status: r.p_status, flags: r.p_flags },
+        lastAt: r.last_at ? new Date(r.last_at).toISOString() : null,
+        last: r.last_kind === "image" ? "Photo" : r.last_kind === "quote" ? "Official quotation" : (r.last_body ?? ""),
+        total: r.total,
+        open: r.open,
+        flagged: r.flagged,
+        reasons: r.reasons ?? [],
+        serious: (r.reasons ?? []).some((x) => (SERIOUS as readonly string[]).includes(x)),
+        bookings: r.bookings,
+      }));
+    },
+
+    /** One whole conversation for the admin, oldest first, with why messages were flagged and what was decided. */
+    async adminThread(id: string, limit = 500) {
+      const t = await db.query.threads.findFirst({ where: eq(threads.id, id) });
+      if (!t) throw notFound("Conversation not found");
+      const people = await db.select({ id: users.id, name: users.name }).from(users).where(sql`${users.id} in (${t.customerId}, ${t.providerId})`);
+      const rows = await db.select().from(messages).where(eq(messages.threadId, id)).orderBy(desc(messages.createdAt)).limit(limit);
+      return {
+        id: t.id,
+        customer: { id: t.customerId, name: people.find((p) => p.id === t.customerId)?.name ?? "" },
+        provider: { id: t.providerId, name: people.find((p) => p.id === t.providerId)?.name ?? "" },
+        messages: rows.reverse().map((m) => ({ ...toDTO(m, t), ...(m.flagged ? { flag: { reasons: m.flagReasons.length ? m.flagReasons : ["contact"], outcome: m.reviewOutcome, reviewedAt: m.reviewedAt?.toISOString() ?? null } } : {}) })),
+      };
+    },
+
+    /** Closes the open flags of a conversation (all, or one person's). Returns how many, and who sent them. */
+    async reviewFlags(exec: Exec, adminId: string, threadId: string, outcome: "ok" | "warned", senderId?: string) {
+      const rows = await exec
+        .update(messages)
+        .set({ reviewedAt: new Date(), reviewedBy: adminId, reviewOutcome: outcome })
+        .where(and(eq(messages.threadId, threadId), eq(messages.flagged, true), isNull(messages.reviewedAt), senderId ? eq(messages.senderId, senderId) : undefined))
+        .returning({ id: messages.id });
+      return rows.length;
+    },
   };
+  return service;
 }
 export type ChatService = ReturnType<typeof createChatService>;

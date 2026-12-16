@@ -18,7 +18,7 @@ export function RemindPay({ b, large = false }: { b: Booking; large?: boolean })
       className={`btn ${large ? "l " : ""}${sent ? "dis" : large ? "p pbtn" : "o"}`}
       style={large ? undefined : { height: 38 }}
       disabled={sent}
-      onClick={() => { remindPayment(b.id); toast(`${customerOf(db, b).name.split(" ")[0]} was asked to ${due ? "pay in Alihome" : "confirm the job"}`); }}
+      onClick={async () => { if (await remindPayment(b.id)) toast(`${customerOf(db, b).name.split(" ")[0]} was asked to ${due ? "pay in Alihome" : "confirm the job"}`); }}
     >
       {sent ? "Reminder sent" : due ? "Ask for payment" : "Ask to confirm"}
     </button>

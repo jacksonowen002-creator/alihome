@@ -50,3 +50,54 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+
+/* Push: shown when Alihome isn't in front of the person (the open page has its own banner). Safari takes the
+   permission away from sites that receive a push without showing it, so there it is always shown. */
+self.addEventListener("push", (event) => {
+  let m = {};
+  try {
+    m = event.data.json();
+  } catch {
+    /* an empty or unreadable push still has to show something */
+  }
+  const safari = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Android/.test(self.navigator.userAgent);
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((open) => {
+      if (!safari && open.some((c) => c.visibilityState === "visible" && c.focused)) return;
+      return self.registration.showNotification(m.title || "Alihome", {
+        body: m.body || "You have a new notification",
+        icon: "/brand/icon-192.png",
+        badge: "/brand/icon-192.png",
+        tag: m.tag || "alihome",
+        renotify: true,
+        data: { href: m.href },
+      });
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  // Only ever a page of this site.
+  let url = new URL("/", self.location.origin);
+  try {
+    const u = new URL(event.notification.data?.href || "/", self.location.origin);
+    if (u.origin === self.location.origin) url = u;
+  } catch {
+    /* home page */
+  }
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (open) => {
+      for (const c of open) {
+        try {
+          await c.focus();
+          if (c.url !== url.href) await c.navigate(url.href);
+          return;
+        } catch {
+          /* a page this worker doesn't control yet: try the next, or open a new one */
+        }
+      }
+      await self.clients.openWindow(url.href);
+    }),
+  );
+});

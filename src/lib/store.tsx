@@ -9,7 +9,7 @@ import { onMessageEvent, onTypingEvent, setTypingSocket } from "@/lib/typing";
 import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
 import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
 import { autoReleaseAt, fmtDayTime, naira, threadId } from "@/lib/data/view";
-import { LIVE, accessToken, onSession, refresh, sessionUser, type Role } from "@/lib/api/client";
+import { LIVE, accessToken, onSession, refresh, sessionUser, type Role, signOut } from "@/lib/api/client";
 import type { AdminLive } from "@/lib/api/admin";
 import { createLiveActions } from "@/lib/api/actions";
 import { loadLive, type LiveSlice } from "@/lib/api/sync";
@@ -292,9 +292,16 @@ function useLiveSync(hydrated: boolean, signedIn: boolean, providerSignedIn: boo
   // After storage is read: bring back the sessions the flags say we had, then load.
   useEffect(() => {
     if (!LIVE || !hydrated) return;
+    // Left over from when both could be signed in at once: keep the one for the page that is open.
+    if (flags.current.signedIn && flags.current.providerSignedIn) {
+      const drop: AppRole = window.location.pathname.startsWith("/provider") ? "customer" : "provider";
+      flags.current = { signedIn: drop !== "customer", providerSignedIn: drop !== "provider" };
+      dispatch({ type: "set", patch: flags.current });
+      void signOut(drop).catch(() => undefined);
+    }
     const want = ROLES.filter((r) => (r === "customer" ? flags.current.signedIn : flags.current.providerSignedIn) && !sessionUser(r));
     void Promise.all(want.map((r) => refresh(r).catch(() => null))).then(() => sync());
-  }, [hydrated, sync]);
+  }, [hydrated, sync, dispatch]);
 
   // Poll every 20 seconds while the tab is visible, and right away when it comes back.
   useEffect(() => {
@@ -613,7 +620,7 @@ export function useActions() {
           if (accept) notify(db, "customer", { kind: "payment", title: "Pay to book your job", body: `Pay ${naira(b.quotation.amount)} for ${b.title}. Alihome holds it until you confirm the job is done.`, href: `/checkout?booking=${b.id}` });
           if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: accept ? `${custName(db, b)} accepted your quote` : `${custName(db, b)} declined your quote`, body: accept ? `${b.title} · ${naira(b.quotation.amount)} · waiting for payment` : `${b.title} · ${naira(b.quotation.amount)}`, href: accept ? "/provider/jobs?tab=pay" : `/provider/requests?id=${b.id}` });
         }),
-      confirmCompletion: (id: string) =>
+      confirmCompletion: async (id: string): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           if (b.payment?.status !== "held" || !move(b, "completed")) return;
@@ -626,8 +633,11 @@ export function useActions() {
           b.events.push({ type: "confirmed", at: iso() });
           settle(db, b, 0);
           notifyCustomer(db, b, { kind: "payment", title: "Payment released", body: `You confirmed ${b.title}. ${naira(b.payment.amount)} was released for ${getProvider(b.providerId).name}.`, href: `/bookings/${b.id}` });
-        }),
-      pay: (id: string, method: "card" | "transfer" | "ussd") =>
+        });
+        return true;
+      },
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
+      pay: (id: string, method: "card" | "transfer" | "ussd", _receipt?: string): void | Promise<boolean> =>
         run((db) => {
           const b = bk(db, id);
           const amount = b.quotation!.amount;
@@ -640,14 +650,16 @@ export function useActions() {
             notify(db, "provider", { kind: "payment", title: `${custName(db, b)} paid, job booked`, body: `${b.title} · ${naira(amount)} is held by Alihome and released when the customer confirms, or ${AUTO_RELEASE_DAYS} days after you mark the job done.`, href: "/provider/jobs" });
           }
         }),
-      review: (id: string, r: Omit<Review, "at">) =>
+      review: async (id: string, r: Omit<Review, "at">): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           b.review = { ...r, at: iso() };
           b.events.push({ type: "reviewed", at: iso() });
           if (b.providerId === PRO) notify(db, "provider", { kind: "review", title: `New ${r.stars}-star review`, body: `${custName(db, b)}: “${r.text.slice(0, 80)}”`, href: "/provider" });
-        }),
-      cancel: (id: string, reason: string) =>
+        });
+        return true;
+      },
+      cancel: async (id: string, reason: string): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           if (!move(b, "cancelled")) return;
@@ -656,7 +668,9 @@ export function useActions() {
           if (b.quotation?.status === "pending") b.quotation.status = "declined";
           settle(db, b, b.payment?.amount ?? 0);
           if (b.providerId === PRO) notify(db, "provider", { kind: "booking", title: `${custName(db, b)} cancelled a booking`, body: `${b.title} · ${reason}`, href: "/provider/jobs" });
-        }),
+        });
+        return true;
+      },
       /** The provider can't do the job after all. A paid booking is refunded in full. */
       cancelJob: async (id: string, reason: string): Promise<boolean> => {
         run((db) => {
@@ -828,21 +842,25 @@ export function useActions() {
         });
         return true;
       },
-      declineRequest: (id: string) =>
+      declineRequest: async (id: string): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           if (!move(b, "declined")) return;
           b.events.push({ type: "declined", at: iso(), note: "Provider unavailable" });
           notifyCustomer(db, b, { kind: "booking", title: "Emeka can't take this job", body: `${b.title} · try another verified provider.`, href: "/services" });
-        }),
-      startJob: (id: string) =>
+        });
+        return true;
+      },
+      startJob: async (id: string): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           if (!move(b, "in_progress")) return;
           b.events.push({ type: "on_the_way", at: iso() }, { type: "started", at: iso() });
           notifyCustomer(db, b, { kind: "booking", title: "Job started", body: `Emeka started your ${b.title}.`, href: `/bookings/${b.id}` });
-        }),
-      markDone: (id: string) =>
+        });
+        return true;
+      },
+      markDone: async (id: string): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           if (b.status !== "in_progress" || b.providerDoneAt) return;
@@ -850,9 +868,11 @@ export function useActions() {
           b.providerDoneAt = iso();
           b.events.push({ type: "provider_done", at: iso() });
           notifyCustomer(db, b, { kind: "booking", title: "Emeka marked the job done", body: `Check the work. Confirm to release ${naira(b.quotation!.amount)}, or open a dispute by ${fmtDayTime(autoReleaseAt(b)!)}. After that it is released automatically.`, href: `/bookings/${b.id}` });
-        }),
+        });
+        return true;
+      },
       /** Provider asks the customer to pay (quote accepted) or to confirm (job marked done). One reminder per booking every 24 hours. */
-      remindPayment: (id: string) =>
+      remindPayment: async (id: string): Promise<boolean> => {
         run((db) => {
           const b = bk(db, id);
           const due = b.status === "awaiting_payment";
@@ -861,7 +881,9 @@ export function useActions() {
           b.payRemindedAt = iso();
           post(db, ensureThread(db, b.customerId, b.providerId, b.id).id, "provider", { text: due ? ASK_TO_PAY : ASK_TO_CONFIRM });
           notifyCustomer(db, b, { kind: "payment", title: due ? "Payment reminder" : "Confirm your job", body: due ? `Pay ${naira(b.quotation!.amount)} in Alihome to book ${b.title}. Never pay in cash.` : `${b.title} is marked done. Confirm it, or open a dispute if you're not happy.`, href: due ? `/checkout?booking=${b.id}` : `/bookings/${b.id}` });
-        }),
+        });
+        return true;
+      },
       /** Admin: settle the provider's oldest pending withdrawal (approve-and-pay or reject). */
       settleWithdrawal: (status: "paid" | "rejected") =>
         run((db) => {
@@ -995,14 +1017,16 @@ export function useActions() {
         });
         return true;
       },
-      withdraw: (amount: number, bankId: string) =>
+      withdraw: async (amount: number, bankId: string): Promise<boolean> => {
         run((db) => {
           const bank = db.provider.bank.find((x) => x.id === bankId)!;
           const id = `WD-0${200 + db.provider.wallet.filter((t) => t.kind === "withdrawal").length}`;
           db.provider.wallet.unshift({ id, kind: "withdrawal", title: `To ${bank.name}`, ref: id, amount: -amount, at: iso(), status: "pending" });
           log(db, `Withdrawal request ${id} from ${db.provider.name}: ${naira(amount)}`);
           notify(db, "provider", { kind: "payout", title: "Withdrawal under review", body: `${naira(amount)} to ${bank.name} is waiting for admin approval.`, href: "/provider/payouts" });
-        }),
+        });
+        return true;
+      },
     };
     if (!LIVE) return demo;
     // Live mode: these go to the API; everything else (admin desk, profile edits) still runs on demo data.

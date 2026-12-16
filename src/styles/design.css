@@ -546,3 +546,15 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 @keyframes banner-in { from { opacity: 0; transform: translateY(-12px); } }
 @media (max-width: 899px) { .msg-banner { inset: calc(env(safe-area-inset-top) + 8px) 12px auto 12px; width: auto; } }
 @media (prefers-reduced-motion: reduce) { .msg-banner { animation: none; } }
+
+/* ---- Push offer above the notification list ---- */
+.push-offer { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: #E6F6F4; font: 500 14px/20px 'Plus Jakarta Sans'; color: #0B1F3A; }
+.push-offer .x { flex: none; width: 32px; height: 32px; }
+
+/* A short question before something that can't be undone (native <dialog>) */
+.ask{width:min(420px,calc(100vw - 32px));margin:auto;border:0;border-radius:20px;padding:24px;background:#fff;color:#0B1F3A;text-align:left;white-space:normal;box-shadow:0 30px 80px rgba(11,31,58,.3);overscroll-behavior:contain}
+.ask::backdrop{background:rgba(11,31,58,.45);overflow:hidden;overscroll-behavior:contain}
+.ask h1{font:700 18px/24px Plus Jakarta Sans;margin:0}
+.ask p{font:400 14px/21px Plus Jakarta Sans;color:#5B6B82;margin:8px 0 20px;overflow-wrap:anywhere}
+.ask-b{display:flex;gap:10px}
+.ask-b .btn{flex:1;height:46px}

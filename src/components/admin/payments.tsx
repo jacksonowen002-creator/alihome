@@ -12,6 +12,9 @@ import { LIVE } from "@/lib/mode";
 type Row = { id: string; ref?: string; name: string; avatar?: string; bank: string; account?: { bank: string; number: string; holder: string }; amount: number; status: "pending" | "approved" | "paid" | "rejected"; at: string };
 
 /** Admin payments & withdrawals (frame A04): verified Paystack payments and the payout queue. */
+/** Exact below a million: "₦0.01M" says nothing about a first month's commission. */
+const compact = (n: number) => (n >= 1e6 ? `₦${(n / 1e6).toFixed(2)}M` : naira(n));
+
 export function AdminPayments() {
   const q = useAdminSearch();
   const db = useAdminDb();
@@ -40,10 +43,10 @@ export function AdminPayments() {
   const pendingTotal = queue.reduce((s, w) => s + w.amount, 0);
 
   const stats: { label: string; value: string; sub: string; icon: IconName; bg: string; fg: string }[] = [
-    { label: "Verified payments", value: `₦${(gmv / 1e6).toFixed(1)}M`, sub: `Latest ${paid.length} listed below`, icon: "card", bg: "#EAF1FC", fg: "#2D6CDF" },
+    { label: "Verified payments", value: compact(gmv), sub: `Latest ${paid.length} listed below`, icon: "card", bg: "#EAF1FC", fg: "#2D6CDF" },
     { label: "Held by Alihome", value: naira(held.reduce((s, b) => s + b.payment!.amount, 0)), sub: `${held.length} job${held.length === 1 ? "" : "s"} not confirmed yet`, icon: "lock", bg: "#FFF4D6", fg: "#C98A00" },
-    { label: "Commission (10%)", value: `₦${(commission / 1e6).toFixed(2)}M`, sub: "Kept by Alihome", icon: "trend", bg: "#FFF4D6", fg: "#C98A00" },
-    { label: "Released (90%)", value: `₦${(toProviders / 1e6).toFixed(1)}M`, sub: "Provider wallets", icon: "wallet", bg: "#E6F6F4", fg: "#00A896" },
+    { label: "Commission (10%)", value: compact(commission), sub: "Kept by Alihome", icon: "trend", bg: "#FFF4D6", fg: "#C98A00" },
+    { label: "Released (90%)", value: compact(toProviders), sub: "Provider wallets", icon: "wallet", bg: "#E6F6F4", fg: "#00A896" },
     { label: "Withdrawals pending", value: naira(pendingTotal), sub: `${queue.length} request${queue.length === 1 ? "" : "s"}`, icon: "clock", bg: "#FDECEC", fg: "#D13438" },
   ];
 

@@ -48,7 +48,8 @@ const MENU: [string, string, IconName][] = [
   ["/bookings", "My bookings", "calendar"],
   ["/messages", "Inbox", "chat"],
   ["/notifications", "Notifications", "bell"],
-  ["/provider", "Provider app", "briefcase"],
+  // Demo only: live, a browser is signed in to one account at a time.
+  ...(LIVE ? [] : [["/provider", "Provider app", "briefcase"] as [string, string, IconName]]),
 ];
 
 function UserMenu({ name, avatar }: { name: string; avatar?: string }) {
@@ -122,12 +123,13 @@ export function SiteNav() {
   const pathname = usePathname();
   const router = useRouter();
   const me = state.hydrated && state.signedIn ? state.db.customers.find((c) => c.id === ME) : null;
+  const provider = LIVE && state.hydrated && state.providerSignedIn;
   const unread = state.db.notifications.filter((n) => n.audience === "customer" && !n.read).length;
   const [locOpen, setLocOpen] = useState(pathname === "/location");
 
   return (
     <header className="wnav">
-      <Logo scale={1.1} />
+      <Logo scale={1.1} href={LIVE && me ? "/bookings" : provider ? "/provider" : "/"} />
       <button type="button" className="chip" onClick={() => setLocOpen(true)} aria-label={`Location: ${state.location}. Change location`}>
         <Ic n="pin" s={16} c="#00A896" />
         {state.location}
@@ -157,6 +159,10 @@ export function SiteNav() {
             <InboxLink side="customer" />
             <UserMenu name={me.name} avatar={me.avatar} />
           </>
+        ) : provider ? (
+          <Link href="/provider" className="btn p pbtn" style={{ height: 44 }}>
+            My dashboard
+          </Link>
         ) : (
           <>
             <Link href="/welcome" className="btn o" style={{ height: 44 }}>
@@ -172,7 +178,7 @@ export function SiteNav() {
         <LocationModal
           onClose={() => {
             setLocOpen(false);
-            if (pathname === "/location") router.replace("/");
+            if (pathname === "/location") router.replace(me ? "/services" : "/");
           }}
         />
       ) : null}

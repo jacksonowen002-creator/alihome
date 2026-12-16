@@ -1,5 +1,7 @@
 "use client";
 
+import { ActButton } from "@/components/design/act-button";
+import { DeviceNotifySettings, PushOffer } from "@/components/design/notify-settings";
 import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
 import { RescheduleCard } from "@/components/design/job-changes";
 import { TypingBubble } from "@/components/design/typing-bubble";
@@ -21,6 +23,7 @@ import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
 import { CUSTOMER_STATUS, PAYMENT_STATUS, autoReleaseAt, bookingNo, canDispute, cancelNote, coverOf, fmtAgo, fmtClock, fmtDay, fmtDayTime, fmtShort, fmtTime, fmtWhen, isActive, joinDateTime, naira, paymentLine, quoteExpiresIn, threadId, timeline, rate } from "@/lib/data/view";
 import { EVIDENCE_MAX, EVIDENCE_PX, readFiles, readImages } from "@/lib/files";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, OFF_PLATFORM_REASON, REFUND_RULE, reportHref } from "@/lib/policy";
+import { ReceiptEmail, goodEmail, needsReceiptEmail } from "@/components/site/receipt-email";
 import { FirstAddress } from "@/components/site/first-address";
 import { LIVE } from "@/lib/api/client";
 import { useAcceptQuote } from "@/components/site/accept-quote";
@@ -616,13 +619,16 @@ export function MBooking({ id }: { id: string }) {
 /* ================= C12 Payment ================= */
 
 export function MPayment({ id }: { id: string }) {
-  const { db, ready } = useCustomer();
+  const { me, db, ready } = useCustomer();
   const { pay, toast } = useActions();
   const [method, setMethod] = useState<"card" | "transfer" | "ussd">("card");
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [bad, setBad] = useState(false);
   const returning = usePaystackReturn();
   if (!ready || returning) return <MLoading />;
-  const b = db.bookings.find((x) => x.id === id && x.customerId === ME) ?? db.bookings.find((x) => x.customerId === ME && x.status === "awaiting_payment");
+  // A link to one booking never opens another one's payment.
+  const b = db.bookings.find((x) => x.customerId === ME && (id ? x.id === id : x.status === "awaiting_payment"));
   if (!b || !b.quotation) return <NotFound what="payment" />;
   const p = getProvider(b.providerId);
   const paid = Boolean(b.payment);
@@ -642,9 +648,10 @@ export function MPayment({ id }: { id: string }) {
             disabled={busy}
             aria-busy={busy}
             onClick={() => {
+              if (needsReceiptEmail(me?.email) && !goodEmail(email)) return setBad(true);
               setBusy(true);
-              // Live: the API starts the Paystack payment and the page goes to Paystack.
-              if (LIVE) return void Promise.resolve(pay(b.id, method)).finally(() => setBusy(false));
+              // Live: the API starts the Paystack payment and the page goes to Paystack (the button frees itself again for people who come back).
+              if (LIVE) return void Promise.resolve(pay(b.id, method, email)).then((went) => void setTimeout(() => setBusy(false), went ? 6000 : 0));
               setTimeout(() => {
                 pay(b.id, method);
                 setBusy(false);
@@ -697,6 +704,7 @@ export function MPayment({ id }: { id: string }) {
               </div>
             </div>
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
+            {needsReceiptEmail(me?.email) ? <ReceiptEmail value={email} onChange={(v) => { setEmail(v); setBad(false); }} error={bad} /> : null}
             <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by Paystack. {REFUND_RULE}</span></div>
           </>
         ) : null}
@@ -712,7 +720,7 @@ const WORDS = ["", "Poor", "Fair", "Good", "Great", "Excellent!"];
 
 export function MReview({ id }: { id: string }) {
   const { db, ready } = useCustomer();
-  const { review, toast } = useActions();
+  const { review } = useActions();
   const router = useRouter();
   const [stars, setStars] = useState(5);
   const [tags, setTags] = useState<string[]>(["On time", "Very thorough", "Left it spotless"]);
@@ -736,17 +744,9 @@ export function MReview({ id }: { id: string }) {
     <MScreen
       label="Rate your service"
       bottom={
-        <button
-          type="button"
-          className="btn p l pbtn"
-          onClick={() => {
-            review(b.id, { stars, tags, text: text.trim() || `${WORDS[stars]} service from ${first}.`, photos });
-            toast(`Thanks! Your review helps others choose ${first}.`);
-            router.push(`/bookings/${b.id}`);
-          }}
-        >
+        <ActButton className="btn p l pbtn" act={() => review(b.id, { stars, tags, text: text.trim() || `${WORDS[stars].replace("!", "")} service from ${first}.`, photos })} done={`Thanks! Your review helps others choose ${first}.`} then={() => router.push(`/bookings/${b.id}`)}>
           Submit review
-        </button>
+        </ActButton>
       }
     >
       <AppBar title="Rate your service" back={`/bookings/${b.id}`} end={<Link href="/bookings" className="txt">Later</Link>} />
@@ -812,6 +812,7 @@ export function MHelp() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [pick, setPick] = useState(false);
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   if (!ready) return <MLoading />;
 
@@ -825,7 +826,15 @@ export function MHelp() {
   const dispute = Boolean(b && tab === "complaint" && canDispute(b) && reason !== OFF_PLATFORM_REASON);
 
   const submit = async () => {
-    if (!b) return;
+    if (!b || busy) return;
+    setBusy(true);
+    try {
+      await send(b);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const send = async (b: Booking) => {
     if (tab === "complaint") {
       if (details.trim().length < 10) return setErr("Tell us what happened so we can help quickly.");
       const id = await complain({ bookingId: b.id, reason, details: details.trim(), photos, want: dispute ? want : undefined });
@@ -838,7 +847,7 @@ export function MHelp() {
       setDetails("");
       setPhotos([]);
     } else {
-      cancel(b.id, cReason);
+      if (!(await cancel(b.id, cReason))) return;
       toast(`${b.ref ?? b.id} cancelled. ${b.payment ? `${naira(b.payment.amount)} will be refunded.` : "Nothing was charged."}`);
       router.push("/bookings?tab=cancelled");
     }
@@ -849,7 +858,7 @@ export function MHelp() {
       label="Get help"
       bottom={
         b ? (
-          <button type="button" className="btn l" style={{ background: tab === "cancel" ? "#D13438" : "#0B1F3A", color: "#fff" }} onClick={submit}>
+          <button type="button" className="btn l" style={{ background: tab === "cancel" ? "#D13438" : "#0B1F3A", color: "#fff" }} disabled={busy} onClick={submit}>
             {tab === "cancel" ? "Cancel booking" : dispute ? "Open dispute" : "Submit complaint"}
           </button>
         ) : undefined
@@ -1010,6 +1019,7 @@ export function NotificationList({ audience, tabs }: { audience: "customer" | "p
           ))}
           <button type="button" style={{ marginLeft: "auto", font: "600 13px/18px Plus Jakarta Sans", color: unread ? "#00A896" : "#98A4B5" }} disabled={!unread} onClick={() => readAll(audience)}>Mark all read</button>
         </div>
+        <PushOffer role={audience} />
         {list.length === 0 ? <Empty icon="bell" title="You're all caught up" body="Quotations, booking updates and offers show up here." /> : null}
         {group("Today", today)}
         {group("Earlier", earlier)}
@@ -1083,6 +1093,7 @@ export function MProfile() {
           </div>
         </section>
         <section id="notifications" className="m-card" style={{ padding: "6px 16px" }} aria-label="Notification settings">
+          <DeviceNotifySettings role="customer" />
           {([["email", "Booking updates by email"], ["offers", "Offers and promotions"]] as const).map(([k, l]) => (
             <label key={k} className="kv" style={{ padding: "12px 0", cursor: "pointer", fontSize: 14 }}>
               <b style={{ fontWeight: 600 }}>{l}</b>
@@ -1094,7 +1105,7 @@ export function MProfile() {
         <div className="m-card m-list" style={{ overflow: "hidden" }}>
           <Row icon="home" title="Saved addresses" sub={db.addresses.length === 1 ? "1 address" : `${db.addresses.length} addresses`} onClick={() => setList(true)} />
           <Row icon="card" title="Payment history" sub="Paystack receipts" href="/bookings?tab=completed" />
-          <Row icon="bell" title="Notifications" sub="In-app and email" href="/notifications" />
+          <Row icon="bell" title="Notifications" sub="In-app, push and email" href="/notifications" />
           <Row icon="map" title="My state" sub={`${state.location} · ${state.area}`} href="/location?next=/account" />
           <Row icon="flag" title="Help & complaints" sub="Report a problem with a booking" href="/help" />
           <Row icon="chat" title="Contact support" href="/support" />

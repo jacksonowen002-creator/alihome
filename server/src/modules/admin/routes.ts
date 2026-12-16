@@ -9,6 +9,7 @@ import { evidence } from "../feedback/routes.js";
 import type { FeedbackService } from "../feedback/service.js";
 import type { PaymentService } from "../payments/service.js";
 import type { ListingService } from "../listings/service.js";
+import type { NotificationService } from "../notifications/service.js";
 import type { SupportService } from "../support/service.js";
 import type { AdminService } from "./service.js";
 
@@ -57,8 +58,8 @@ const settingsBody = z.object({
  * The admin desk API (milestone 5). Every route needs an admin session (email code sign-in, short session).
  * Lists return everything the desk filters on (it is small for now); changes are recorded in the admin log.
  */
-export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: AdminService; bookings: BookingService; feedback: FeedbackService; chat: ChatService; payments: PaymentService; listings: ListingService; support: SupportService }) {
-  const { admin, bookings, feedback, chat, payments, listings, support } = s;
+export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: AdminService; bookings: BookingService; feedback: FeedbackService; chat: ChatService; payments: PaymentService; listings: ListingService; support: SupportService; notes: NotificationService }) {
+  const { admin, bookings, feedback, chat, payments, listings, support, notes } = s;
   const me = (req: FastifyRequest) => requireUser(req, "admin");
 
   // Public: the provider application form, and the site settings the desk edits.
@@ -180,6 +181,35 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
     return noStore(reply).send({ ok: true });
   });
   app.get("/v1/admin/flagged-messages", async (req, reply) => (me(req), noStore(reply).send({ messages: await chat.flagged(100) })));
+
+  // Chat monitoring. Opening someone's conversation is written to the admin log (once an hour per admin and chat).
+  app.get("/v1/admin/chats", async (req, reply) => {
+    me(req);
+    const q = parse(z.object({ view: z.enum(["open", "all"]).default("open"), q: z.string().trim().max(80).optional() }), req.query);
+    return noStore(reply).send({ chats: await chat.adminThreads({ open: q.view === "open", q: q.q || undefined }) });
+  });
+  app.get("/v1/admin/chats/:id", async (req, reply) => {
+    const a = me(req);
+    const c = await chat.adminThread(parse(id, req.params).id);
+    if ((await deps.kv.incr(`chat-view:${a.id}:${c.id}`, 3600)) === 1) await admin.record(deps.db, a, "chat.view", c.id, `${await admin.adminName(a)} read the chat between ${c.customer.name} and ${c.provider.name}`);
+    return noStore(reply).send({ chat: c });
+  });
+  app.post("/v1/admin/chats/:id/review", async (req, reply) => {
+    const a = me(req);
+    const b = parse(z.object({ outcome: z.enum(["ok", "warned"]), who: z.enum(["customer", "provider"]).optional(), note: z.string().trim().max(250).optional() }).refine((v) => v.outcome === "ok" || v.who, "Choose who to warn"), req.body);
+    const c = await chat.adminThread(parse(id, req.params).id);
+    const who = await admin.adminName(a);
+    const person = b.outcome === "warned" ? c[b.who!] : null;
+    const sent = await deps.db.transaction(async (tx) => {
+      await chat.reviewFlags(tx, a.id, c.id, b.outcome, person?.id);
+      await admin.record(tx, a, `chat.${b.outcome}`, c.id, person ? `${who} warned ${b.who} ${person.name} about a chat${b.note ? `: ${b.note}` : ""}` : `${who} checked the chat between ${c.customer.name} and ${c.provider.name}: no problem`);
+      return person
+        ? notes.insert(tx, [{ userId: person.id, kind: "complaint", title: "A reminder from Alihome", body: b.note || "Keep contact details and payments inside Alihome. Payments made outside are not protected, and accounts that ask for them can be suspended.", href: b.who === "provider" ? "/provider/messages" : "/messages" }])
+        : [];
+    });
+    notes.emit(sent);
+    return noStore(reply).send({ ok: true });
+  });
 
   // Services: new ones wait here; live ones can be taken down.
   app.get("/v1/admin/listings", async (req, reply) => (me(req), noStore(reply).send({ listings: await listings.adminList() })));

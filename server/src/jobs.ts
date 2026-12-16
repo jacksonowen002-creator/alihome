@@ -29,8 +29,8 @@ export function createHousekeeping({ db, files, log }: Deps) {
 
 /**
  * Background sweep, once a minute: releases held money 3 days after a job was marked done, retries refunds
- * Paystack hasn't accepted yet, closes requests nobody finished, reminds providers about disputes and emails people
- * about unread messages; housekeeping once an hour. Each piece re-checks its rows under a lock, so it is safe to
+ * Paystack hasn't accepted yet, closes requests nobody finished, reminds people about jobs, quotes, payments and disputes, and emails
+ * them about unread messages; housekeeping once an hour. Each piece re-checks its rows under a lock, so it is safe to
  * run twice or on several servers at once. One piece failing doesn't stop the others.
  */
 export function startJobs(deps: Deps, s: { bookings: BookingService; payments: PaymentService; feedback: FeedbackService; notes: NotificationService; housekeeping: () => Promise<void> }) {
@@ -54,6 +54,7 @@ export function startJobs(deps: Deps, s: { bookings: BookingService; payments: P
     await step("Sent queued refunds", () => s.payments.flushRefunds());
     await step("Closed stale requests", () => s.bookings.expireStale());
     await step("Reminded providers about disputes", () => s.feedback.remindDisputes());
+    await step("Sent booking reminders", () => s.bookings.remindDue());
     await step("Emailed unread messages", () => s.notes.nudgeUnread());
     if (Date.now() - cleaned > 3_600_000) {
       cleaned = Date.now();

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
+import { ReceiptEmail, goodEmail, needsReceiptEmail } from "@/components/site/receipt-email";
 import { getProvider } from "@/lib/catalog";
 import { PAYMENT_STATUS, fmtShort, fmtTime, naira } from "@/lib/data/view";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, REFUND_RULE, reportHref } from "@/lib/policy";
@@ -25,11 +26,15 @@ export function Checkout() {
   const params = useSearchParams();
   const [method, setMethod] = useState<"card" | "transfer" | "ussd">("card");
   const [busy, setBusy] = useState(false);
+  const [email, setEmail] = useState("");
+  const [bad, setBad] = useState(false);
   const returning = usePaystackReturn();
   if (!state.hydrated || !me || returning) return <div style={{ height: 700 }} />;
 
   const mine = state.db.bookings.filter((b) => b.customerId === ME);
-  const b = mine.find((x) => x.id === params.get("booking")) ?? mine.find((x) => x.status === "awaiting_payment");
+  // A link to one booking never opens another one's payment.
+  const asked = params.get("booking");
+  const b = asked ? mine.find((x) => x.id === asked) : mine.find((x) => x.status === "awaiting_payment");
   if (!b || !b.quotation || (b.status !== "awaiting_payment" && !b.payment)) {
     return (
       <div style={{ display: "flex", justifyContent: "center", paddingTop: 96, paddingBottom: 96 }}>
@@ -111,15 +116,17 @@ export function Checkout() {
                 </div>
                 <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
                 <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by Paystack. {REFUND_RULE}</span></div>
+                {needsReceiptEmail(me.email) ? <ReceiptEmail value={email} onChange={(v) => { setEmail(v); setBad(false); }} error={bad} /> : null}
                 <button
                   type="button"
                   className="btn p l pbtn"
                   disabled={busy}
                   aria-busy={busy}
                   onClick={() => {
+                    if (needsReceiptEmail(me.email) && !goodEmail(email)) return setBad(true);
                     setBusy(true);
-                    // Live: the API starts the Paystack payment and the page goes to Paystack.
-                    if (LIVE) return void Promise.resolve(pay(b.id, method)).finally(() => setBusy(false));
+                    // Live: the API starts the Paystack payment and the page goes to Paystack (the button frees itself again for people who come back).
+                    if (LIVE) return void Promise.resolve(pay(b.id, method, email)).then((went) => void setTimeout(() => setBusy(false), went ? 6000 : 0));
                     setTimeout(() => {
                       pay(b.id, method);
                       setBusy(false);

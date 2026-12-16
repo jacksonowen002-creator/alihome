@@ -17,19 +17,24 @@ export function Payouts() {
   const [picked, setBank] = useState<string | null>(null);
   const bank = picked && p.bank.some((b) => b.id === picked) ? picked : (p.bank[0]?.id ?? "");
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const w = walletSummary(state.db);
   const tx = p.wallet.filter((t) => t.ref !== "OPENING" && (filter === "all" || t.kind === filter));
   const value = Number(amount.replace(/\D/g, "")) || 0;
   const commissionMonth = p.wallet.filter((t) => t.kind === "earning" && t.commission && new Date(t.at).getMonth() === new Date().getMonth()).reduce((s, t) => s + (t.commission ?? 0), 0);
 
-  function request(e: React.FormEvent) {
+  async function request(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     if (value < 5000) return setErr("The minimum withdrawal is ₦5,000.");
     if (value > w.available) return setErr(`You can withdraw up to ${naira(w.available)}.`);
     if (!bank) return setErr("Add a bank account first.");
     setErr("");
-    withdraw(value, bank);
+    setBusy(true);
+    const sent = await withdraw(value, bank);
+    setBusy(false);
+    if (!sent) return;
     setAmount("");
     toast(`Withdrawal of ${naira(value)} sent for admin approval`);
   }
@@ -105,7 +110,7 @@ export function Payouts() {
             <label className="lbl" htmlFor="wd-amt">Amount</label>
             <div className={`inp${err ? " err" : ""}`} style={{ font: "800 20px/26px Plus Jakarta Sans" }}>
               <span style={{ color: "#6B7A90" }}>₦</span>
-              <input id="wd-amt" inputMode="numeric" value={amount} placeholder="100,000" onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 9); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
+              <input id="wd-amt" inputMode="numeric" value={amount} placeholder={Math.max(5000, w.available).toLocaleString("en-NG")} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 9); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
             </div>
             {err ? <p className="err-text">{err}</p> : <div className="small" style={{ marginTop: 6 }}>Available: {naira(w.available)}</div>}
           </div>

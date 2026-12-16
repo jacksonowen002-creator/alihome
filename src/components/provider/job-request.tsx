@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { ActButton } from "@/components/design/act-button";
+import { DeclineButton } from "@/components/design/decline-button";
 import { DisputeCard, EvidencePhotos } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { CancelJob, RescheduleCard } from "@/components/design/job-changes";
@@ -10,6 +12,7 @@ import { Ic } from "@/components/design/ic";
 import { CustAvatar } from "@/components/provider/dashboard";
 import { RemindPay } from "@/components/provider/remind-pay";
 import { PageHead } from "@/components/provider/provider-shell";
+import { LIVE } from "@/lib/mode";
 import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, customerOf, jobDate, fmtClock, fmtDay, fmtTime, joinDateTime, naira, threadId } from "@/lib/data/view";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { PRO, useActions, useStore } from "@/lib/store";
@@ -21,11 +24,13 @@ export function JobRequest() {
   const params = useSearchParams();
   const router = useRouter();
   const { state } = useStore();
-  const { sendQuotation, declineRequest, startJob, markDone, sendMessage, toast } = useActions();
+  const { sendQuotation, startJob, markDone, sendMessage, toast } = useActions();
   const db = state.db;
   const jobs = db.bookings.filter((b) => b.providerId === PRO);
   const open = jobs.filter((b) => b.status === "requested");
-  const b = jobs.find((x) => x.id === params.get("id")) ?? open[0] ?? jobs.find((x) => x.status === "quoted");
+  // A link to one job never opens another one: the provider would quote or decline the wrong request.
+  const asked = params.get("id");
+  const b = asked ? jobs.find((x) => x.id === asked) : open[0] ?? jobs.find((x) => x.status === "quoted");
 
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState("");
@@ -48,13 +53,13 @@ export function JobRequest() {
     setRevising(false);
   }, [b?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!state.hydrated) return <div style={{ height: 700 }} />;
+  if (!state.hydrated || (asked && !b && LIVE && !state.liveProviders)) return <div style={{ height: 700 }} />;
   if (!b) {
     return (
       <>
         <PageHead title="Job requests" sub="New requests from customers in your areas show up here." />
         <div className="wcard shadow" style={{ padding: 48, textAlign: "center" }}>
-          <p className="p">No open requests right now.</p>
+          <p className="p">{asked ? "We can't find that job. It may belong to another account." : "No open requests right now."}</p>
           <Link href="/provider/jobs" className="btn s" style={{ marginTop: 12, display: "inline-flex" }}>See my jobs</Link>
         </div>
       </>
@@ -175,7 +180,7 @@ export function JobRequest() {
             </div>
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
             <button type="submit" className="btn p l pbtn"><Ic n="send" s={18} c="#FFFFFF" />{revise ? "Send new quotation" : "Send quotation"}</button>
-            {revise ? <button type="button" className="btn o" onClick={() => setRevising(false)}>Keep the old one</button> : <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline request</button>}
+            {revise ? <button type="button" className="btn o" onClick={() => setRevising(false)}>Keep the old one</button> : <DeclineButton className="btn g" style={{ color: "#D13438" }} id={b.id} title={b.title} customer={c.name} done="Request declined" then={() => router.push("/provider")}>Decline request</DeclineButton>}
           </form>
         ) : (
           <aside className="wcard shadow" style={{ width: 420, flex: "none", padding: 28, display: "flex", flexDirection: "column", gap: 14 }}>
@@ -193,8 +198,8 @@ export function JobRequest() {
             <DisputeCard key={b.id} b={b} role="provider" />
             {b.status === "quoted" ? <button type="button" className="btn o l" onClick={() => setRevising(true)}><Ic n="edit" s={16} c="#0B1F3A" />Change quotation</button> : null}
             <RescheduleCard key={`r${b.id}`} b={b} role="provider" />
-            {b.status === "scheduled" ? <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started. The customer has been notified."); }}>Start job</button> : null}
-            {b.status === "in_progress" && !b.providerDoneAt ? <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer checks and releases the payment."); }}>Mark as done</button> : null}
+            {b.status === "scheduled" ? <ActButton className="btn p l pbtn" act={() => startJob(b.id)} done="Job started. The customer has been notified.">Start job</ActButton> : null}
+            {b.status === "in_progress" && !b.providerDoneAt ? <ActButton className="btn p l pbtn" act={() => markDone(b.id)} done="Marked as done. The customer checks and releases the payment.">Mark as done</ActButton> : null}
             {["scheduled", "in_progress", "awaiting_payment"].includes(b.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             <RemindPay b={b} large />
             <CancelJob key={`c${b.id}`} b={b} />

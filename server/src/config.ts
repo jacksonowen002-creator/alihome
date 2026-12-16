@@ -66,8 +66,11 @@ const schema = z.object({
   /** Paystack secret key. sk_test_ on staging, sk_live_ in production. Unset: checkout answers 503 "not switched on". */
   PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_[A-Za-z0-9]{20,}$/, "PAYSTACK_SECRET_KEY must look like sk_test_… or sk_live_…").optional(),
   PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
-  /** The site page Paystack returns the customer to, e.g. https://alihome.ng/checkout/done. It calls /v1/payments/verify. */
+  /** The site page Paystack returns the customer to, e.g. https://www.alihome.ng/checkout. It calls /v1/payments/verify. */
   PAYSTACK_CALLBACK_URL: z.string().url().optional(),
+  /** Push notifications: keys from `npx web-push generate-vapid-keys`. Unset: push is off, everything else works. Changing them signs every device out of push. */
+  VAPID_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/, "VAPID_PUBLIC_KEY is not a VAPID public key").optional(),
+  VAPID_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/, "VAPID_PRIVATE_KEY is not a VAPID private key").optional(),
   /** How often the background sweep runs (auto-release after 3 days, refund retries). 0 turns it off (tests). */
   JOBS_INTERVAL_SECONDS: z.coerce.number().int().min(0).default(60),
 
@@ -119,6 +122,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if ((c.DEMO_CODE || demoPhones.size) && !staging) problems.push("DEMO_PHONES and DEMO_CODE are allowed only with APP_ENV=staging");
     if (problems.length) throw new Error(`Invalid production configuration:\n  ${problems.join("\n  ")}`);
   }
+  if (!c.VAPID_PUBLIC_KEY !== !c.VAPID_PRIVATE_KEY) throw new Error("Invalid environment:\n  Set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither");
   if (demoPhones.size && !c.DEMO_CODE) throw new Error("Invalid environment:\n  DEMO_CODE is required with DEMO_PHONES");
   return { ...c, isProd, demoPhones: c.DEMO_CODE ? demoPhones : new Set(), corsOrigins: c.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean) };
 }

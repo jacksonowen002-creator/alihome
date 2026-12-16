@@ -1,5 +1,6 @@
 "use client";
 
+import { DeviceNotifySettings } from "@/components/design/notify-settings";
 import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -213,6 +214,7 @@ export function Account() {
             </section>
             <section id="notifications" className="wcard shadow" style={{ scrollMarginTop: 24 }} aria-labelledby="notif-h">
               <h2 id="notif-h" style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Notifications</h2>
+              <DeviceNotifySettings role="customer" />
               <Toggle label="Quotations and booking updates (in-app)" on={state.notify.inApp} onChange={(v) => setNotify({ ...state.notify, inApp: v })} />
               <Toggle label="Quotations and booking updates (email)" on={state.notify.email} onChange={(v) => setNotify({ ...state.notify, email: v })} />
               <Toggle label="Offers and promotions" on={state.notify.offers} onChange={(v) => setNotify({ ...state.notify, offers: v })} />

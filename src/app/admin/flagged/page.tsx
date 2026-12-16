@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { AdminFlagged } from "@/components/admin/support";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Flagged messages" };
-
+/** Moved: flagged messages are now part of chat monitoring. */
 export default function Page() {
-  return <AdminFlagged />;
+  redirect("/admin/chats");
 }

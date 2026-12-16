@@ -41,7 +41,7 @@ export type ApplicationInput = {
  * Every change an admin makes is written to the admin log in the same transaction.
  */
 export function createAdminService(deps: Deps, notes: NotificationService) {
-  const { db, kv, cache, mail, log, config, files, sessions } = deps;
+  const { db, kv, cache, mail, log, config, files, sessions, push } = deps;
 
   const record = (exec: Exec, admin: AuthUser | null, action: string, target: string | null, text: string) =>
     exec.insert(adminLog).values({ adminId: admin?.id ?? null, action, target, text: text.slice(0, 300) });
@@ -378,16 +378,19 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
     async announce(admin: AuthUser, input: { to: "customers" | "providers"; title: string; body: string; href: string }) {
       const who = await adminName(admin);
       if ((await kv.incr(`rl:announce:${new Date().toISOString().slice(0, 10)}`, 86_400)) > ANNOUNCEMENTS_PER_DAY) throw conflict(`Up to ${ANNOUNCEMENTS_PER_DAY} announcements a day.`);
-      const sent = await db.transaction(async (tx) => {
-        const r = await tx.execute(sql`
+      const to = await db.transaction(async (tx) => {
+        const r = await tx.execute<{ user_id: string }>(sql`
           insert into notifications (user_id, kind, title, body, href)
           select id, 'offer', ${input.title}, ${input.body}, ${input.href} from users
           where role = ${input.to === "customers" ? "customer" : "provider"}::user_role and status = 'active' and deleted_at is null
-            and (role = 'provider' or coalesce((prefs->>'offers')::boolean, true))`);
+            and (role = 'provider' or coalesce((prefs->>'offers')::boolean, true))
+          returning user_id`);
         await record(tx, admin, "announcement", input.to, `${who} sent "${input.title}" to ${r.rowCount ?? 0} ${input.to}`);
-        return r.rowCount ?? 0;
+        return r.rows.map((x) => x.user_id);
       });
-      return { sent };
+      const tag = `announcement:${Date.now()}`;
+      push.toUsers(to.map((userId) => ({ userId, message: { title: input.title, body: input.body, href: input.href, tag } })));
+      return { sent: to.length };
     },
 
     async log(limit = 100) {
@@ -403,7 +406,7 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
         db.select({ n: sql<string>`count(*)` }).from(complaints).where(inArray(complaints.status, ["open", "investigating"])),
         db.$count(listings, eq(listings.status, "review")),
         db.$count(tickets, eq(tickets.open, true)),
-        db.$count(messages, and(eq(messages.flagged, true), sql`${messages.createdAt} > now() - interval '7 days'`)),
+        db.$count(messages, and(eq(messages.flagged, true), isNull(messages.reviewedAt))),
       ]);
       return { applications: Number(a?.n ?? 0), withdrawals: Number(w?.n ?? 0), complaints: Number(c?.n ?? 0), services, support, flagged };
     },

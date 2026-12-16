@@ -123,10 +123,17 @@ export const messages = pgTable(
     clientId: varchar("client_id", { length: 64 }),
     /** Looks like it shares a phone number or bank account: shown to the admin (off-platform payment policy). */
     flagged: boolean("flagged").notNull().default(false),
+    /** What was found (lib/contact.ts FLAG_REASONS). Empty on messages flagged before reasons were stored. */
+    flagReasons: text("flag_reasons").array().notNull().default(sql`'{}'::text[]`),
+    /** An admin looked at it: "ok" (harmless) or "warned" (the sender was told). */
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewOutcome: varchar("review_outcome", { length: 10 }).$type<"ok" | "warned">(),
     createdAt: createdAt(),
   },
   (t) => [
     index("messages_thread_created_idx").on(t.threadId, t.createdAt),
+    index("messages_open_flags_idx").on(t.threadId).where(sql`flagged and reviewed_at is null`),
     uniqueIndex("messages_sender_client_uq").on(t.senderId, t.clientId),
     check("messages_body_len", sql`char_length(${t.body}) <= 2000`),
   ],
@@ -446,6 +453,31 @@ export const notifications = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt), index("notifications_unread_idx").on(t.userId).where(sql`read_at is null`)],
+);
+
+/** A browser or phone that allowed push notifications. One row per device; it follows whoever is signed in there. */
+export const pushSubscriptions = pgTable(
+  "push_subscriptions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    endpoint: varchar("endpoint", { length: 1000 }).notNull().unique(),
+    p256dh: varchar("p256dh", { length: 200 }).notNull(),
+    auth: varchar("auth", { length: 100 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/** Automatic reminders already sent, so each goes out once. `key` includes the date when a job can move. */
+export const bookingReminders = pgTable(
+  "booking_reminders",
+  {
+    bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
+    key: varchar("key", { length: 60 }).notNull(),
+    sentAt: timestamp("sent_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.bookingId, t.key] })],
 );
 
 /* ---------- milestone 5: admin desk, provider applications, site settings ---------- */

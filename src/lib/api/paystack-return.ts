@@ -20,11 +20,15 @@ export function usePaystackReturn() {
     done.current = reference;
     api<{ booking: { id: string; status: string } }>("customer", "GET", `/v1/payments/verify/${encodeURIComponent(reference)}`)
       .then(({ booking }) => {
-        toast(booking.status === "scheduled" ? "Payment received. Your job is booked." : "We're confirming your payment with Paystack.");
+        toast(booking.status === "scheduled" ? "Payment received. Your job is booked." : "Not confirmed yet. If you paid, it shows here in a few minutes. If not, you can pay again.");
         syncLive();
         router.replace(`/checkout?booking=${booking.id}`);
       })
-      .catch((e) => toast(e instanceof ApiError ? e.message : "We couldn't check the payment. Refresh in a moment."));
+      .catch((e) => {
+        // Never leave the page waiting: the webhook confirms the payment even when this check fails.
+        toast(e instanceof ApiError ? e.message : "We couldn't check the payment. Refresh in a moment.");
+        router.replace("/bookings");
+      });
   }, [reference, router, toast]);
   return Boolean(LIVE && reference);
 }

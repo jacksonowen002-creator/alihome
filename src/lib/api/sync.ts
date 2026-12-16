@@ -44,9 +44,24 @@ const TABS = ["active", "completed", "cancelled"] as const;
 
 type AppRole = Exclude<Role, "admin">;
 
+/** Pages of 50 read per tab at most, so one account can't keep the app loading for ever. */
+const MAX_PAGES = 20;
+
+/** Every booking in a tab, page by page (most people need one request). */
+async function tabFor(role: AppRole, tab: (typeof TABS)[number]) {
+  const all: BookingDTO[] = [];
+  let before: string | null = null;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res: { items: BookingDTO[]; next: string | null } = await api(role, "GET", `/v1/bookings?tab=${tab}&limit=50${before ? `&before=${encodeURIComponent(before)}` : ""}`);
+    all.push(...res.items);
+    if (!res.next) break;
+    before = res.next;
+  }
+  return all;
+}
+
 async function bookingsFor(role: AppRole) {
-  const pages = await Promise.all(TABS.map((tab) => api<{ items: BookingDTO[] }>(role, "GET", `/v1/bookings?tab=${tab}&limit=50`)));
-  return pages.flatMap((p) => p.items);
+  return (await Promise.all(TABS.map((tab) => tabFor(role, tab)))).flat();
 }
 
 async function load(role: AppRole) {

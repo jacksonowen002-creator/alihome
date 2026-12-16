@@ -2,18 +2,21 @@
 
 /**
  * Admin screens that load their own data: services to review, support messages, the team, the full activity log,
- * flagged chat messages and announcements. Live mode calls /v1/admin/*; demo mode uses the demo database.
+ * chat monitoring and announcements. Live mode calls /v1/admin/*; demo mode uses the demo database.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { reloadDesk, useAdminDb, useAdminName, useAdminOverview, useAdminReady } from "@/lib/admin-store";
 import { ApiError, LIVE, api, sessionUser } from "@/lib/api/client";
-import type { Announcement, ProviderService, Ticket } from "@/lib/data/types";
+import { getProvider } from "@/lib/catalog";
+import type { Announcement, DB, ProviderService, Ticket } from "@/lib/data/types";
 import { uid, useStore } from "@/lib/store";
 
 export type DeskService = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; status: ProviderService["status"]; reviewNote?: string; updatedAt: string; edited: boolean; provider: { id: string; name: string; avatarUrl: string | null } };
 export type DeskTicket = Ticket & { name: string; email: string | null; from: "customer" | "provider" | "visitor" };
 export type TeamMember = { id: string; name: string; email: string; since: string; lastSeen: string | null };
-export type Flagged = { id: string; text?: string; at: string; from: string; senderName: string; customerId: string; /** As the desk's bookings have it. */ providerId: string };
+export type ChatPerson = { id: string; name: string; avatarUrl: string | null; status: "active" | "blocked" | "suspended"; /** Flagged messages in all their chats. */ flags: number };
+export type DeskChat = { id: string; customer: ChatPerson; provider: ChatPerson; lastAt: string | null; last: string; total: number; open: number; flagged: number; reasons: string[]; serious: boolean; bookings: number };
+export type DeskChatMessage = { id: string; from: "customer" | "provider"; kind: "text" | "image" | "quote" | "system"; text?: string; src?: string; at: string; flag?: { reasons: string[]; outcome: "ok" | "warned" | null; reviewedAt: string | null } };
 export type LogLine = { at: string; text: string; by?: string };
 
 /** Loads one admin list once the desk is signed in, and again after a change. */
@@ -22,10 +25,14 @@ function useList<T>(path: string, key: string) {
   const ov = useAdminOverview();
   const { toast } = useStore();
   const [list, setList] = useState<T[] | null>(null);
+  const latest = useRef(path);
+  latest.current = path;
   const load = useCallback(async () => {
     if (!LIVE) return;
     try {
-      setList((await api<Record<string, T[]>>("admin", "GET", path))[key] ?? []);
+      const got = (await api<Record<string, T[]>>("admin", "GET", path))[key] ?? [];
+      // A slower answer to an earlier search must not replace the current one.
+      if (latest.current === path) setList(got);
     } catch (e) {
       setList((l) => l ?? []);
       toast(e instanceof ApiError ? e.message : "Couldn't load this page. Try again.");
@@ -110,10 +117,66 @@ export function useDeskLog(): LogLine[] | null {
   return LIVE ? list : db.admin.log;
 }
 
-export function useFlagged(): Flagged[] | null {
-  const { list } = useList<Flagged>("/v1/admin/flagged-messages", "messages");
-  const ids = useAdminOverview()?.providerIds;
-  return LIVE ? (list?.map((m) => ({ ...m, providerId: ids?.[m.providerId] ?? m.providerId })) ?? null) : [];
+/** Demo mode: the sample conversations, with the same checks as the server's most common ones. */
+function demoChats(db: DB): (DeskChat & { messages: DeskChatMessage[] })[] {
+  return db.threads.map((t) => {
+    const c = db.customers.find((x) => x.id === t.customerId);
+    const messages: DeskChatMessage[] = db.messages
+      .filter((m) => m.threadId === t.id)
+      .map((m) => {
+        const reasons = m.kind === "text" ? [...(/(\+?234|\b0)[789][01]\d[\s.-]?\d{3}[\s.-]?\d{4}\b/.test(m.text ?? "") ? ["phone"] : []), ...(/whats ?app|telegram/i.test(m.text ?? "") ? ["other_app"] : []), ...(/\b\d{10}\b/.test(m.text ?? "") ? ["bank"] : [])] : [];
+        return { id: m.id, from: m.from, kind: m.kind, text: m.text, src: m.src, at: m.at, ...(reasons.length ? { flag: { reasons, outcome: null, reviewedAt: null } } : {}) };
+      });
+    const flags = (from: string) => messages.filter((m) => m.from === from && m.flag).length;
+    const last = messages.at(-1);
+    const reasons = [...new Set(messages.flatMap((m) => m.flag?.reasons ?? []))];
+    const n = flags("customer") + flags("provider");
+    const p = getProvider(t.providerId);
+    return {
+      id: t.id,
+      customer: { id: t.customerId, name: c?.name ?? "Customer", avatarUrl: c?.avatar ?? null, status: "active", flags: flags("customer") },
+      provider: { id: t.providerId, name: p.name, avatarUrl: p.avatar ?? null, status: "active", flags: flags("provider") },
+      lastAt: last?.at ?? null,
+      last: last?.kind === "image" ? "Photo" : last?.kind === "quote" ? "Official quotation" : (last?.text ?? ""),
+      total: messages.length, open: n, flagged: n, reasons, serious: reasons.includes("bank"),
+      bookings: db.bookings.filter((b) => b.customerId === t.customerId && b.providerId === t.providerId).length,
+      messages,
+    };
+  });
+}
+
+/** Chat monitoring: conversations with unchecked flags, or every conversation, searched by name. */
+export function useDeskChats(view: "open" | "all", q: string) {
+  const { state, toast } = useStore();
+  const { list, run } = useList<DeskChat>(`/v1/admin/chats?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`, "chats");
+  const demo = demoChats(state.db).filter((c) => c.total && (view === "all" || c.open)).filter((c) => !q || `${c.customer.name} ${c.provider.name}`.toLowerCase().includes(q.toLowerCase()));
+  return {
+    chats: LIVE ? list : demo,
+    review: (id: string, input: { outcome: "ok" | "warned"; who?: "customer" | "provider"; note?: string }) =>
+      LIVE ? run(() => api("admin", "POST", `/v1/admin/chats/${id}/review`, input)) : (toast("Checking chats works on the live system"), Promise.resolve(false)),
+    setStatus: (userId: string, status: "active" | "blocked" | "suspended", note?: string) =>
+      LIVE ? run(() => api("admin", "POST", `/v1/admin/users/${userId}/status`, { status, ...(note ? { note } : {}) })) : (toast("This works on the live system"), Promise.resolve(false)),
+  };
+}
+
+export type OpenChat = { id: string; customer: { id: string; name: string }; provider: { id: string; name: string }; messages: DeskChatMessage[] };
+/** One conversation. Opening it is written to the activity log. */
+export function useDeskChat(id: string | null, version: unknown) {
+  const ready = useAdminReady();
+  const { state, toast } = useStore();
+  const [chat, setChat] = useState<OpenChat | null>(null);
+  useEffect(() => {
+    if (!LIVE || !ready || !id) return;
+    let alive = true;
+    api<{ chat: OpenChat }>("admin", "GET", `/v1/admin/chats/${id}`).then(
+      (r) => alive && setChat(r.chat),
+      (e) => alive && toast(e instanceof ApiError ? e.message : "Couldn't open this chat. Try again."),
+    );
+    return () => void (alive = false);
+  }, [id, ready, version, toast]);
+  if (!id) return null;
+  if (!LIVE) return demoChats(state.db).find((c) => c.id === id) ?? null;
+  return chat?.id === id ? chat : null;
 }
 
 export function useAnnounce() {

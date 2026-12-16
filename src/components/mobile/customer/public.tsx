@@ -131,8 +131,8 @@ export function MHome() {
   });
 
   useEffect(() => {
-    if (state.hydrated && !state.onboarded && !state.signedIn && !isBot()) router.replace("/onboarding");
-  }, [state.hydrated, state.onboarded, state.signedIn, router]);
+    if (state.hydrated && !state.onboarded && !state.signedIn && !state.providerSignedIn && !isBot()) router.replace("/onboarding");
+  }, [state.hydrated, state.onboarded, state.signedIn, state.providerSignedIn, router]);
 
   return (
     <MScreen tabs="customer" wash label="Home">

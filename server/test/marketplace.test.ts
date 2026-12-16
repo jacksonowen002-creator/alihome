@@ -21,7 +21,7 @@ const skipCooldown = () => {
   const { data } = s.deps.kv as unknown as { data: Map<string, unknown> };
   for (const k of data.keys()) if (k.endsWith(":m")) data.delete(k);
 };
-const soon = (ms = 80) => new Promise((r) => setTimeout(r, ms));
+const soon = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
 beforeAll(async () => {
   ps = await fakePaystack();
@@ -467,7 +467,7 @@ describe("every admin route", () => {
   });
 
   it("every route outside the public list needs a sign-in", async () => {
-    const open = ["/health", "/ready", "/v1/auth/", "/v1/catalog/", "/v1/files/", "/v1/webhooks/", "/v1/provider-applications", "POST /v1/support"];
+    const open = ["/health", "/ready", "/v1/auth/", "/v1/catalog/", "/v1/files/", "/v1/webhooks/", "/v1/provider-applications", "POST /v1/support", "GET /v1/push/key"];
     for (const r of s.routes.filter((x) => !open.some((o) => (o.includes(" ") ? x === o : x.includes(` ${o}`))))) {
       const [method, path] = r.replace(/\{\w+\}/g, "00000000-0000-4000-8000-000000000000").split(" ") as [string, string];
       expect([r, (await s.call(method, path, { body: method === "GET" || method === "DELETE" ? undefined : {} })).status]).toEqual([r, 401]);

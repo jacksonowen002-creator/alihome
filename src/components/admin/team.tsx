@@ -1,5 +1,6 @@
 "use client";
 
+import { DeviceNotifySettings } from "@/components/design/notify-settings";
 import { useState } from "react";
 import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/components/admin/admin-shell";
 import { Ic } from "@/components/design/ic";
@@ -61,6 +62,7 @@ export function AdminTeam() {
             <label className="inp" style={{ height: 42 }}><span className="sr-only">Email</span><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="name@alihome.ng" maxLength={254} /></label>
             <button type="submit" className="sbtn p" style={{ height: 40 }} disabled={busy}>Add admin</button>
           </form>
+          <div style={{ marginTop: 8, borderTop: "1px solid #EEF2F6", paddingTop: 8 }}><DeviceNotifySettings role="admin" /></div>
         </section>
         <section id="log" className="panel shadow" style={{ flex: 1, minWidth: 0, scrollMarginTop: 24 }} aria-labelledby="al-h">
           <h3 id="al-h" style={{ marginBottom: 10 }}>Activity log</h3>

@@ -42,13 +42,18 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       return true;
     });
   const patchDb = (fn: (db: DB) => void) => dispatch({ type: "db", fn });
-  const bookingAction = (path: string) => (id: string) => void post("provider", `/v1/bookings/${id}/${path}`);
+  /** Offline or already ended is fine: the screens follow the flags above. */
+  const endSession = (role: Audience) => signOut(role).catch(() => undefined);
+  /** Resolves true once saved; the screens say "done" only then. */
+  const saved = async (p: Promise<unknown>) => (await p) !== null;
+  const bookingAction = (path: string) => (id: string) => saved(post("provider", `/v1/bookings/${id}/${path}`));
 
   return {
     /* session (the sign-in forms talk to the API, then call these) */
+    // One account at a time: signing in as a customer ends the provider session in this browser, and the other way round.
     signIn: () => {
-      dispatch({ type: "set", patch: { signedIn: true, onboarded: true } });
-      sync();
+      dispatch({ type: "set", patch: { signedIn: true, providerSignedIn: false, onboarded: true } });
+      void endSession("provider").finally(sync);
     },
     signOut: () => {
       dispatch({ type: "set", patch: { signedIn: false } });
@@ -56,8 +61,8 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
     },
     providerSignIn: () => {
       sessionStorage.removeItem("alihome:provider-logout");
-      dispatch({ type: "set", patch: { providerSignedIn: true } });
-      sync();
+      dispatch({ type: "set", patch: { providerSignedIn: true, signedIn: false } });
+      void endSession("customer").finally(sync);
     },
     providerSignOut: () => {
       sessionStorage.setItem("alihome:provider-logout", "1");
@@ -94,30 +99,17 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       const quotationRef = db().bookings.find((b) => b.id === id)?.quotation?.ref;
       return post("customer", `/v1/bookings/${id}/quotation/respond`, { accept, ...(addressId ? { addressId } : {}), ...(accept && quotationRef ? { quotationRef } : {}) });
     },
-    confirmCompletion: (id: string) => void post("customer", `/v1/bookings/${id}/confirm`),
-    pay: (id: string, method: "card" | "transfer" | "ussd") =>
-      void (async () => {
-        const me = db().customers.find((c) => c.id === ME);
-        let email = me?.email || undefined;
-        for (let i = 0; i < 2; i++) {
-          try {
-            const r = await api<{ authorizationUrl: string }>("customer", "POST", "/v1/payments/initialize", { bookingId: id, channel: method, ...(email ? { email } : {}) });
-            window.location.assign(r.authorizationUrl);
-            return;
-          } catch (e) {
-            if (e instanceof ApiError && e.code === "email_required" && i === 0) {
-              email = window.prompt("Your email address, for the Paystack receipt:")?.trim() || undefined;
-              if (email) continue;
-            }
-            toast(e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
-            return;
-          }
-        }
-      })(),
-    review: (id: string, r: Omit<Review, "at">) => {
-      void call(async () => api("customer", "POST", `/v1/bookings/${id}/review`, { stars: r.stars, tags: r.tags, text: r.text, photos: await uploadPhotos("customer", r.photos) }));
+    confirmCompletion: (id: string) => saved(post("customer", `/v1/bookings/${id}/confirm`)),
+    /** Opens Paystack's page. Resolves false when that didn't work (the reason is shown). `receipt`: for accounts without an email. */
+    pay: async (id: string, method: "card" | "transfer" | "ussd", receipt?: string) => {
+      const email = db().customers.find((c) => c.id === ME)?.email || receipt?.trim();
+      const r = await call(() => api<{ authorizationUrl: string }>("customer", "POST", "/v1/payments/initialize", { bookingId: id, channel: method, ...(email ? { email } : {}) }));
+      if (!r) return false;
+      window.location.assign(r.authorizationUrl);
+      return true;
     },
-    cancel: (id: string, reason: string) => void post("customer", `/v1/bookings/${id}/cancel`, { reason }),
+    review: (id: string, r: Omit<Review, "at">) => saved(call(async () => api("customer", "POST", `/v1/bookings/${id}/review`, { stars: r.stars, tags: r.tags, text: r.text, photos: await uploadPhotos("customer", r.photos) }))),
+    cancel: (id: string, reason: string) => saved(post("customer", `/v1/bookings/${id}/cancel`, { reason })),
     /** Before the job starts. A paid booking is refunded in full, whoever cancels. */
     cancelJob: async (id: string, reason: string) => !!(await post("provider", `/v1/bookings/${id}/cancel`, { reason })),
     reschedule: async (as: Audience, id: string, date: string, note: string) => !!(await post(as, `/v1/bookings/${id}/reschedule`, { date, note })),
@@ -196,7 +188,7 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
     },
     sendQuotation: async (id: string, q: { amount: number; date: string; notes: string; validHours: number }) =>
       !!(await post("provider", `/v1/bookings/${id}/quotation`, { amount: q.amount, date: q.date, notes: q.notes, validHours: q.validHours })),
-    declineRequest: (id: string) => void post("provider", `/v1/bookings/${id}/decline`, {}),
+    declineRequest: (id: string) => saved(post("provider", `/v1/bookings/${id}/decline`, {})),
     startJob: bookingAction("start"),
     markDone: bookingAction("done"),
     remindPayment: bookingAction("remind-payment"),
@@ -209,6 +201,6 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       return r?.status ?? null;
     },
     setServiceStatus: async (id: string, status: "live" | "paused" | "deleted") => !!(await post("provider", `/v1/provider/listings/${encodeURIComponent(id)}/status`, { status })),
-    withdraw: (amount: number, bankId: string) => void post("provider", "/v1/provider/withdrawals", { amount, bankId }),
+    withdraw: (amount: number, bankId: string) => saved(post("provider", "/v1/provider/withdrawals", { amount, bankId })),
   };
 }

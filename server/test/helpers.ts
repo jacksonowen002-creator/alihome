@@ -8,6 +8,7 @@ import { inject } from "vitest";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import type { MailSender } from "../src/modules/auth/mail.js";
+import type { PushMessage, PushSender, PushTarget } from "../src/modules/push/service.js";
 import type { SmsSender } from "../src/modules/auth/sms.js";
 
 export const ORIGIN = "http://127.0.0.1:4317";
@@ -35,6 +36,18 @@ export class TestMail implements MailSender {
   }
   last(email: string) {
     return this.sent.filter((s) => s.email === email).at(-1)?.code;
+  }
+}
+
+/** Captures pushes instead of calling the browsers' push services. */
+export class TestPush implements PushSender {
+  publicKey = "test-key";
+  sent: (PushMessage & { endpoint: string })[] = [];
+  gone = new Set<string>();
+  async send(to: PushTarget, message: PushMessage) {
+    if (this.gone.has(to.endpoint)) return "gone" as const;
+    this.sent.push({ endpoint: to.endpoint, ...message });
+    return "ok" as const;
   }
 }
 
@@ -69,7 +82,8 @@ export async function startServer(env: Record<string, string> = {}) {
   });
   const sms = new TestSms();
   const mail = new TestMail();
-  const { app, deps, bookings, payments, feedback, notes, housekeeping, routes } = await buildApp(config, { sms, mail, logger: false });
+  const push = new TestPush();
+  const { app, deps, bookings, payments, feedback, notes, housekeeping, routes } = await buildApp(config, { sms, mail, push, logger: false });
   await app.listen({ port: 0, host: "127.0.0.1" });
   const base = `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`;
 
@@ -125,7 +139,7 @@ export async function startServer(env: Record<string, string> = {}) {
     return { token: r2.body.accessToken as string, user: r2.body.user as { id: string; role: string; name: string; email: string | null; phone: string | null }, cookie };
   };
 
-  return { app, deps, bookings, payments, feedback, notes, housekeeping, routes, base, sms, mail, call, signIn, signInEmail, socket, upload, close: () => app.close() };
+  return { app, deps, bookings, payments, feedback, notes, housekeeping, routes, base, sms, mail, push, call, signIn, signInEmail, socket, upload, close: () => app.close() };
 }
 
 export const next = <T = unknown>(s: Socket, event: string, ms = 3000) =>

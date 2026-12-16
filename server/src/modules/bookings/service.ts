@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Deps } from "../../deps.js";
-import { addresses, bookingEvents, bookings, complaints, listings, payments, reviews, threads, users, type QuotationRow, type RescheduleRow } from "../../db/schema.js";
+import { addresses, bookingEvents, bookingReminders, bookings, complaints, listings, payments, reviews, threads, users, type QuotationRow, type RescheduleRow } from "../../db/schema.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, tooMany } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
 import type { ChatService, Exec, MessageDTO } from "../chat/service.js";
@@ -377,6 +377,8 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       const side = user.role === "provider" ? "provider" : "customer";
       return change(user, id, side, async (b, tx, now) => {
         if (side === "provider" && b.status === "requested") throw conflict("Decline this request instead.");
+        // The state machine lets a dispute decision cancel or reopen a disputed job; the two sides themselves can't.
+        if (b.status === "disputed") throw conflict("This job is in dispute. Our team decides what happens with the payment.");
         assertMove(b.status, "cancelled");
         const quotation = b.quotation?.status === "pending" ? { ...b.quotation, status: "declined" as const } : b.quotation;
         await tx.update(bookings).set({ status: "cancelled", cancelReason: reason.trim(), quotation, reschedule: null, updatedAt: now }).where(eq(bookings.id, id));
@@ -400,6 +402,8 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
     /** scheduled → in_progress. Only a paid booking can start (the state machine guarantees the money is held). */
     start(user: AuthUser, id: string) {
       return change(user, id, "provider", async (b, tx, now) => {
+        // Not from a dispute: starting it again would go around the decision, and the payment would release by itself.
+        if (b.status === "disputed") throw conflict("This job is in dispute. Wait for the decision.");
         assertMove(b.status, "in_progress");
         await tx.update(bookings).set({ status: "in_progress", reschedule: null, updatedAt: now }).where(eq(bookings.id, id));
         return { events: [{ type: "on_the_way" }, { type: "started" }], notify: (d) => [{ to: "customer", kind: "booking", title: "Job started", body: `${first(d.provider.name)} started your ${d.title}.`, href: at(d) }] };
@@ -581,6 +585,108 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
         }
       }
       return count;
+    },
+
+    /**
+     * Automatic reminders, each sent once per booking (and per date, for jobs that moved): the job tomorrow and soon,
+     * a request or quotation waiting for an answer, a payment waiting, a job not started, not finished or not confirmed.
+     * Only "starts soon" may arrive at night; the rest wait for 08:00-21:00 in Lagos. Run by the sweep.
+     */
+    async remindDue(now = new Date()) {
+      const HOUR = 3_600_000;
+      const ago = (h: number) => new Date(now.getTime() - h * HOUR);
+      const ahead = (h: number) => new Date(now.getTime() + h * HOUR);
+      const hour = (now.getUTCHours() + 1) % 24;
+      const daytime = hour >= 8 && hour < 21;
+      const time = (d: string | Date) => new Date(d).toLocaleString("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit" });
+      const day = (d: Date) => Math.floor((d.getTime() + HOUR) / DAY);
+      const expires = (b: Row) => (b.quotation ? new Date(b.quotation.sentAt).getTime() + b.quotation.validHours * HOUR : 0);
+      type Rule = { key: (b: Row) => string; night?: boolean; where: ReturnType<typeof and>; still: (b: Row) => boolean; notify: (d: BookingDTO) => BookingNote[] };
+      const rules: Rule[] = [
+        {
+          key: (b) => `soon:${b.date.toISOString()}`,
+          night: true,
+          where: and(eq(bookings.status, "scheduled"), gt(bookings.date, now), lte(bookings.date, ahead(2))),
+          still: (b) => b.status === "scheduled" && b.date > now && b.date <= ahead(2),
+          notify: (d) => [
+            { to: "customer", kind: "booking", title: `${first(d.provider.name)} comes at ${time(d.date)}`, body: `${d.title} at ${d.address.short}. Message ${first(d.provider.name)} in Alihome if anything changed.`, href: at(d) },
+            { to: "provider", kind: "booking", title: `Job at ${time(d.date)}`, body: `${d.title} for ${d.customer.name}, ${d.address.short}. Press Start job when you begin.`, href: `/provider/requests?id=${d.id}` },
+          ],
+        },
+        {
+          key: (b) => `tomorrow:${b.date.toISOString()}`,
+          where: and(eq(bookings.status, "scheduled"), gt(bookings.date, ahead(2)), lte(bookings.date, ahead(36))),
+          still: (b) => b.status === "scheduled" && b.date > ahead(2) && day(b.date) === day(now) + 1,
+          notify: (d) => [
+            { to: "customer", kind: "booking", title: "Your job is tomorrow", body: `${d.title} with ${d.provider.name}, ${lagos(d.date)}.`, href: at(d) },
+            { to: "provider", kind: "booking", title: "You have a job tomorrow", body: `${d.title} for ${d.customer.name}, ${lagos(d.date)}, ${d.address.short}.`, href: `/provider/requests?id=${d.id}` },
+          ],
+        },
+        {
+          key: () => "answer",
+          where: and(eq(bookings.status, "requested"), lte(bookings.createdAt, ago(3))),
+          still: (b) => b.status === "requested",
+          notify: (d) => [{ to: "provider", kind: "request", title: `${first(d.customer.name)} is waiting for your quote`, body: `${d.title}, ${d.address.short}. Customers often pick the first provider who answers.`, href: `/provider/requests?id=${d.id}` }],
+        },
+        {
+          // Every quotation lasts at least 24 hours, so twelve hours before the end always includes some daytime.
+          key: (b) => `expiring:${b.quotation?.ref ?? ""}`,
+          where: and(eq(bookings.status, "quoted"), sql`(${bookings.quotation}->>'sentAt')::timestamptz + make_interval(hours => (${bookings.quotation}->>'validHours')::int) between ${now.toISOString()}::timestamptz and ${ahead(12).toISOString()}::timestamptz`),
+          still: (b) => b.status === "quoted" && b.quotation?.status === "pending" && expires(b) > now.getTime(),
+          notify: (d) => [{ to: "customer", kind: "quote", title: "Your quotation ends soon", body: `${naira(d.quotation!.amount)} from ${d.provider.name} for ${d.title} is valid until ${lagos(new Date(new Date(d.quotation!.sentAt).getTime() + d.quotation!.validHours * HOUR))}.`, href: `/bookings/${d.id}/quotation` }],
+        },
+        {
+          key: () => "pay",
+          where: and(eq(bookings.status, "awaiting_payment"), lte(bookings.updatedAt, ago(6))),
+          still: (b) => b.status === "awaiting_payment",
+          notify: (d) => [{ to: "customer", kind: "payment", title: "Pay to keep your booking", body: `${d.title} isn't booked until you pay ${naira(d.quotation?.amount ?? 0)} in Alihome. We hold it until the job is done.`, href: `/checkout?booking=${d.id}` }],
+        },
+        {
+          key: () => "pay-last",
+          where: and(eq(bookings.status, "awaiting_payment"), lte(bookings.updatedAt, ago((STALE_DAYS - 1) * 24))),
+          still: (b) => b.status === "awaiting_payment",
+          notify: (d) => [{ to: "customer", kind: "payment", title: "Last day to pay", body: `${d.title} with ${d.provider.name} closes tomorrow if it isn't paid.`, href: `/checkout?booking=${d.id}` }],
+        },
+        {
+          key: (b) => `not-started:${b.date.toISOString()}`,
+          where: and(eq(bookings.status, "scheduled"), lte(bookings.date, ago(2))),
+          still: (b) => b.status === "scheduled" && b.date <= ago(2),
+          notify: (d) => [{ to: "provider", kind: "booking", title: "Did this job start?", body: `${d.title} for ${d.customer.name} was set for ${lagos(d.date)}. Press Start job, or agree a new time.`, href: `/provider/requests?id=${d.id}` }],
+        },
+        {
+          key: () => "mark-done",
+          where: and(eq(bookings.status, "in_progress"), isNull(bookings.providerDoneAt), lte(bookings.updatedAt, ago(24))),
+          still: (b) => b.status === "in_progress" && !b.providerDoneAt,
+          notify: (d) => [{ to: "provider", kind: "booking", title: "Finished this job?", body: `Mark ${d.title} for ${d.customer.name} as done. Your payment is released after the customer confirms, or ${AUTO_RELEASE_DAYS} days later.`, href: `/provider/requests?id=${d.id}` }],
+        },
+        {
+          key: (b) => `confirm:${b.providerDoneAt?.toISOString() ?? ""}`,
+          where: and(eq(bookings.status, "in_progress"), lte(bookings.providerDoneAt, ago((AUTO_RELEASE_DAYS - 1) * 24))),
+          still: (b) => b.status === "in_progress" && !!b.providerDoneAt,
+          notify: (d) => [{ to: "customer", kind: "booking", title: "One day left to check the work", body: `${naira(d.payment?.amount ?? 0)} for ${d.title} goes to ${d.provider.name} ${d.autoReleaseAt ? lagos(d.autoReleaseAt) : "tomorrow"}. Confirm it, or open a dispute if something is wrong.`, href: at(d) }],
+        },
+      ];
+      let sent = 0;
+      for (const r of rules) {
+        if (!r.night && !daytime) continue;
+        const due = (await db.select().from(bookings).where(r.where).orderBy(asc(bookings.updatedAt)).limit(2000)).filter(r.still);
+        if (!due.length) continue;
+        const had = await db.select({ id: bookingReminders.bookingId, key: bookingReminders.key }).from(bookingReminders).where(inArray(bookingReminders.bookingId, due.map((b) => b.id)));
+        for (const { id } of due.filter((b) => !had.some((h) => h.id === b.id && h.key === r.key(b)))) {
+          try {
+            await change("system", id, "system", async (b, tx) => {
+              if (!r.still(b)) return { events: [] };
+              const [claimed] = await tx.insert(bookingReminders).values({ bookingId: id, key: r.key(b) }).onConflictDoNothing().returning();
+              if (!claimed) return { events: [] };
+              sent++;
+              return { events: [], notify: r.notify };
+            });
+          } catch (err) {
+            log.error({ err, booking: id }, "A reminder failed");
+          }
+        }
+      }
+      return sent;
     },
 
     /* ---------- admin desk (milestone 5) ---------- */

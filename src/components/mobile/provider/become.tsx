@@ -12,6 +12,7 @@ import { Earnings, useProviderCta } from "@/components/site/become-provider";
 import { naira } from "@/lib/data/view";
 import { AVG_JOB, BENEFITS, FAQ, HOW, REQUIREMENTS, STORIES } from "@/lib/provider-pitch";
 import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
+import { codeSentTo, forgetCodeSent, haveCodeHint, rememberCodeSent, tooSoon } from "@/lib/api/code-step";
 import { useActions, useStore } from "@/lib/store";
 
 /** "Become a provider" — mobile PWA version. */
@@ -150,6 +151,20 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
     return () => clearTimeout(t);
   }, [seconds]);
 
+  useEffect(() => {
+    if (state.hydrated && state.providerSignedIn) router.replace(next);
+  }, [state.hydrated, state.providerSignedIn, router, next]);
+
+  // Back from the inbox (or after a reload): straight to the code box.
+  useEffect(() => {
+    const sent = codeSentTo("provider");
+    if (!sent) return;
+    if (sent.email) setEmail(sent.email);
+    else if (sent.phone) setPhone(sent.phone.replace(/^0/, "").replace(/^(\d{3})(\d{3})/, "$1 $2 "));
+    setMode(sent.email ? "email" : "phone");
+    setStep("code");
+  }, []);
+
   /** Asks the API for a code. Returns false, with the reason shown, if it couldn't. */
   async function send() {
     setErr("");
@@ -157,7 +172,14 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
       setBusy(true);
       try {
         await requestCode(target(), "provider");
+        rememberCodeSent("provider", target());
       } catch (x) {
+        if (tooSoon(x)) {
+          rememberCodeSent("provider", target());
+          setStep("code");
+          setErr(haveCodeHint(x));
+          return false;
+        }
         setErr(x instanceof ApiError ? x.message : "Couldn't send the code. Try again.");
         return false;
       } finally {
@@ -196,6 +218,7 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
             setBusy(false);
           }
         }
+        forgetCodeSent("provider");
         providerSignIn();
         toast(`Welcome back, ${name.split(" ")[0]}`);
         router.push(next);
@@ -240,7 +263,7 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
           </div>
           <div className="small" style={{ marginTop: 8, display: "flex", justifyContent: "space-between", gap: 12 }}>
             {seconds > 0 ? <span>Resend code in 0:{String(seconds).padStart(2, "0")}</span> : <button type="button" disabled={busy} style={{ color: "#00A896", fontWeight: 600 }} onClick={async () => { if (await send()) { setCode(""); toast("A new code is on its way"); } }}>Resend code</button>}
-            <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => { setStep("contact"); setCode(""); setErr(""); }}>Use another {mode === "phone" ? "number" : "email"}</button>
+            <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => { forgetCodeSent("provider"); setStep("contact"); setCode(""); setErr(""); }}>Use another {mode === "phone" ? "number" : "email"}</button>
           </div>
         </div>
       )}

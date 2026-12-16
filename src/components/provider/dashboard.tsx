@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { DeclineButton } from "@/components/design/decline-button";
 import { Ic, type IconName } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { PageHead } from "@/components/provider/provider-shell";
@@ -21,7 +22,7 @@ export function CustAvatar({ src, name, size }: { src?: string; name: string; si
 /** Desktop provider frame 01 — dashboard. */
 export function ProviderDashboard() {
   const { state } = useStore();
-  const { setProvider, declineRequest, toast } = useActions();
+  const { setProvider } = useActions();
   const [greet, setGreet] = useState("Good morning");
   useEffect(() => {
     const h = new Date().getHours();
@@ -82,7 +83,7 @@ export function ProviderDashboard() {
                   </div>
                 </div>
                 <span className={`badge ${st.badge}`}><i />{st.label}</span>
-                {b.status === "requested" ? <button type="button" className="btn o" style={{ height: 38 }} onClick={() => { declineRequest(b.id); toast(`Declined ${b.title} for ${c.name}`); }}>Decline</button> : null}
+                {b.status === "requested" ? <DeclineButton className="btn o" style={{ height: 38 }} id={b.id} title={b.title} customer={c.name} done={`Declined ${b.title} for ${c.name}`}>Decline</DeclineButton> : null}
                 <Link href={`/provider/requests?id=${b.id}`} className="btn p" style={{ height: 38 }}>{b.status === "requested" ? "View & quote" : "View quote"}</Link>
               </div>
             );

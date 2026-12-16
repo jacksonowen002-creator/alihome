@@ -60,6 +60,11 @@ describe("disputes", () => {
     expect(d.body.complaint).toMatchObject({ status: "open", dispute: { want: "partial" } });
     expect(d.body.complaint.ref).toMatch(/^AH-CP-\d+$/);
     expect((await get(b.id)).status).toBe("disputed");
+    // Neither side can end the dispute by cancelling or starting the job again: the held money would be stuck or released.
+    for (const [path, token] of [["cancel", ada.token], ["cancel", emeka.token], ["start", emeka.token], ["done", emeka.token]] as const) {
+      expect((await s.call("POST", `/v1/bookings/${b.id}/${path}`, { token, body: path === "cancel" ? { reason: "Changed my mind" } : {} })).status).toBe(409);
+    }
+    expect((await get(b.id)).status).toBe("disputed");
 
     // The 3-day release doesn't touch a disputed job.
     await sql("update bookings set provider_done_at = now() - interval '5 days' where id = $1", [b.id]);

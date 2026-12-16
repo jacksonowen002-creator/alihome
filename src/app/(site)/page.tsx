@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Adaptive } from "@/components/device";
+import { GoToDashboard } from "@/components/go-to-dashboard";
 import { MHome } from "@/components/mobile/customer/public";
 import { Landing } from "@/components/site/landing";
 import { JsonLd, WebPage } from "@/components/site/web-page";
@@ -45,6 +46,7 @@ export default function Page() {
           ],
         }}
       />
+      <GoToDashboard />
       <Adaptive
         mobile={<MHome />}
         desktop={

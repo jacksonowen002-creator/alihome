@@ -7,7 +7,7 @@ import { MAX_QUOTE, MIN_QUOTE } from "./modules/bookings/rules.js";
 import { MIN_WITHDRAWAL } from "./modules/payments/service.js";
 
 type Schema = Record<string, unknown>;
-type Who = "public" | "customer" | "provider" | "customer|provider" | "admin";
+type Who = "public" | "customer" | "provider" | "customer|provider" | "customer|provider|admin" | "admin";
 type Op = { tag: string; summary: string; who: Who; body?: Schema; /** The body is a photo, not JSON. */ image?: boolean; query?: Record<string, Schema>; ok?: number; notes?: string };
 
 const str = (extra: Schema = {}): Schema => ({ type: "string", ...extra });
@@ -194,6 +194,9 @@ const ops: Record<string, Op> = {
   "GET /v1/notifications": { tag: "Notifications", who: "customer|provider", summary: "My notifications", query: page(50) },
   "POST /v1/notifications/{id}/read": { tag: "Notifications", who: "customer|provider", summary: "Mark one as read" },
   "POST /v1/notifications/read-all": { tag: "Notifications", who: "customer|provider", summary: "Mark all as read" },
+  "GET /v1/push/key": { tag: "Notifications", who: "public", summary: "The server's public push key, or null when push is switched off" },
+  "POST /v1/push/subscriptions": { tag: "Notifications", who: "customer|provider|admin", ok: 204, summary: "Send this device push notifications", body: obj({ endpoint: str({ description: "From PushSubscription.toJSON(); only the browsers' own push services" }), keys: obj({ p256dh: str(), auth: str() }, ["p256dh", "auth"]) }, ["endpoint", "keys"]) },
+  "POST /v1/push/unsubscribe": { tag: "Notifications", who: "customer|provider|admin", ok: 204, summary: "Stop push on this device", body: obj({ endpoint: str() }, ["endpoint"]) },
 
   // Support
   "POST /v1/support": {
@@ -294,6 +297,9 @@ const ops: Record<string, Op> = {
   },
   "POST /v1/admin/reviews/{id}": { tag: "Admin desk", who: "admin", summary: "Hide or show a review (id is the booking's)", body: obj({ hidden: { type: "boolean" } }, ["hidden"]) },
   "GET /v1/admin/flagged-messages": { tag: "Admin desk", who: "admin", summary: "Chat messages that look like phone numbers, emails or bank accounts" },
+  "GET /v1/admin/chats": { tag: "Admin desk", who: "admin", summary: "Chat monitoring: conversations with flagged messages nobody has checked, or all", query: { view: str({ enum: ["open", "all"], default: "open" }), q: str({ description: "Search the two names" }) } },
+  "GET /v1/admin/chats/{id}": { tag: "Admin desk", who: "admin", summary: "One whole conversation with flag reasons (recorded in the admin log)" },
+  "POST /v1/admin/chats/{id}/review": { tag: "Admin desk", who: "admin", summary: "Close the flags: no problem, or warn one person (they get a notification)", body: obj({ outcome: str({ enum: ["ok", "warned"] }), who: str({ enum: ["customer", "provider"], description: "Needed for warned" }), note: str({ maxLength: 250, description: "Shown to the person" }) }, ["outcome"]) },
   "GET /v1/admin/listings": { tag: "Admin desk", who: "admin", summary: "Services waiting for review, live, paused and rejected" },
   "POST /v1/admin/listings/{id}/decision": { tag: "Admin desk", who: "admin", summary: "Approve a service, or take it down with a reason", body: obj({ approve: { type: "boolean" }, note: str({ maxLength: 300, description: "Needed when rejecting; the provider sees it" }) }, ["approve"]) },
   "GET /v1/admin/tickets": { tag: "Admin desk", who: "admin", summary: "Support inbox" },
@@ -346,7 +352,7 @@ const errors = (op: Op) => ({
   ...(op.who === "public" ? {} : { 401: { description: "Not signed in" }, 403: { description: "Wrong account type for this action" } }),
   429: { description: "Too many requests; see the Retry-After header" },
 });
-const WHO: Record<Exclude<Who, "public">, string> = { customer: "Customer account.", provider: "Provider account.", "customer|provider": "Customer or provider account.", admin: "Admin account (email sign-in with `role: admin`)." };
+const WHO: Record<Exclude<Who, "public">, string> = { customer: "Customer account.", provider: "Provider account.", "customer|provider": "Customer or provider account.", "customer|provider|admin": "Any signed-in account.", admin: "Admin account (email sign-in with `role: admin`)." };
 
 export function openApiDocument() {
   const paths: Record<string, Record<string, unknown>> = {};

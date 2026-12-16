@@ -113,9 +113,14 @@ export function refresh(role: Role): Promise<Session | null> {
   return refreshing[role]!;
 }
 
+let acted = 0;
+/** The person just changed a booking, payment or complaint in this tab: its own notification needs no banner on top. */
+export const justActed = () => Date.now() - acted < 4000;
+
 /** Calls the API as the given role, refreshing the access token when it is about to expire or was rejected. */
 export async function api<T = unknown>(role: Role | null, method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   if (!role) return (await raw(method, path, body)) as T;
+  if (method !== "GET" && /^\/v1\/(bookings|payments|complaints|provider\/withdrawals)/.test(path)) acted = Date.now();
   let s = sessions[role];
   if (!s || s.expiresAt - Date.now() < 30_000) s = (await refresh(role)) ?? undefined;
   if (!s) throw new ApiError(401, "unauthorized", "Please sign in again.");
@@ -180,6 +185,8 @@ export async function verifyCode(target: Target, role: Role, code: string, name?
 }
 
 export async function signOut(role: Role) {
+  // While the session still works: this device stops getting the person's push notifications.
+  await import("@/lib/push").then((m) => m.dropPush(role)).catch(() => undefined);
   try {
     await raw("POST", `/v1/auth/logout?role=${role}`);
   } finally {

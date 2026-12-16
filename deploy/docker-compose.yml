@@ -69,6 +69,8 @@ services:
       DEMO_CODE: ${DEMO_CODE:-}
       PAYSTACK_SECRET_KEY: ${PAYSTACK_SECRET_KEY:-}
       PAYSTACK_CALLBACK_URL: ${PAYSTACK_CALLBACK_URL:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       UPLOAD_DIR: /app/uploads
       # The website, for links in emails.
       SITE_URL: ${SITE_URL:-https://alihome.ng}

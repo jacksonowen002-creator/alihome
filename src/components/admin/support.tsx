@@ -1,10 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useState } from "react";
 import { AdminHead, Who, matches, useAdminSearch } from "@/components/admin/admin-shell";
-import { useAdminDb } from "@/lib/admin-store";
-import { useDeskTickets, useFlagged } from "@/lib/admin-desk";
+import { useDeskTickets } from "@/lib/admin-desk";
 import { fmtAgo } from "@/lib/data/view";
 import { useStore } from "@/lib/store";
 
@@ -79,38 +77,6 @@ export function AdminSupport() {
           </section>
         ) : null}
       </div>
-    </>
-  );
-}
-
-/** Chat messages with a phone number, account number or a request to pay outside Alihome. */
-export function AdminFlagged() {
-  const q = useAdminSearch();
-  const list = useFlagged();
-  const db = useAdminDb();
-  const rows = (list ?? []).filter((m) => matches(q, m.senderName, m.text));
-  return (
-    <>
-      <AdminHead title="Flagged messages" sub="Chat messages that share contact or bank details, or ask to pay outside Alihome. They are delivered; this list helps you spot repeat offenders." />
-      <section className="panel shadow" aria-label="Flagged messages">
-        <table>
-          <thead><tr><th>From</th><th>Message</th><th>When</th><th>Latest booking</th></tr></thead>
-          <tbody>
-            {rows.map((m) => {
-              const b = db.bookings.find((x) => x.customerId === m.customerId && x.providerId === m.providerId);
-              return (
-                <tr key={m.id}>
-                  <td><b>{m.senderName}</b><div className="small">{m.from === "provider" ? "Provider" : "Customer"}</div></td>
-                  <td style={{ overflowWrap: "anywhere" }}>{m.text}</td>
-                  <td className="small">{fmtAgo(m.at)}</td>
-                  <td>{b ? <Link href={`/admin/bookings?id=${b.id}`} style={{ color: "#00877A", fontWeight: 600 }}>{b.ref ?? b.id}</Link> : "—"}</td>
-                </tr>
-              );
-            })}
-            {!rows.length ? <tr><td colSpan={4} className="p">{list ? "No flagged messages." : "Loading…"}</td></tr> : null}
-          </tbody>
-        </table>
-      </section>
     </>
   );
 }

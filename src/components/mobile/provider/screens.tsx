@@ -1,5 +1,8 @@
 "use client";
 
+import { ActButton } from "@/components/design/act-button";
+import { DeclineButton } from "@/components/design/decline-button";
+import { DeviceNotifySettings } from "@/components/design/notify-settings";
 import { TypingBubble } from "@/components/design/typing-bubble";
 import { sendTyping, useTyping } from "@/lib/typing";
 import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
@@ -50,7 +53,7 @@ function Toggle({ on, onChange, label, dark }: { on: boolean; onChange: (v: bool
 
 export function PHome() {
   const { db, ready, jobs, p } = useProviderData();
-  const { setProvider, declineRequest, toast } = useActions();
+  const { setProvider, toast } = useActions();
   const router = useRouter();
   const [greet, setGreet] = useState("Good morning");
   useEffect(() => {
@@ -114,7 +117,7 @@ export function PHome() {
           </div>
           {requests.length === 0 ? <Empty icon="briefcase" title="No new requests" body={p.available ? "New requests from customers in your areas show up here." : "Turn on availability to receive requests."} /> : null}
           <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
-            {requests.slice(0, 4).map((b) => <RequestCard key={b.id} b={b} onDecline={() => { declineRequest(b.id); toast(`Declined ${b.title}`); }} />)}
+            {requests.slice(0, 4).map((b) => <RequestCard key={b.id} b={b} />)}
           </ul>
         </section>
         {active.length ? (
@@ -133,7 +136,7 @@ export function PHome() {
   );
 }
 
-function RequestCard({ b, onDecline }: { b: Booking; onDecline: () => void }) {
+function RequestCard({ b }: { b: Booking }) {
   const db = useStore().state.db;
   const c = customerOf(db, b);
   const st = b.status === "quoted" ? { label: "Quote sent", badge: "b-blue" } : db.messages.some((m) => m.threadId === threadId(c.id, PRO) && m.from === "provider" && m.at > b.events[0].at) ? { label: "Chatting", badge: "b-blue" } : { label: "New", badge: "b-amber" };
@@ -153,7 +156,7 @@ function RequestCard({ b, onDecline }: { b: Booking; onDecline: () => void }) {
         {b.quotation ? <span className="r"><b style={{ fontSize: 12 }}>{naira(b.quotation.amount)}</b></span> : null}
       </div>
       <div style={{ display: "flex", gap: 10 }}>
-        {b.status === "requested" ? <button type="button" className="btn o" style={{ flex: 1, height: 42 }} onClick={onDecline}>Decline</button> : <Link href={`/provider/messages?with=${c.id}`} className="btn o" style={{ flex: 1, height: 42 }}>Chat</Link>}
+        {b.status === "requested" ? <DeclineButton className="btn o" style={{ flex: 1, height: 42 }} id={b.id} title={b.title} customer={c.name} done={`Declined ${b.title}`}>Decline</DeclineButton> : <Link href={`/provider/messages?with=${c.id}`} className="btn o" style={{ flex: 1, height: 42 }}>Chat</Link>}
         <Link href={`/provider/requests?id=${b.id}`} className="btn p" style={{ flex: 1.2, height: 42 }}>{b.status === "requested" ? "View & quote" : "View quote"}</Link>
       </div>
     </li>
@@ -162,13 +165,13 @@ function RequestCard({ b, onDecline }: { b: Booking; onDecline: () => void }) {
 
 function JobCard({ b }: { b: Booking }) {
   const db = useStore().state.db;
-  const { startJob, markDone, toast } = useActions();
+  const { startJob, markDone } = useActions();
   const c = customerOf(db, b);
   const st = PROVIDER_STATUS[b.status];
   const today = new Date(b.date).toDateString() === new Date().toDateString();
   let action: React.ReactNode = null;
-  if (b.status === "scheduled") action = <button type="button" className={`btn ${today ? "p" : "o"}`} style={{ height: 38 }} onClick={() => { startJob(b.id); toast(`Started ${b.title}. ${c.name.split(" ")[0]} has been notified.`); }}>Start job</button>;
-  else if (b.status === "in_progress" && !b.providerDoneAt) action = <button type="button" className="btn p" style={{ height: 38 }} onClick={() => { markDone(b.id); toast(`Marked done. ${c.name.split(" ")[0]} will check the work and release the payment.`); }}>Mark as done</button>;
+  if (b.status === "scheduled") action = <ActButton className={`btn ${today ? "p" : "o"}`} style={{ height: 38 }} act={() => startJob(b.id)} done={`Started ${b.title}. ${c.name.split(" ")[0]} has been notified.`}>Start job</ActButton>;
+  else if (b.status === "in_progress" && !b.providerDoneAt) action = <ActButton className="btn p" style={{ height: 38 }} act={() => markDone(b.id)} done={`Marked done. ${c.name.split(" ")[0]} will check the work and release the payment.`}>Mark as done</ActButton>;
   else if (b.status === "in_progress") action = <RemindPay b={b} />;
   else if (b.status === "awaiting_payment") action = <RemindPay b={b} />;
   else if (b.status === "completed") action = <b style={{ font: "700 13px/18px Plus Jakarta Sans", color: "#00877A" }}>+{naira(providerNet(b.payment!))}</b>;
@@ -199,7 +202,6 @@ function JobCard({ b }: { b: Booking }) {
 export function PJobs() {
   const { ready, jobs } = useProviderData();
   const params = useSearchParams();
-  const { declineRequest, toast } = useActions();
   const [picked, setTab] = useState<"requests" | "upcoming" | "pay" | "done" | null>((params.get("tab") as "pay") || null);
   if (!ready) return <MLoading tabs="provider" />;
   const lists = {
@@ -229,7 +231,7 @@ export function PJobs() {
         )}
         {shown.length === 0 ? <Empty icon="briefcase" title="Nothing here yet" body={tab === "requests" ? "New requests show up here." : "Jobs move here as they progress."} /> : null}
         <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: 12 }}>
-          {shown.map((b) => (tab === "requests" ? <RequestCard key={b.id} b={b} onDecline={() => { declineRequest(b.id); toast(`Declined ${b.title}`); }} /> : <JobCard key={b.id} b={b} />))}
+          {shown.map((b) => (tab === "requests" ? <RequestCard key={b.id} b={b} /> : <JobCard key={b.id} b={b} />))}
         </ul>
       </div>
     </MScreen>
@@ -339,10 +341,12 @@ export function QuoteFields({ q, idp, services }: { q: ReturnType<typeof useQuot
 
 export function PRequest() {
   const { db, ready, jobs } = useProviderData();
-  const { declineRequest, startJob, markDone, toast } = useActions();
+  const { startJob, markDone, toast } = useActions();
   const params = useSearchParams();
   const router = useRouter();
-  const b = jobs.find((x) => x.id === params.get("id")) ?? jobs.find((x) => x.status === "requested");
+  // A link to one job never opens another one.
+  const asked = params.get("id");
+  const b = jobs.find((x) => (asked ? x.id === asked : x.status === "requested"));
   const q = useQuoteDraft(b);
   const [revising, setRevising] = useState(false);
   if (!ready) return <MLoading />;
@@ -365,9 +369,9 @@ export function PRequest() {
   const bottom = canQuote ? (
     <button type="button" className="btn p l pbtn" onClick={submit}><Ic n="send" s={18} c="#FFFFFF" />{revise ? "Send new quotation" : "Send quotation"}</button>
   ) : b.status === "scheduled" ? (
-    <button type="button" className="btn p l pbtn" onClick={() => { startJob(b.id); toast("Job started"); }}>Start job</button>
+    <ActButton className="btn p l pbtn" act={() => startJob(b.id)} done="Job started">Start job</ActButton>
   ) : b.status === "in_progress" && !b.providerDoneAt ? (
-    <button type="button" className="btn p l pbtn" onClick={() => { markDone(b.id); toast("Marked as done. The customer checks and releases the payment."); }}>Mark as done</button>
+    <ActButton className="btn p l pbtn" act={() => markDone(b.id)} done="Marked as done. The customer checks and releases the payment.">Mark as done</ActButton>
   ) : (
     <Link href={`/provider/messages?with=${c.id}`} className="btn o l">Message {c.name.split(" ")[0]}</Link>
   );
@@ -396,7 +400,7 @@ export function PRequest() {
             <h2 className="m-sec-t" style={{ fontSize: 17 }}>{revise ? "Change your quotation" : "Send official quotation"}</h2>
             <QuoteFields q={q} idp="pq" />
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div>
-            {revise ? <button type="button" className="btn o" onClick={() => setRevising(false)}>Keep the old one</button> : <button type="button" className="btn g" style={{ color: "#D13438" }} onClick={() => { declineRequest(b.id); toast("Request declined"); router.push("/provider"); }}>Decline this request</button>}
+            {revise ? <button type="button" className="btn o" onClick={() => setRevising(false)}>Keep the old one</button> : <DeclineButton className="btn g" style={{ color: "#D13438" }} id={b.id} title={b.title} customer={c.name} done="Request declined" then={() => router.push("/provider")}>Decline this request</DeclineButton>}
           </>
         ) : b.quotation ? (
           <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }}>
@@ -571,6 +575,7 @@ export function PAddService() {
 export function PWallet() {
   const { db, ready, p, jobs } = useProviderData();
   const { withdraw, toast } = useActions();
+  const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [all, setAll] = useState(false);
   const [amount, setAmount] = useState("");
@@ -646,11 +651,15 @@ export function PWallet() {
       <Sheet open={sheet} onClose={() => setSheet(false)} title="Request withdrawal">
         <form
           style={{ display: "flex", flexDirection: "column", gap: 14 }}
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
+            if (busy) return;
             if (value < 5000) return setErr("The minimum withdrawal is ₦5,000.");
             if (value > w.available) return setErr(`You can withdraw up to ${naira(w.available)}.`);
-            withdraw(value, bank);
+            setBusy(true);
+            const sent = await withdraw(value, bank);
+            setBusy(false);
+            if (!sent) return;
             setSheet(false);
             toast(`Withdrawal of ${naira(value)} sent for admin approval`);
           }}
@@ -659,7 +668,7 @@ export function PWallet() {
             <label className="m-label" htmlFor="pw-amt">Amount</label>
             <div className={`inp ${err ? "err" : ""}`} style={{ height: 58, font: "800 22px/28px Plus Jakarta Sans" }}>
               <span style={{ color: "#6B7A90" }}>₦</span>
-              <input id="pw-amt" inputMode="numeric" autoFocus value={amount} placeholder="100,000" style={{ fontSize: 22, fontWeight: 800 }} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 9); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
+              <input id="pw-amt" inputMode="numeric" autoFocus value={amount} placeholder={Math.max(5000, w.available).toLocaleString("en-NG")} style={{ fontSize: 22, fontWeight: 800 }} onChange={(e) => { const n = e.target.value.replace(/\D/g, "").slice(0, 9); setAmount(n ? Number(n).toLocaleString("en-NG") : ""); setErr(""); }} />
             </div>
             {err ? <p className="err-text">{err}</p> : <p className="small" style={{ marginTop: 6 }}>Available: {naira(w.available)} · <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => setAmount(w.available.toLocaleString("en-NG"))}>Withdraw all</button></p>}
           </div>
@@ -877,6 +886,7 @@ export function PProfile() {
           <ContactField as="provider" kind="phone" value={p.phone} idp="pp" />
           <ContactField as="provider" kind="email" value={p.email ?? ""} idp="pp" />
           <div className="kv" style={{ gap: 12 }}><b>Email me about requests and payments</b><Toggle on={p.emails ?? true} label="Email notifications" onChange={(v) => setProvider({ emails: v })} /></div>
+          <div id="notifications" style={{ margin: "-6px 0" }}><DeviceNotifySettings role="provider" /></div>
         </section>
         <div className="m-card m-list" style={{ overflow: "hidden" }}>
           <Row icon="map" title="Areas served & documents" sub={p.areas.join(", ")} href="/provider/join?step=2" />
@@ -885,7 +895,8 @@ export function PProfile() {
           {shownService ? <Row icon="eye" title="See your service as customers do" sub={shownService.title} href={`/services/${LIVE ? shownService.id : "deep-home-cleaning"}`} /> : null}
           <Row icon="chat" title="Contact support" href="/provider/support" />
           <Row icon="file" title="Terms & privacy policy" href="/terms" />
-          <Row icon="home" title="Switch to customer app" href="/" />
+          {/* Live, a browser is signed in to one account at a time, so there is nothing to switch to. */}
+          {LIVE ? null : <Row icon="home" title="Switch to customer app" href="/" />}
           <Row icon="logout" title="Log out" danger onClick={() => { providerSignOut(); toast("Signed out of the provider app"); router.push("/become-a-provider"); }} />
         </div>
         <section className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }} aria-label="Privacy and security">

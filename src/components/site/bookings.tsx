@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Star } from "@/components/design/glyphs";
 import { ConfirmRelease } from "@/components/design/confirm-release";
 import { DisputeCard } from "@/components/design/dispute-card";
 import { RescheduleCard } from "@/components/design/job-changes";
+import { ActButton } from "@/components/design/act-button";
 import { Ic } from "@/components/design/ic";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, reportHref } from "@/lib/policy";
 import { Photo } from "@/components/design/photo";
 import { getProvider } from "@/lib/catalog";
+import { LIVE } from "@/lib/mode";
 import type { Booking } from "@/lib/data/types";
 import { CUSTOMER_STATUS, autoReleaseAt, cancelNote, canDispute, coverOf, fmtDay, fmtDayTime, fmtShort, isActive, naira, paymentLine, timeline, rate } from "@/lib/data/view";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
@@ -40,8 +42,41 @@ export function Bookings({ initialId }: { initialId?: string }) {
     }
   }, [state.hydrated, initialId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!state.hydrated || !me) return <div style={{ height: 900 }} />;
   const current = lists[tab].find((b) => b.id === sel) ?? lists[tab][0];
+  // The booking on screen can move to another list while it is open (confirmed, dispute decided, cancelled by the
+  // provider): follow it there, instead of silently showing a different one.
+  const shown = useRef<{ tab: Tab; id?: string } | null>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- every render: it only compares ids
+  useEffect(() => {
+    if (!state.hydrated) return;
+    // Only when the list changed under it, not when another tab was opened.
+    const id = shown.current?.tab === tab ? shown.current.id : undefined;
+    const moved = id && !lists[tab].some((b) => b.id === id) ? (Object.keys(lists) as Tab[]).find((t) => lists[t].some((b) => b.id === id)) : undefined;
+    if (moved) {
+      setTab(moved);
+      setSel(id);
+    } else shown.current = { tab, id: current?.id };
+  });
+
+  if (!state.hydrated || !me) return <div style={{ height: 900 }} />;
+  // A link to a booking this account doesn't have must not open another one.
+  if (initialId && sel === initialId && !mine.some((b) => b.id === initialId)) {
+    if (LIVE && !state.liveProviders) return <div style={{ height: 900 }} />;
+    return (
+      <div className="wrap" style={{ paddingTop: 56, paddingBottom: 96 }}>
+        <div className="wcard shadow" style={{ padding: "56px 24px", display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
+          <span className="ibox" style={{ width: 56, height: 56, borderRadius: 18 }}><Ic n="calendar" s={26} c="#00A896" /></span>
+          <h1 className="h2">We can&apos;t find that booking</h1>
+          <p className="p">It may belong to another account, or the link is old.</p>
+          <Link href="/bookings" className="btn p" style={{ marginTop: 8 }}>My bookings</Link>
+        </div>
+      </div>
+    );
+  }
+  const pick = (t: Tab) => {
+    setTab(t);
+    setSel(undefined);
+  };
 
   return (
     <div className="wrap" style={{ paddingTop: 28, paddingBottom: 64, display: "flex", flexDirection: "column", gap: 20 }}>
@@ -49,7 +84,7 @@ export function Bookings({ initialId }: { initialId?: string }) {
         <h1 className="wh1" style={{ fontSize: 32, lineHeight: "40px" }}>My bookings</h1>
         <div className="utabs" style={{ border: "none" }} role="tablist" aria-label="Booking status">
           {(["active", "completed", "cancelled"] as const).map((t) => (
-            <div key={t} role="tab" tabIndex={0} aria-selected={tab === t} className={tab === t ? "a" : ""} style={{ cursor: "pointer" }} onClick={() => { setTab(t); setSel(undefined); }} onKeyDown={(e) => e.key === "Enter" && (setTab(t), setSel(undefined))}>
+            <div key={t} role="tab" tabIndex={0} aria-selected={tab === t} className={tab === t ? "a" : ""} style={{ cursor: "pointer" }} onClick={() => pick(t)} onKeyDown={(e) => e.key === "Enter" && pick(t)}>
               {t[0].toUpperCase() + t.slice(1)} ({lists[t].length})
             </div>
           ))}
@@ -74,21 +109,29 @@ export function Bookings({ initialId }: { initialId?: string }) {
               </li>
             );
           })}
-          {lists[tab].length === 0 ? <li className="p" style={{ padding: 20 }}>No {tab} bookings.</li> : null}
+          {lists[tab].length === 0 ? (
+            <li className="wcard" style={{ padding: "56px 24px", display: "flex", flexDirection: "column", alignItems: "center", gap: 10, textAlign: "center" }}>
+              <span className="ibox" style={{ width: 56, height: 56, borderRadius: 18 }}><Ic n="calendar" s={26} c="#00A896" /></span>
+              <b style={{ font: "700 18px/24px Plus Jakarta Sans" }}>No {tab} bookings</b>
+              <span className="p">{tab === "active" ? "Request a free quote from a verified cleaner to get started." : "They show up here."}</span>
+              {tab === "active" ? <Link href="/services" className="btn p" style={{ marginTop: 8 }}>Find a cleaner</Link> : null}
+            </li>
+          ) : null}
         </ul>
-        {current ? <Detail b={current} /> : null}
+        {current ? <Detail key={current.id} b={current} /> : null}
       </div>
     </div>
   );
 }
 
 function Detail({ b }: { b: Booking }) {
-  const { review, toast } = useActions();
+  const { review } = useActions();
   const p = getProvider(b.providerId);
   const st = CUSTOMER_STATUS[b.status];
   const steps = timeline(b);
   const dead = b.status === "cancelled" || b.status === "declined";
   const [rating, setRating] = useState(0);
+  const [words, setWords] = useState("");
 
   return (
     <article className="wcard shadow" style={{ flex: 1, padding: 28, display: "flex", flexDirection: "column", gap: 20 }} aria-labelledby="bk-title">
@@ -148,7 +191,10 @@ function Detail({ b }: { b: Booking }) {
                 ))}
               </div>
               {b.review ? <p className="small" style={{ marginTop: 6 }}>“{b.review.text}”</p> : rating ? (
-                <button type="button" className="btn s" style={{ marginTop: 10, width: "100%" }} onClick={() => { review(b.id, { stars: rating, tags: [], text: `${["", "Poor", "Fair", "Good", "Great", "Excellent"][rating]} service.`, photos: [] }); toast("Thanks for your review!"); }}>Submit rating</button>
+                <>
+                  <textarea className="ta" aria-label="Write a review (optional)" placeholder="How did it go? (optional)" maxLength={600} value={words} onChange={(e) => setWords(e.target.value)} style={{ marginTop: 10, width: "100%", height: 76, resize: "none", outline: "none", display: "block" }} />
+                  <ActButton className="btn s" style={{ marginTop: 10, width: "100%" }} act={() => review(b.id, { stars: rating, tags: [], text: words.trim() || `${["", "Poor", "Fair", "Good", "Great", "Excellent"][rating]} service.`, photos: [] })} done="Thanks for your review!">Submit rating</ActButton>
+                </>
               ) : null}
             </div>
           ) : null}

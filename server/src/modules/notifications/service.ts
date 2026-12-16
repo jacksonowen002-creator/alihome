@@ -14,7 +14,7 @@ const toDTO = (n: typeof notifications.$inferSelect): NotificationDTO => ({ id: 
 const clip = (s: string, max: number) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 
 export function createNotificationService(deps: Deps) {
-  const { db, realtime, mail, kv, config, log } = deps;
+  const { db, realtime, mail, kv, config, log, push } = deps;
   /** Email copies per person per day, and desk alerts per hour: a busy day, not a flood from the mailbox. */
   const MAILS_PER_DAY = 40;
   const ALERTS_PER_HOUR = 30;
@@ -48,16 +48,24 @@ export function createNotificationService(deps: Deps) {
     /** After commit: pushes each notification to its owner's open apps. */
     emit(items: { userId: string; dto: NotificationDTO }[]) {
       for (const i of items) realtime.toUsers([i.userId], "notification:new", i.dto);
+      push.toUsers(items.map(({ userId, dto }) => ({ userId, message: { title: dto.title, body: dto.body, href: dto.href, tag: dto.id } })));
       void emailCopies(items).catch((err) => log.error({ err }, "Notification email failed"));
     },
 
     /** Emails every active admin that something is waiting on the desk. Fire and forget. */
     alertAdmins(subject: string, text: string, path: string) {
       void (async () => {
-        if (!mail.sendNotice || (await kv.incr("rl:admin-alerts", 3600)) > ALERTS_PER_HOUR) return;
-        const admins = await db.select({ email: users.email }).from(users).where(and(eq(users.role, "admin"), eq(users.status, "active"), isNotNull(users.emailVerifiedAt)));
-        for (const a of admins) await mail.sendNotice(a.email!, subject, `${text}\n\nOpen the admin desk: ${config.SITE_URL}${path}`);
+        if ((await kv.incr("rl:admin-alerts", 3600)) > ALERTS_PER_HOUR) return;
+        const admins = await db.select({ id: users.id, email: users.email }).from(users).where(and(eq(users.role, "admin"), eq(users.status, "active"), isNotNull(users.emailVerifiedAt)));
+        push.toUsers(admins.map((a) => ({ userId: a.id, message: { title: subject, body: clip(text, 160), href: path, tag: `desk:${path}:${subject}` } })));
+        for (const a of admins) await mail.sendNotice?.(a.email!, subject, `${text}\n\nOpen the admin desk: ${config.SITE_URL}${path}`);
       })().catch((err) => log.error({ err }, "Admin alert failed"));
+    },
+
+    /** A chat that looks like money leaving Alihome: tells the admins once a day per conversation, without quoting it. */
+    async alertChat(names: string, reasons: string, threadId: string) {
+      if ((await kv.incr(`rl:chat-alert:${threadId}`, 86_400)) > 1) return;
+      this.alertAdmins("A chat needs a look", `${names}: ${reasons}.`, `/admin/chats?id=${threadId}`);
     },
 
     /**

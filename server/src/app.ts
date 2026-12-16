@@ -36,6 +36,8 @@ import { catalogRoutes } from "./modules/catalog/routes.js";
 import { attachRealtime } from "./modules/chat/realtime.js";
 import { chatRoutes } from "./modules/chat/routes.js";
 import { createChatService } from "./modules/chat/service.js";
+import { pushRoutes } from "./modules/push/routes.js";
+import { createPushService, createWebPush, type PushSender } from "./modules/push/service.js";
 import { meRoutes } from "./modules/me/routes.js";
 import { createPaystack, type Paystack } from "./modules/payments/paystack.js";
 import { paymentRoutes } from "./modules/payments/routes.js";
@@ -46,7 +48,7 @@ import { createFeedbackService } from "./modules/feedback/service.js";
 import { notificationRoutes } from "./modules/notifications/routes.js";
 import { createNotificationService } from "./modules/notifications/service.js";
 
-export async function buildApp(config: Config, overrides: { sms?: SmsSender; mail?: MailSender; paystack?: Paystack; logger?: FastifyServerOptions["logger"] } = {}) {
+export async function buildApp(config: Config, overrides: { sms?: SmsSender; mail?: MailSender; paystack?: Paystack; push?: PushSender; logger?: FastifyServerOptions["logger"] } = {}) {
   const app = Fastify({
     logger: overrides.logger ?? {
       level: config.LOG_LEVEL,
@@ -75,6 +77,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   const kv = redis ? new RedisKV(redis) : new MemoryKV();
   const { pool, db } = createDb(config);
   const deps: Deps = {
+    push: createPushService({ db, log: app.log }, overrides.push ?? createWebPush(config)),
     config,
     db,
     kv,
@@ -171,6 +174,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   await catalogRoutes(app, deps);
   await meRoutes(app, deps, auth);
   const notes = createNotificationService(deps);
+  chat.onSerious = (names, reasons, threadId) => notes.alertChat(names, reasons, threadId);
   const payments = createPaymentService(deps, overrides.paystack ?? createPaystack(config, app.log), notes);
   const bookings = createBookingService(deps, chat, payments, notes);
   const feedback = createFeedbackService(deps, bookings, notes);
@@ -179,12 +183,13 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   await paymentRoutes(app, payments);
   await feedbackRoutes(app, feedback);
   await notificationRoutes(app, notes);
+  await pushRoutes(app, deps);
   const listings = createListingService(deps, notes);
   await listingRoutes(app, listings);
   const support = createSupportService(deps, notes);
   await supportRoutes(app, deps, support);
   const admin = createAdminService(deps, notes);
-  await adminRoutes(app, deps, { admin, bookings, feedback, chat, payments, listings, support });
+  await adminRoutes(app, deps, { admin, bookings, feedback, chat, payments, listings, support, notes });
   const housekeeping = createHousekeeping(deps);
   const stopJobs = startJobs(deps, { bookings, payments, feedback, notes, housekeeping });
 

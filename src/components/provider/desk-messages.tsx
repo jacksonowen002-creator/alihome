@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ActButton } from "@/components/design/act-button";
 import { EvidencePhotos } from "@/components/design/dispute-card";
 import { RescheduleCard } from "@/components/design/job-changes";
 import { readImages } from "@/lib/files";
@@ -94,7 +95,7 @@ const preview = (m?: Message) => (!m ? "No messages yet" : m.kind === "quote" ? 
 function Conversation({ customerId }: { customerId: string }) {
   const { state } = useStore();
   const db = state.db;
-  const { sendMessage, readThread, startJob, markDone, toast } = useActions();
+  const { sendMessage, readThread, toast } = useActions();
   const tId = threadId(customerId, PRO);
   const c = db.customers.find((x) => x.id === customerId)!;
   const t = db.threads.find((x) => x.id === tId);
@@ -215,7 +216,7 @@ function Conversation({ customerId }: { customerId: string }) {
             {["scheduled", "in_progress", "awaiting_payment"].includes(job.status) ? <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{PROVIDER_PAY_RULE}</span></div> : null}
             <div style={{ marginTop: "auto", display: "flex", flexDirection: "column", gap: 8 }}>
               <RescheduleCard key={job.id} b={job} role="provider" />
-              <JobAction b={job} onQuote={startQuote} onStart={() => { startJob(job.id); toast("Job started"); }} onDone={() => { markDone(job.id); toast("Marked as done. The customer checks and releases the payment."); }} />
+              <JobAction b={job} onQuote={startQuote} />
               <Link href={`/provider/requests?id=${job.id}`} className="btn o" style={{ height: 44 }}>Open job</Link>
             </div>
           </>
@@ -271,9 +272,10 @@ function QuoteCard({ b, at }: { b: Booking; at: string }) {
 }
 
 /** The next step for the provider on this job, if there is one. */
-function JobAction({ b, onQuote, onStart, onDone }: { b: Booking; onQuote: () => void; onStart: () => void; onDone: () => void }) {
+function JobAction({ b, onQuote }: { b: Booking; onQuote: () => void }) {
+  const { startJob, markDone } = useActions();
   if (b.status === "requested") return <button type="button" className="btn p pbtn" style={{ height: 46 }} onClick={onQuote}><Ic n="receipt" s={18} c="#FFFFFF" />Send quotation</button>;
-  if (b.status === "scheduled") return <button type="button" className="btn p pbtn" style={{ height: 46 }} onClick={onStart}>Start job</button>;
-  if (b.status === "in_progress" && !b.providerDoneAt) return <button type="button" className="btn p pbtn" style={{ height: 46 }} onClick={onDone}>Mark as done</button>;
+  if (b.status === "scheduled") return <ActButton className="btn p pbtn" style={{ height: 46 }} act={() => startJob(b.id)} done="Job started">Start job</ActButton>;
+  if (b.status === "in_progress" && !b.providerDoneAt) return <ActButton className="btn p pbtn" style={{ height: 46 }} act={() => markDone(b.id)} done="Marked as done. The customer checks and releases the payment.">Mark as done</ActButton>;
   return <RemindPay b={b} />;
 }
