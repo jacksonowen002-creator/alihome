@@ -198,7 +198,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
         <p className="p" style={{ marginTop: 8, fontSize: 15 }}>Log in or create an account to request services.</p>
       </div>
       <div className="seg" role="tablist" aria-label="Sign in with">
-        {(["phone", "email"] as const).map((m) => (
+        {(LIVE ? (["email", "phone"] as const) : (["phone", "email"] as const)).map((m) => (
           <div
             key={m}
             role="tab"
@@ -285,13 +285,15 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
         <Ic n="arrowRight" s={18} c="#FFFFFF" />
         {busy ? "Sending code…" : "Continue"}
       </button>
+      {/* Live: shown once Google sign-in is connected */}
+      {LIVE ? null : <>
       <div style={{ display: "flex", alignItems: "center", gap: 12 }} className="small">
         <div className="hr" style={{ flex: 1 }} />
         or continue with
         <div className="hr" style={{ flex: 1 }} />
       </div>
       <div style={{ display: "flex", gap: 12 }}>
-        <button type="button" className="btn o l " style={{ flex: 1 }} onClick={() => (LIVE ? toast("Google sign-in comes later. Use your email for now.") : finish({ name: "Ada Okafor", phone: "+234 803 412 7790", email: "ada.okafor@gmail.com" }))}>
+        <button type="button" className="btn o l " style={{ flex: 1 }} onClick={() => finish({ name: "Ada Okafor", phone: "+234 803 412 7790", email: "ada.okafor@gmail.com" })}>
           <GoogleMark />
           Google
         </button>
@@ -300,6 +302,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
           Email
         </button>
       </div>
+      </>}
       <p className="small" style={{ textAlign: "center", fontSize: 13 }}>
         Are you a cleaner?{" "}
         <Link href="/become-a-provider" style={{ color: "#00A896", fontWeight: 700 }}>

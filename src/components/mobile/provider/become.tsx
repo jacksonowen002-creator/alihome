@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
@@ -11,7 +11,7 @@ import { AppBar, Avatar, BackButton, MScreen } from "@/components/mobile/kit";
 import { Earnings, useProviderCta } from "@/components/site/become-provider";
 import { naira } from "@/lib/data/view";
 import { AVG_JOB, BENEFITS, FAQ, HOW, REQUIREMENTS, STORIES } from "@/lib/provider-pitch";
-import { ApiError, LIVE, requestCode, verifyCode } from "@/lib/api/client";
+import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
 import { useActions, useStore } from "@/lib/store";
 
 /** "Become a provider" — mobile PWA version. */
@@ -125,7 +125,7 @@ export function MBecomeProvider() {
   );
 }
 
-/** Provider log in (phone + one-time code). Signs in to the demo provider account. */
+/** Provider log in: a one-time code by email or SMS. Demo mode signs in to the demo provider account. */
 export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
   const { state } = useStore();
   const { providerSignIn, toast } = useActions();
@@ -133,11 +133,40 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
   const params = useSearchParams();
   const next = params.get("next")?.startsWith("/provider") ? params.get("next")! : "/provider";
   const [phone, setPhone] = useState("");
-  const [step, setStep] = useState<"phone" | "code">("phone");
+  const [email, setEmail] = useState("");
+  // Live: email first, like the customer form (SMS codes start once the SMS account is ready).
+  const [mode, setMode] = useState<"email" | "phone">(LIVE ? "email" : "phone");
+  const [step, setStep] = useState<"contact" | "code">("contact");
   const [code, setCode] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [seconds, setSeconds] = useState(0);
   const digits = phone.replace(/\D/g, "");
+  const target = (): Target => (mode === "phone" ? { phone: `0${digits}` } : { email: email.trim().toLowerCase() });
+
+  useEffect(() => {
+    if (seconds <= 0) return;
+    const t = setTimeout(() => setSeconds((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [seconds]);
+
+  /** Asks the API for a code. Returns false, with the reason shown, if it couldn't. */
+  async function send() {
+    setErr("");
+    if (LIVE) {
+      setBusy(true);
+      try {
+        await requestCode(target(), "provider");
+      } catch (x) {
+        setErr(x instanceof ApiError ? x.message : "Couldn't send the code. Try again.");
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    }
+    setSeconds(60);
+    return true;
+  }
 
   const body = (
     <form
@@ -145,21 +174,12 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
       style={{ display: "flex", flexDirection: "column", gap: 18, width: "100%" }}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (step === "phone") {
-          if (!/^[789][01]\d{8}$/.test(digits)) return setErr("Enter the phone number on your provider account, like 812 556 0193.");
-          setErr("");
-          if (LIVE) {
-            setBusy(true);
-            try {
-              await requestCode({ phone: `0${digits}` }, "provider");
-            } catch (x) {
-              return setErr(x instanceof ApiError ? x.message : "Couldn't send the code. Try again.");
-            } finally {
-              setBusy(false);
-            }
-          }
+        if (step === "contact") {
+          if (mode === "phone" && !/^[789][01]\d{8}$/.test(digits)) return setErr("Enter the phone number on your provider account, like 812 556 0193.");
+          if (mode === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setErr("Enter the email on your provider account.");
+          if (!(await send())) return;
+          setCode("");
           setStep("code");
-          toast("Code sent by SMS");
           return;
         }
         if (!/^\d{6}$/.test(code)) return setErr("Enter the 6-digit code.");
@@ -167,9 +187,10 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
         if (LIVE) {
           setBusy(true);
           try {
-            name = (await verifyCode({ phone: `0${digits}` }, "provider", code)).name;
+            name = (await verifyCode(target(), "provider", code)).name;
           } catch (x) {
             if (x instanceof ApiError && (x.code === "code_expired" || x.code === "code_locked")) setCode("");
+            // The API answers the same for an account that doesn't exist, so it can't be used to look people up.
             return setErr(x instanceof ApiError ? x.message : "Couldn't check the code. Try again.");
           } finally {
             setBusy(false);
@@ -182,10 +203,28 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
     >
       <div className="ibox" style={{ width: 56, height: 56, borderRadius: 18 }}><Ic n="briefcase" s={26} c="#00A896" /></div>
       <div>
-        <h1 className="h2" style={{ fontSize: 26, lineHeight: "34px" }}>{step === "phone" ? "Provider log in" : "Enter your code"}</h1>
-        <p className="p" style={{ marginTop: 6 }}>{step === "phone" ? "Manage requests, quotations, jobs and payouts." : `We sent a 6-digit code to +234 ${phone}.`}</p>
+        <h1 className="h2" style={{ fontSize: 26, lineHeight: "34px" }}>{step === "contact" ? "Provider log in" : "Enter your code"}</h1>
+        <p className="p" style={{ marginTop: 6 }}>{step === "contact" ? "Manage requests, quotations, jobs and payouts." : `If ${mode === "phone" ? `+234 ${phone}` : email.trim()} has a provider account, a 6-digit code is on its way.`}</p>
       </div>
-      {step === "phone" ? (
+      {step === "contact" ? (
+        <div className="seg" role="tablist" aria-label="Log in with">
+          {(LIVE ? (["email", "phone"] as const) : (["phone", "email"] as const)).map((m) => (
+            <div key={m} role="tab" tabIndex={0} aria-selected={mode === m} className={mode === m ? "a" : ""} onClick={() => { setMode(m); setErr(""); }} onKeyDown={(e) => { if (e.key !== "Enter" && e.key !== " ") return; e.preventDefault(); setMode(m); setErr(""); }}>
+              {m === "phone" ? "Phone number" : "Email"}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {step === "contact" && mode === "email" ? (
+        <div>
+          <label className="lbl" htmlFor="pl-email">Email address</label>
+          <div className={`inp ${err ? "err" : ""}`}>
+            <Ic n="mail" s={18} c="#6B7A90" />
+            <input id="pl-email" type="email" autoComplete="email" autoFocus maxLength={254} value={email} placeholder="you@example.com" onChange={(e) => { setEmail(e.target.value); setErr(""); }} />
+          </div>
+          <p className="small" style={{ marginTop: 8 }}>Use the email from your provider application.</p>
+        </div>
+      ) : step === "contact" ? (
         <div>
           <label className="lbl" htmlFor="pl-phone">Phone number</label>
           <div className={`inp ${err ? "err" : ""}`}>
@@ -199,10 +238,14 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
           <div className={`inp ${err ? "err" : ""}`}>
             <input id="pl-code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} value={code} placeholder="••••••" style={{ letterSpacing: ".5em", fontWeight: 700 }} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "")); setErr(""); }} />
           </div>
+          <div className="small" style={{ marginTop: 8, display: "flex", justifyContent: "space-between", gap: 12 }}>
+            {seconds > 0 ? <span>Resend code in 0:{String(seconds).padStart(2, "0")}</span> : <button type="button" disabled={busy} style={{ color: "#00A896", fontWeight: 600 }} onClick={async () => { if (await send()) { setCode(""); toast("A new code is on its way"); } }}>Resend code</button>}
+            <button type="button" style={{ color: "#00A896", fontWeight: 600 }} onClick={() => { setStep("contact"); setCode(""); setErr(""); }}>Use another {mode === "phone" ? "number" : "email"}</button>
+          </div>
         </div>
       )}
       {err ? <p className="err-text" role="alert" style={{ marginTop: -8 }}>{err}</p> : null}
-      <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>{busy ? "Please wait…" : step === "phone" ? "Send code" : "Log in"}</button>
+      <button type="submit" className="btn p l pbtn" disabled={busy} aria-busy={busy}>{busy ? "Please wait…" : step === "contact" ? "Send code" : "Log in"}</button>
       <p className="small" style={{ textAlign: "center", fontSize: 13 }}>
         New to Alihome? <Link href="/become-a-provider" style={{ color: "#00A896", fontWeight: 700 }}>Become a provider</Link>
       </p>
