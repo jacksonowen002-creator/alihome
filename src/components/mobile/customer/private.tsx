@@ -1140,16 +1140,16 @@ export function MProfile() {
             }}
           >
             <div>
-              <label className="m-label" htmlFor="ad-l">Name</label>
-              <div className="inp"><input id="ad-l" value={addr.label} onChange={(e) => setAddr({ ...addr, label: e.target.value })} placeholder="Home, Office, Mum's house" maxLength={30} /></div>
+              <label className="m-label" htmlFor="addr-l">Name</label>
+              <div className="inp"><input id="addr-l" value={addr.label} onChange={(e) => setAddr({ ...addr, label: e.target.value })} placeholder="Home, Office, Mum's house" maxLength={30} /></div>
             </div>
             <div>
-              <label className="m-label" htmlFor="ad-s">Street address</label>
-              <div className="inp"><input id="ad-s" value={addr.line} onChange={(e) => setAddr({ ...addr, line: e.target.value })} placeholder="12 Admiralty Way, Lekki Phase 1" maxLength={120} autoComplete="street-address" /></div>
+              <label className="m-label" htmlFor="addr-s">Street address</label>
+              <div className="inp"><input id="addr-s" value={addr.line} onChange={(e) => setAddr({ ...addr, line: e.target.value })} placeholder="12 Admiralty Way, Lekki Phase 1" maxLength={120} autoComplete="street-address" /></div>
             </div>
             <div>
-              <label className="m-label" htmlFor="ad-a">Area</label>
-              <div className="inp"><select id="ad-a" value={addr.area} onChange={(e) => setAddr({ ...addr, area: e.target.value })}>{(PROFILE_AREAS.includes(addr.area) ? PROFILE_AREAS : [addr.area, ...PROFILE_AREAS]).map((a) => <option key={a}>{a}</option>)}</select></div>
+              <label className="m-label" htmlFor="addr-a">Area</label>
+              <div className="inp"><select id="addr-a" value={addr.area} onChange={(e) => setAddr({ ...addr, area: e.target.value })}>{(PROFILE_AREAS.includes(addr.area) ? PROFILE_AREAS : [addr.area, ...PROFILE_AREAS]).map((a) => <option key={a}>{a}</option>)}</select></div>
             </div>
             <button type="submit" className="btn p l pbtn">Save address</button>
             {addr.id ? (

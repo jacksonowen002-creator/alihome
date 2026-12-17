@@ -297,22 +297,22 @@ function LoginForm() {
           <h1 className="h2" style={{ fontSize: 24 }}>{step === "code" ? "Check your email" : "Admin desk"}</h1>
           <p className="p" style={{ marginTop: 4 }}>{step === "code" ? `We sent a 6-digit code to ${email.trim()}. It expires in 10 minutes.` : "Sign in to manage providers, bookings, payments and complaints."}</p>
         </div>
-        {/* The keys make the code box a new element, so it takes the cursor when it appears */}
+        {/* Ids must not start with "ad-": ad blockers hide those (#ad-code is in EasyList). The keys make the code box a new element, so it takes the cursor when it appears */}
         {step === "email" ? (
           <div key="email">
-            <label className="lbl" htmlFor="ad-email">Staff email</label>
-            <div className={`inp ${err ? "err" : ""}`}><Ic n="mail" s={18} c="#6B7A90" /><input id="ad-email" type="email" autoComplete="username" autoFocus={LIVE} value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} placeholder="you@alihome.ng" /></div>
+            <label className="lbl" htmlFor="desk-email">Staff email</label>
+            <div className={`inp ${err ? "err" : ""}`}><Ic n="mail" s={18} c="#6B7A90" /><input id="desk-email" type="email" autoComplete="username" autoFocus={LIVE} value={email} onChange={(e) => { setEmail(e.target.value); setErr(""); }} placeholder="you@alihome.ng" /></div>
           </div>
         ) : (
           <div key="code">
-            <label className="lbl" htmlFor="ad-code">Code</label>
-            <div className={`inp ${err ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-code" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }} placeholder="••••••" style={{ letterSpacing: ".4em", fontWeight: 700 }} /></div>
+            <label className="lbl" htmlFor="desk-code">Code</label>
+            <div className={`inp ${err ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="desk-code" inputMode="numeric" autoComplete="one-time-code" autoFocus value={code} onChange={(e) => { setCode(e.target.value.replace(/\D/g, "").slice(0, 6)); setErr(""); }} placeholder="••••••" style={{ letterSpacing: ".4em", fontWeight: 700 }} /></div>
           </div>
         )}
         {LIVE ? null : (
           <div>
-            <label className="lbl" htmlFor="ad-pass">Password</label>
-            <div className={`inp ${err && err.includes("password") ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="ad-pass" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => { setPassword(e.target.value); setErr(""); }} placeholder="••••••••" /></div>
+            <label className="lbl" htmlFor="desk-pass">Password</label>
+            <div className={`inp ${err && err.includes("password") ? "err" : ""}`}><Ic n="lock" s={18} c="#6B7A90" /><input id="desk-pass" type="password" autoComplete="current-password" autoFocus value={password} onChange={(e) => { setPassword(e.target.value); setErr(""); }} placeholder="••••••••" /></div>
           </div>
         )}
         {err ? <p className="err-text" role="alert" style={{ marginTop: -8 }}>{err}</p> : null}
