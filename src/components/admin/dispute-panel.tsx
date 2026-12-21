@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_NAME } from "@/lib/pay-provider";
 import { useState } from "react";
 import { DECISIONS, DisputeComposer, DisputeThread, WANTS, respondState } from "@/components/design/dispute-card";
 import { Ic } from "@/components/design/ic";
@@ -81,7 +82,7 @@ export function DisputePanel({ c, b }: { c: Complaint; b: Booking }) {
               <div className="kv" style={{ fontSize: 12 }}><span>Customer refund</span><b>{naira(refund)}</b></div>
               <div className="kv" style={{ fontSize: 12 }}><span>Alihome commission</span><b>{naira(fee)}</b></div>
               <div className="kv" style={{ fontSize: 12 }}><span>Provider receives</span><b style={{ color: "#00877A" }}>{naira(Math.max(0, total - refund - fee))}</b></div>
-              {refund ? <div className="small">Alihome covers the Paystack refund fee.</div> : null}
+              {refund ? <div className="small">Alihome covers the {PAY_NAME} refund fee.</div> : null}
             </div>
           )}
           <textarea className="ta" aria-label="Reason for the decision" style={{ height: 64, width: "100%", resize: "none", outline: "none" }} value={note} onChange={(e) => { setNote(e.target.value); setErr(""); }} placeholder="Reason, shown to both parties" maxLength={300} />

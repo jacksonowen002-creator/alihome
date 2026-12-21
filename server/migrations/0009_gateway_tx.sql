@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "gateway_tx" varchar(40);

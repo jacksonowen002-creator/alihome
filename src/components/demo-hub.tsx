@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_NAME } from "@/lib/pay-provider";
 import { LIVE } from "@/lib/api/client";
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
@@ -73,7 +74,7 @@ const SCRIPTS: { title: string; steps: string[] }[] = [
       "Sign in as Ada below, open Services and pick Standard home cleaning.",
       "Request a quote with a short description and a photo. You land in the chat.",
       "Within a few seconds Adaeze replies with an official quotation. Tap Accept & pay.",
-      "Pay with Paystack (simulated). The job is booked and Alihome holds the money.",
+      `Pay with ${PAY_NAME} (simulated). The job is booked and Alihome holds the money.`,
       "Open My bookings → Sofa & upholstery clean (in progress) → Confirm job completed → Yes, release. Then rate Emeka.",
     ],
   },

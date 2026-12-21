@@ -4,20 +4,20 @@ import { noStore, parse, requireUser } from "../../lib/http.js";
 import { MIN_WITHDRAWAL, type PaymentService } from "./service.js";
 
 /**
- * Milestone 3: Paystack checkout, the webhook, and the provider's wallet. Amounts charged come from the accepted
+ * Milestone 3: checkout with the payment provider (Paystack or Flutterwave), the webhook, and the provider's wallet. Amounts charged come from the accepted
  * quotation; the wallet is a ledger written only by the server (release, refund, withdrawal).
  */
 export async function paymentRoutes(app: FastifyInstance, payments: PaymentService) {
-  // The webhook needs the exact bytes Paystack signed, so this scope keeps JSON bodies raw.
+  // The webhook needs the exact bytes the provider signed, so this scope keeps JSON bodies raw.
   await app.register(async (scope) => {
     scope.removeContentTypeParser("application/json");
     scope.addContentTypeParser("application/json", { parseAs: "buffer", bodyLimit: 256 * 1024 }, (_req, body, done) => done(null, body));
-    scope.post("/v1/webhooks/paystack", { config: { rateLimit: false } }, async (req, reply) => {
-      if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ error: { code: "bad_request", message: "Invalid request" } });
-      const sig = req.headers["x-paystack-signature"];
-      await payments.webhook(req.body, typeof sig === "string" ? sig : undefined);
-      return reply.code(200).send({ ok: true });
-    });
+    for (const provider of ["paystack", "flutterwave"] as const)
+      scope.post(`/v1/webhooks/${provider}`, { config: { rateLimit: false } }, async (req, reply) => {
+        if (!Buffer.isBuffer(req.body)) return reply.code(400).send({ error: { code: "bad_request", message: "Invalid request" } });
+        await payments.webhook(provider, req.body, req.headers);
+        return reply.code(200).send({ ok: true });
+      });
   });
 
   app.post("/v1/payments/initialize", async (req, reply) => {
@@ -32,7 +32,9 @@ export async function paymentRoutes(app: FastifyInstance, payments: PaymentServi
   app.get("/v1/payments/verify/:reference", async (req, reply) => {
     const user = requireUser(req, "customer");
     const { reference } = parse(z.object({ reference: z.string().regex(/^AH-PY-[0-9A-F]{16}$/) }), req.params);
-    return noStore(reply).send({ booking: await payments.verify(user, reference) });
+    // Flutterwave's return link also carries its own id for the charge.
+    const { tx } = parse(z.object({ tx: z.string().regex(/^\d{1,20}$/).optional() }), req.query);
+    return noStore(reply).send({ booking: await payments.verify(user, reference, tx) });
   });
 
   app.get("/v1/payments/banks", async (req, reply) => {

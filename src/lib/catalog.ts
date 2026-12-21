@@ -1,3 +1,4 @@
+import { PAY_NAME } from "@/lib/pay-provider";
 import type { IconName } from "@/components/design/ic";
 import { LIVE } from "@/lib/mode";
 
@@ -247,7 +248,7 @@ export const steps: { title: string; body: string; icon: IconName }[] = [
   { title: "Request", body: "Describe the job, add photos and pick a date.", icon: "send" },
   { title: "Chat", body: "Talk to verified providers in the app or call them.", icon: "chat" },
   { title: "Get a quotation", body: "Get an official quotation and approve it. No fixed prices.", icon: "quote" },
-  { title: "Pay safely", body: "Pay via Paystack. We hold it until you confirm the job is done.", icon: "wallet" },
+  { title: "Pay safely", body: `Pay via ${PAY_NAME}. We hold it until you confirm the job is done.`, icon: "wallet" },
 ];
 
 export const reviews = [

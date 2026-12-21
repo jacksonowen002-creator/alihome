@@ -1,3 +1,4 @@
+import { PAY_NAME } from "@/lib/pay-provider";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { Adaptive } from "@/components/device";
@@ -7,7 +8,7 @@ import { WebPage } from "@/components/site/web-page";
 
 export const metadata: Metadata = {
   title: "Payment",
-  description: "Pay the approved quotation securely with Paystack. Alihome holds it until the job is done.",
+  description: `Pay the approved quotation securely with ${PAY_NAME}. Alihome holds it until the job is done.`,
   robots: { index: false, follow: false },
 };
 

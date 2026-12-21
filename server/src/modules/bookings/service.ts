@@ -6,7 +6,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound, tooMany } from ".
 import type { AuthUser } from "../auth/tokens.js";
 import type { ChatService, Exec, MessageDTO } from "../chat/service.js";
 import { heldPayment, paymentsFor, settle, type PaymentDTO } from "../payments/ledger.js";
-import type { Charge } from "../payments/paystack.js";
+import type { Charge } from "../payments/gateway.js";
 import type { NotificationKind, NotificationService } from "../notifications/service.js";
 import { assertMove, AUTO_RELEASE_DAYS, STALE_DAYS, TABS, type BookingStatus } from "./rules.js";
 
@@ -68,10 +68,10 @@ export type Change = {
   notify?: (b: BookingDTO) => BookingNote[];
   after?: () => void;
 };
-/** A signed-in person, or the system (Paystack webhook, the 3-day release). */
+/** A signed-in person, or the system (the payment provider's webhook, the 3-day release). */
 type Actor = AuthUser | "system";
 
-/** Queues work that happens outside the transaction (sending refunds to Paystack). */
+/** Queues work that happens outside the transaction (sending refunds to the payment provider). */
 export type RefundQueue = { flushRefunds(): Promise<void> };
 
 export function createBookingService(deps: Deps, chat: ChatService, refunds: RefundQueue, notes: NotificationService) {
@@ -507,14 +507,14 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
     },
 
     /**
-     * Paystack confirmed a charge (webhook or verification; both may arrive, in any order, more than once).
+     * The payment provider confirmed a charge (webhook or verification; both may arrive, in any order, more than once).
      * awaiting_payment → scheduled with the money held. A charge for a booking that no longer needs it
      * (paid twice, or after cancelling) is refunded in full. Returns false when there was nothing to do.
      */
     async markPaid(charge: Charge) {
       const [ref] = await db.select({ bookingId: payments.bookingId }).from(payments).where(eq(payments.reference, charge.reference));
       if (!ref) {
-        log.warn({ reference: charge.reference }, "Paystack charge for an unknown reference");
+        log.warn({ reference: charge.reference }, "Charge for an unknown reference");
         return false;
       }
       let done = false;
@@ -522,18 +522,19 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
         const [p] = await tx.select().from(payments).where(eq(payments.reference, charge.reference)).for("update");
         if (!p || p.status !== "initialized" || charge.status !== "success") return { events: [] };
         if (charge.currency !== "NGN" || charge.amount !== p.amount * 100) {
-          log.error({ reference: p.reference, expected: p.amount * 100, got: charge.amount, currency: charge.currency }, "Paystack amount mismatch: not marking paid");
+          log.error({ reference: p.reference, expected: p.amount * 100, got: charge.amount, currency: charge.currency }, "Charge amount mismatch: not marking paid");
           return { events: [] };
         }
         const paidAt = charge.paid_at ? new Date(charge.paid_at) : now;
         const channel = CHANNEL[charge.channel ?? ""] ?? p.channel;
+        const gatewayTx = charge.id != null ? String(charge.id).slice(0, 40) : null;
         done = true;
         if (b.status !== "awaiting_payment") {
           log.warn({ reference: p.reference, booking: b.ref, status: b.status }, "Charge for a booking that no longer needs it: refunding in full");
-          await tx.update(payments).set({ status: "refunded", duplicate: true, paidAt, channel, refunded: p.amount, commission: 0, settledAt: now, refundState: "pending" }).where(eq(payments.id, p.id));
+          await tx.update(payments).set({ status: "refunded", duplicate: true, paidAt, channel, gatewayTx, refunded: p.amount, commission: 0, settledAt: now, refundState: "pending" }).where(eq(payments.id, p.id));
           return { events: [], after: kickRefunds };
         }
-        await tx.update(payments).set({ status: "held", paidAt, channel }).where(eq(payments.id, p.id));
+        await tx.update(payments).set({ status: "held", paidAt, channel, gatewayTx }).where(eq(payments.id, p.id));
         await tx.update(bookings).set({ status: "scheduled", payRemindedAt: null, updatedAt: now }).where(eq(bookings.id, b.id));
         return {
           events: [{ type: "paid" }],

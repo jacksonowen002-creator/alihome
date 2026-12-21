@@ -8,8 +8,8 @@ import { syncLive } from "@/lib/store";
 type Bank = { name: string; code: string };
 
 /**
- * Adds a payout account. The account holder's name comes from the bank (through Paystack), so a typo can't
- * send money to someone else. Until Paystack is connected the API answers "not switched on", shown here.
+ * Adds a payout account. The account holder's name comes from the bank (through the payment provider), so a typo can't
+ * send money to someone else. Until payments are connected the API answers "not switched on", shown here.
  */
 export function AddBank({ compact = false }: { compact?: boolean }) {
   const [banks, setBanks] = useState<Bank[] | null>(null);
@@ -23,7 +23,7 @@ export function AddBank({ compact = false }: { compact?: boolean }) {
     if (!LIVE) return;
     api<{ banks: Bank[] }>("provider", "GET", "/v1/payments/banks")
       .then((r) => setBanks(r.banks))
-      .catch((e) => setOff(e instanceof ApiError && e.status === 503 ? "Adding a bank account opens once Paystack is connected (needs the Paystack keys)." : "Couldn't load the bank list. Refresh to try again."));
+      .catch((e) => setOff(e instanceof ApiError && e.status === 503 ? "Adding a bank account opens once payments are connected." : "Couldn't load the bank list. Refresh to try again."));
   }, []);
 
   async function save() {

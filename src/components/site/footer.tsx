@@ -1,3 +1,4 @@
+import { PAY_NAME } from "@/lib/pay-provider";
 import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 
@@ -34,7 +35,7 @@ export function SiteFooter() {
       <div style={{ height: 1, background: "rgba(255,255,255,.12)" }} />
       <div style={{ display: "flex", justifyContent: "space-between", font: "400 13px/18px Plus Jakarta Sans", color: "rgba(255,255,255,.5)" }}>
         <span>© 2026 Alihome. All rights reserved.</span>
-        <span>Lagos, Nigeria · Payments secured by Paystack</span>
+        <span>Lagos, Nigeria · Payments secured by {PAY_NAME}</span>
       </div>
     </footer>
   );

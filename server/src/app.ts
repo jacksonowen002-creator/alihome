@@ -39,7 +39,9 @@ import { createChatService } from "./modules/chat/service.js";
 import { pushRoutes } from "./modules/push/routes.js";
 import { createPushService, createWebPush, type PushSender } from "./modules/push/service.js";
 import { meRoutes } from "./modules/me/routes.js";
-import { createPaystack, type Paystack } from "./modules/payments/paystack.js";
+import { createFlutterwave } from "./modules/payments/flutterwave.js";
+import type { Gateway } from "./modules/payments/gateway.js";
+import { createPaystack } from "./modules/payments/paystack.js";
 import { paymentRoutes } from "./modules/payments/routes.js";
 import { createPaymentService } from "./modules/payments/service.js";
 import { createHousekeeping, startJobs } from "./jobs.js";
@@ -48,7 +50,7 @@ import { createFeedbackService } from "./modules/feedback/service.js";
 import { notificationRoutes } from "./modules/notifications/routes.js";
 import { createNotificationService } from "./modules/notifications/service.js";
 
-export async function buildApp(config: Config, overrides: { sms?: SmsSender; mail?: MailSender; paystack?: Paystack; push?: PushSender; logger?: FastifyServerOptions["logger"] } = {}) {
+export async function buildApp(config: Config, overrides: { sms?: SmsSender; mail?: MailSender; gateway?: Gateway; push?: PushSender; logger?: FastifyServerOptions["logger"] } = {}) {
   const app = Fastify({
     logger: overrides.logger ?? {
       level: config.LOG_LEVEL,
@@ -175,7 +177,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   await meRoutes(app, deps, auth);
   const notes = createNotificationService(deps);
   chat.onSerious = (names, reasons, threadId) => notes.alertChat(names, reasons, threadId);
-  const payments = createPaymentService(deps, overrides.paystack ?? createPaystack(config, app.log), notes);
+  const payments = createPaymentService(deps, overrides.gateway ?? (config.PAYMENT_PROVIDER === "flutterwave" ? createFlutterwave(config, app.log) : createPaystack(config, app.log)), notes);
   const bookings = createBookingService(deps, chat, payments, notes);
   const feedback = createFeedbackService(deps, bookings, notes);
   payments.attach(bookings);

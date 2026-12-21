@@ -163,7 +163,7 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
     return noStore(reply).send({ complaint: c });
   });
 
-  // Refunds that Paystack refused or the sweep gave up on: the customer is still waiting for that money.
+  // Refunds that the payment provider refused or the sweep gave up on: the customer is still waiting for that money.
   app.get("/v1/admin/refunds", async (req, reply) => (me(req), noStore(reply).send({ refunds: await payments.refundIssues() })));
   app.post("/v1/admin/refunds/:id", async (req, reply) => {
     const a = me(req);

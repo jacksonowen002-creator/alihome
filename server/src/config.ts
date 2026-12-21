@@ -63,11 +63,20 @@ const schema = z.object({
   /** The website's address, for links in emails. */
   SITE_URL: z.string().url().default("https://alihome.ng").transform((u) => u.replace(/\/+$/, "")),
 
+  /** Which payment provider takes the money. Only that one's keys and webhook address are used. */
+  PAYMENT_PROVIDER: z.enum(["paystack", "flutterwave"]).default("paystack"),
   /** Paystack secret key. sk_test_ on staging, sk_live_ in production. Unset: checkout answers 503 "not switched on". */
   PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_[A-Za-z0-9]{20,}$/, "PAYSTACK_SECRET_KEY must look like sk_test_… or sk_live_…").optional(),
   PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
   /** The site page Paystack returns the customer to, e.g. https://www.alihome.ng/checkout. It calls /v1/payments/verify. */
   PAYSTACK_CALLBACK_URL: z.string().url().optional(),
+  /** Flutterwave v3 secret key. FLWSECK_TEST-… on staging, FLWSECK-… in production. Unset: checkout answers 503 "not switched on". */
+  FLUTTERWAVE_SECRET_KEY: z.string().regex(/^FLWSECK(_TEST)?-[A-Za-z0-9]{16,}-X$/, "FLUTTERWAVE_SECRET_KEY must look like FLWSECK_TEST-…-X or FLWSECK-…-X").optional(),
+  /** The "secret hash" typed into Flutterwave's dashboard (Settings, Webhooks). Flutterwave sends it with every webhook call. */
+  FLUTTERWAVE_WEBHOOK_HASH: z.string().min(24, "FLUTTERWAVE_WEBHOOK_HASH must be at least 24 characters").max(200).optional(),
+  FLUTTERWAVE_BASE_URL: z.string().url().default("https://api.flutterwave.com/v3"),
+  /** The site page Flutterwave returns the customer to. Unset: SITE_URL + /checkout. It calls /v1/payments/verify. */
+  FLUTTERWAVE_REDIRECT_URL: z.string().url().optional(),
   /** Push notifications: keys from `npx web-push generate-vapid-keys`. Unset: push is off, everything else works. Changing them signs every device out of push. */
   VAPID_PUBLIC_KEY: z.string().regex(/^[\w-]{87}$/, "VAPID_PUBLIC_KEY is not a VAPID public key").optional(),
   VAPID_PRIVATE_KEY: z.string().regex(/^[\w-]{43}$/, "VAPID_PRIVATE_KEY is not a VAPID private key").optional(),
@@ -119,6 +128,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     if (c.PAYSTACK_SECRET_KEY?.startsWith("sk_live_") && staging) problems.push("A live Paystack key is not allowed on staging (use sk_test_)");
     if (c.PAYSTACK_SECRET_KEY?.startsWith("sk_test_") && !staging) problems.push("A test Paystack key is not allowed in production (use sk_live_)");
     if (!c.PAYSTACK_BASE_URL.startsWith("https://")) problems.push("PAYSTACK_BASE_URL must be https");
+    if (c.FLUTTERWAVE_SECRET_KEY?.startsWith("FLWSECK-") && staging) problems.push("A live Flutterwave key is not allowed on staging (use FLWSECK_TEST-)");
+    if (c.FLUTTERWAVE_SECRET_KEY?.startsWith("FLWSECK_TEST-") && !staging) problems.push("A test Flutterwave key is not allowed in production (use FLWSECK-)");
+    if (!c.FLUTTERWAVE_BASE_URL.startsWith("https://")) problems.push("FLUTTERWAVE_BASE_URL must be https");
+    // Without the hash every Flutterwave webhook is refused, and a payment is then only seen when the customer comes back to the site.
+    if (c.PAYMENT_PROVIDER === "flutterwave" && c.FLUTTERWAVE_SECRET_KEY && !c.FLUTTERWAVE_WEBHOOK_HASH) problems.push("FLUTTERWAVE_WEBHOOK_HASH is required with FLUTTERWAVE_SECRET_KEY");
     if ((c.DEMO_CODE || demoPhones.size) && !staging) problems.push("DEMO_PHONES and DEMO_CODE are allowed only with APP_ENV=staging");
     if (problems.length) throw new Error(`Invalid production configuration:\n  ${problems.join("\n  ")}`);
   }

@@ -100,7 +100,7 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
       return post("customer", `/v1/bookings/${id}/quotation/respond`, { accept, ...(addressId ? { addressId } : {}), ...(accept && quotationRef ? { quotationRef } : {}) });
     },
     confirmCompletion: (id: string) => saved(post("customer", `/v1/bookings/${id}/confirm`)),
-    /** Opens Paystack's page. Resolves false when that didn't work (the reason is shown). `receipt`: for accounts without an email. */
+    /** Opens the payment provider's page. Resolves false when that didn't work (the reason is shown). `receipt`: for accounts without an email. */
     pay: async (id: string, method: "card" | "transfer" | "ussd", receipt?: string) => {
       const email = db().customers.find((c) => c.id === ME)?.email || receipt?.trim();
       const r = await call(() => api<{ authorizationUrl: string }>("customer", "POST", "/v1/payments/initialize", { bookingId: id, channel: method, ...(email ? { email } : {}) }));

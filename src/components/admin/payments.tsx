@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_DASHBOARD, PAY_NAME } from "@/lib/pay-provider";
 import { useState } from "react";
 import { Verified } from "@/components/design/glyphs";
 import { Ic, type IconName } from "@/components/design/ic";
@@ -11,7 +12,7 @@ import { LIVE } from "@/lib/mode";
 
 type Row = { id: string; ref?: string; name: string; avatar?: string; bank: string; account?: { bank: string; number: string; holder: string }; amount: number; status: "pending" | "approved" | "paid" | "rejected"; at: string };
 
-/** Admin payments & withdrawals (frame A04): verified Paystack payments and the payout queue. */
+/** Admin payments & withdrawals (frame A04): verified payments and the payout queue. */
 /** Exact below a million: "₦0.01M" says nothing about a first month's commission. */
 const compact = (n: number) => (n >= 1e6 ? `₦${(n / 1e6).toFixed(2)}M` : naira(n));
 
@@ -60,7 +61,7 @@ export function AdminPayments() {
   return (
     <>
       <AdminHead title="Payments & withdrawals" sub="Held payments, 10% commission and provider payouts.">
-        <a className="sbtn o" style={{ height: 40, padding: "0 16px", fontSize: 13 }} href="https://dashboard.paystack.com" target="_blank" rel="noopener noreferrer"><Ic n="card" s={16} c="#0B1F3A" />Paystack dashboard</a>
+        <a className="sbtn o" style={{ height: 40, padding: "0 16px", fontSize: 13 }} href={PAY_DASHBOARD} target="_blank" rel="noopener noreferrer"><Ic n="card" s={16} c="#0B1F3A" />{PAY_NAME} dashboard</a>
         <button type="button" className="sbtn o" style={{ height: 40, padding: "0 16px", fontSize: 13 }} onClick={() => downloadCsv("alihome-payments.csv", [["Reference", "Booking", "Date", "Customer", "Provider", "Method", "Amount", "Refunded", "Commission", "Provider 90%", "Status"], ...paid.map((b) => [b.payment!.ref, b.id, b.payment!.at.slice(0, 16), customerOf(db, b).name, getProvider(b.providerId).name, b.payment!.method, b.payment!.amount, b.payment!.refunded ?? 0, b.payment!.commission, providerNet(b.payment!), b.payment!.status])])}>
           <Ic n="download" s={16} c="#0B1F3A" />
           Export
@@ -82,7 +83,7 @@ export function AdminPayments() {
       <div style={{ display: "flex", gap: 16, flex: 1, minHeight: 0 }}>
         <section className="panel shadow" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="pay-h">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3 id="pay-h">Payments (Paystack)</h3>
+            <h3 id="pay-h">Payments ({PAY_NAME})</h3>
             <div className="small">Server-side verified via webhook + verify API</div>
           </div>
           <table className="tight">
@@ -160,7 +161,7 @@ export function AdminPayments() {
   );
 }
 
-/** Live mode: refunds Paystack refused or that stopped retrying. The customer is still waiting, so they come first. */
+/** Live mode: refunds the payment provider refused or that stopped retrying. The customer is still waiting, so they come first. */
 function RefundIssues() {
   const list = useAdminOverview()?.refunds ?? [];
   const { refund, toast } = useAdminActions();
@@ -170,7 +171,7 @@ function RefundIssues() {
     setBusy(id);
     const ok = await refund(id, action);
     setBusy(null);
-    if (ok) toast(action === "retry" ? "Refund sent to Paystack again" : "Refund marked as done by hand");
+    if (ok) toast(action === "retry" ? `Refund sent to ${PAY_NAME} again` : "Refund marked as done by hand");
   };
   return (
     <section className="panel shadow" style={{ border: "1px solid #F3C9C9", display: "flex", flexDirection: "column", gap: 10 }} aria-labelledby="rf-h">
@@ -178,9 +179,9 @@ function RefundIssues() {
         <Ic n="alert" s={20} c="#D13438" />
         <h3 id="rf-h">Refunds that need you ({list.length})</h3>
       </div>
-      <p className="small">Paystack refused these, or they kept failing. The customer hasn&apos;t got the money back yet. Check the reason in the Paystack dashboard, then send it again, or refund by hand and mark it done.</p>
+      <p className="small">{PAY_NAME} refused these, or they kept failing. The customer hasn&apos;t got the money back yet. Check the reason in the {PAY_NAME} dashboard, then send it again, or refund by hand and mark it done.</p>
       <table>
-        <thead><tr><th>Booking</th><th>Customer</th><th>Amount</th><th>Paystack ref</th><th>Problem</th><th>Since</th><th>Action</th></tr></thead>
+        <thead><tr><th>Booking</th><th>Customer</th><th>Amount</th><th>Payment ref</th><th>Problem</th><th>Since</th><th>Action</th></tr></thead>
         <tbody>
           {list.map((r) => (
             <tr key={r.id}>
@@ -188,7 +189,7 @@ function RefundIssues() {
               <td>{r.customer}</td>
               <td><b>{naira(r.amount)}</b></td>
               <td className="small">{r.reference}</td>
-              <td><span className={`badge ${r.state === "failed" ? "b-red" : "b-amber"}`}><i />{r.state === "failed" ? "Refused by Paystack" : `Failed ${r.attempts} times`}</span></td>
+              <td><span className={`badge ${r.state === "failed" ? "b-red" : "b-amber"}`}><i />{r.state === "failed" ? `Refused by ${PAY_NAME}` : `Failed ${r.attempts} times`}</span></td>
               <td className="small">{fmtAgo(r.at)}</td>
               <td>
                 <div style={{ display: "flex", gap: 6 }}>

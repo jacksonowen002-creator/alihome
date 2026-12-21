@@ -285,9 +285,11 @@ export const payments = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     bookingId: uuid("booking_id").notNull().references(() => bookings.id, { onDelete: "cascade" }),
     customerId: uuid("customer_id").notNull().references(() => users.id),
-    /** Our reference, sent to Paystack. Webhooks and verification are matched (and made idempotent) by it. */
+    /** Our reference, sent to the payment provider. Webhooks and verification are matched (and made idempotent) by it. */
     reference: varchar("reference", { length: 40 }).notNull().unique(),
-    /** Whole naira, copied from the accepted quotation when checkout opens. Paystack is charged amount × 100 kobo. */
+    /** The provider's own id for the charge, saved when it is paid. Flutterwave refunds and refund notices go by it. */
+    gatewayTx: varchar("gateway_tx", { length: 40 }),
+    /** Whole naira, copied from the accepted quotation when checkout opens. Paystack is charged amount × 100 kobo, Flutterwave the naira amount. */
     amount: integer("amount").notNull(),
     channel: paymentChannel("channel").notNull(),
     status: paymentStatus("status").notNull().default("initialized"),
@@ -297,7 +299,7 @@ export const payments = pgTable(
     refunded: integer("refunded"),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     /**
-     * pending: Paystack still has to be asked. sending: one server is asking now. sent: Paystack accepted it.
+     * pending: the provider still has to be asked. sending: one server is asking now. sent: the provider accepted it.
      * processed / failed: from the refund webhook. manual: the admin refunded it outside Alihome (failed or gave up).
      */
     refundState: varchar("refund_state", { length: 12 }),
@@ -317,7 +319,7 @@ export const payments = pgTable(
   ],
 );
 
-/** Provider payout accounts. The holder name comes from the bank (Paystack account lookup), not from the provider. */
+/** Provider payout accounts. The holder name comes from the bank (the payment provider's account lookup), not from the provider. */
 export const bankAccounts = pgTable(
   "bank_accounts",
   {

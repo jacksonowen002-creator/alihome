@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_MARK, PAY_NAME, PAY_TINT } from "@/lib/pay-provider";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -9,7 +10,7 @@ import { getProvider } from "@/lib/catalog";
 import { PAYMENT_STATUS, fmtShort, fmtTime, naira } from "@/lib/data/view";
 import { CUSTOMER_PAY_RULE, HOLD_RULE, REFUND_RULE, reportHref } from "@/lib/policy";
 import { LIVE } from "@/lib/api/client";
-import { usePaystackReturn } from "@/lib/api/paystack-return";
+import { usePaymentReturn } from "@/lib/api/payment-return";
 import { ME, useActions, useRequireUser, useStore } from "@/lib/store";
 
 const METHODS: { id: "card" | "transfer" | "ussd"; label: string; icon: IconName }[] = [
@@ -18,7 +19,7 @@ const METHODS: { id: "card" | "transfer" | "ussd"; label: string; icon: IconName
   { id: "ussd", label: "USSD", icon: "phone" },
 ];
 
-/** Desktop frame 09 — pay the approved quotation with Paystack. */
+/** Desktop frame 09 — pay the approved quotation. */
 export function Checkout() {
   const me = useRequireUser();
   const { state } = useStore();
@@ -28,7 +29,7 @@ export function Checkout() {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [bad, setBad] = useState(false);
-  const returning = usePaystackReturn();
+  const returning = usePaymentReturn();
   if (!state.hydrated || !me || returning) return <div style={{ height: 700 }} />;
 
   const mine = state.db.bookings.filter((b) => b.customerId === ME);
@@ -70,7 +71,7 @@ export function Checkout() {
               <div>
                 <h1 id="co-h" className="h2" style={{ fontSize: 24 }}>{paid ? "Payment received" : "Pay to book your job"}</h1>
                 <p className="p" style={{ fontSize: 14 }}>
-                  {paid ? (b.payment?.status === "held" ? `Your job is booked. ${HOLD_RULE}` : `Paid via Paystack. Reference ${b.payment?.ref}.`) : `You accepted the quotation. ${HOLD_RULE}`}
+                  {paid ? (b.payment?.status === "held" ? `Your job is booked. ${HOLD_RULE}` : `Paid via ${PAY_NAME}. Reference ${b.payment?.ref}.`) : `You accepted the quotation. ${HOLD_RULE}`}
                 </p>
               </div>
             </div>
@@ -91,7 +92,7 @@ export function Checkout() {
               <>
                 <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Receipt</b>
                 <div className="kv" style={{ fontSize: 13 }}><span>Reference</span><b>{b.payment?.ref}</b></div>
-                <div className="kv" style={{ fontSize: 13 }}><span>Method</span><b style={{ textTransform: "capitalize" }}>Paystack · {b.payment?.method}</b></div>
+                <div className="kv" style={{ fontSize: 13 }}><span>Method</span><b style={{ textTransform: "capitalize" }}>{PAY_NAME} · {b.payment?.method}</b></div>
                 <div className="kv" style={{ fontSize: 13 }}><span>Date</span><b>{b.payment ? `${fmtShort(b.payment.at)}, ${fmtTime(b.payment.at)}` : ""}</b></div>
                 <div className="kv" style={{ fontSize: 13 }}><span>Status</span><span className={`badge ${PAYMENT_STATUS[b.payment!.status].badge}`}><i />{PAYMENT_STATUS[b.payment!.status].label}</span></div>
                 {b.payment?.refunded ? <div className="kv" style={{ fontSize: 13 }}><span>Refunded</span><b>{naira(b.payment.refunded)}</b></div> : null}
@@ -102,11 +103,11 @@ export function Checkout() {
               <>
                 <b style={{ font: "700 16px/22px Plus Jakarta Sans" }}>Pay with</b>
                 <div className="inp f" style={{ height: 68 }}>
-                  <div style={{ width: 42, height: 42, borderRadius: 12, background: "#0BA4DB", display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", font: "800 13px/16px Plus Jakarta Sans" }} aria-hidden="true">ps</div>
-                  <div style={{ flex: 1, lineHeight: "18px" }}><b style={{ fontWeight: 700 }}>Paystack</b><div className="small">Card, bank transfer or USSD</div></div>
+                  <div style={{ width: 42, height: 42, borderRadius: 12, background: PAY_TINT, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff", font: "800 13px/16px Plus Jakarta Sans" }} aria-hidden="true">{PAY_MARK}</div>
+                  <div style={{ flex: 1, lineHeight: "18px" }}><b style={{ fontWeight: 700 }}>{PAY_NAME}</b><div className="small">Card, bank transfer or USSD</div></div>
                   <div className="radio2 a" aria-hidden="true" />
                 </div>
-                <div style={{ display: "flex", gap: 8 }} role="radiogroup" aria-label="Paystack channel">
+                <div style={{ display: "flex", gap: 8 }} role="radiogroup" aria-label="Payment method">
                   {METHODS.map((m) => (
                     <button key={m.id} type="button" role="radio" aria-checked={method === m.id} className={`fchip${method === m.id ? " t" : ""}`} style={{ flex: 1, justifyContent: "center", height: 40 }} onClick={() => setMethod(m.id)}>
                       <Ic n={m.icon} s={16} c={method === m.id ? "#00877A" : "#0B1F3A"} />
@@ -115,7 +116,7 @@ export function Checkout() {
                   ))}
                 </div>
                 <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
-                <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by Paystack. {REFUND_RULE}</span></div>
+                <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by {PAY_NAME}. {REFUND_RULE}</span></div>
                 {needsReceiptEmail(me.email) ? <ReceiptEmail value={email} onChange={(v) => { setEmail(v); setBad(false); }} error={bad} /> : null}
                 <button
                   type="button"
@@ -125,7 +126,7 @@ export function Checkout() {
                   onClick={() => {
                     if (needsReceiptEmail(me.email) && !goodEmail(email)) return setBad(true);
                     setBusy(true);
-                    // Live: the API starts the Paystack payment and the page goes to Paystack (the button frees itself again for people who come back).
+                    // Live: the API starts the payment and the page goes to the provider's page (the button frees itself again for people who come back).
                     if (LIVE) return void Promise.resolve(pay(b.id, method, email)).then((went) => void setTimeout(() => setBusy(false), went ? 6000 : 0));
                     setTimeout(() => {
                       pay(b.id, method);
@@ -135,9 +136,9 @@ export function Checkout() {
                   }}
                 >
                   <Ic n={busy ? "refresh" : "lock"} s={18} c="#FFFFFF" />
-                  {busy ? "Processing…" : `Pay ${naira(amount)} with Paystack`}
+                  {busy ? "Processing…" : `Pay ${naira(amount)} with ${PAY_NAME}`}
                 </button>
-                <div className="small" style={{ textAlign: "center" }}>Secured by <b style={{ color: "#0B1F3A" }}>paystack</b> · A receipt is sent to your email</div>
+                <div className="small" style={{ textAlign: "center" }}>Secured by <b style={{ color: "#0B1F3A" }}>{PAY_NAME}</b> · A receipt is sent to your email</div>
               </>
             )}
           </section>

@@ -53,9 +53,10 @@ npm run typecheck
 | POST | `/v1/bookings/:id/quotation/respond` | customer | `{ accept }` → awaiting_payment or declined; 410 if expired |
 | POST | `/v1/bookings/:id/decline` | provider | new requests only |
 | POST | `/v1/bookings/:id/cancel` | customer | `{ reason }`; before the job starts. A paid booking is refunded in full |
-| POST | `/v1/payments/initialize` | customer | `{ bookingId, channel: card\|transfer\|ussd, email? }` → Paystack `authorizationUrl`, `reference`. Amount from the quotation |
-| GET | `/v1/payments/verify/:reference` | customer | after Paystack returns; same result as the webhook |
-| POST | `/v1/webhooks/paystack` | Paystack | signed (HMAC-SHA512); `charge.success` → scheduled, money held |
+| POST | `/v1/payments/initialize` | customer | `{ bookingId, channel: card\|transfer\|ussd, email? }` → the payment page as `authorizationUrl`, `reference`. Amount from the quotation |
+| GET | `/v1/payments/verify/:reference` | customer | after the payment page returns (`?tx=` Flutterwave's id, optional); same result as the webhook |
+| POST | `/v1/webhooks/paystack` | Paystack | signed (HMAC-SHA512); `charge.success` → scheduled, money held. 404 unless `PAYMENT_PROVIDER=paystack` |
+| POST | `/v1/webhooks/flutterwave` | Flutterwave | carries the secret hash (`verif-hash`); `charge.completed` is read again from Flutterwave → scheduled, money held. 404 unless `PAYMENT_PROVIDER=flutterwave` |
 | POST | `/v1/bookings/:id/start` | provider | scheduled → in_progress |
 | POST | `/v1/bookings/:id/done` | provider | starts the 3-day clock (`autoReleaseAt`) |
 | POST | `/v1/bookings/:id/confirm` | customer | → completed; 10% commission, 90% to the provider's wallet |
@@ -79,7 +80,17 @@ Socket.IO at path `/realtime`, `auth: { token }`. Client events: `message:send`,
 
 Held money is released 3 days after the provider marks the job done unless the customer confirms or disputes first
 (background sweep, once a minute). A disputed job is never released automatically: the admin decides
-(release, fix, partial or full refund; the decision route arrives with the admin desk in milestone 5). Refunds are queued and sent to Paystack, retried if it doesn't answer.
+(release, fix, partial or full refund; the decision route arrives with the admin desk in milestone 5). Refunds are queued and sent to the payment provider, retried if it refuses.
+
+### Payment provider
+
+`PAYMENT_PROVIDER` chooses Paystack (default) or Flutterwave; everything provider-specific is in `src/modules/payments/paystack.ts` and `flutterwave.ts`, behind `gateway.ts`. Flutterwave (v3 API):
+
+- `FLUTTERWAVE_SECRET_KEY` (`FLWSECK_TEST-…-X` on staging, `FLWSECK-…-X` in production) and `FLUTTERWAVE_WEBHOOK_HASH` (the "secret hash" typed into the dashboard under Settings, Webhooks, with the URL `/v1/webhooks/flutterwave`; switch on the webhook for refunds too).
+- Amounts go to Flutterwave in naira. The customer returns to `FLUTTERWAVE_REDIRECT_URL` (default `SITE_URL/checkout`) with `status`, `tx_ref` and `transaction_id`.
+- Refunds go by Flutterwave's own transaction id (`payments.gateway_tx`, saved when the charge is paid). A full refund is sent without an amount; a partial refund needs "Allow partial refunds" switched on in the dashboard, and comes out of the available balance.
+- Flutterwave's documentation doesn't say that a second refund request is refused, so a refund whose outcome is unknown (timeout, a server that died mid-call) is never sent again by itself: it waits on the admin desk under stuck refunds.
+- Card refunds don't work in Flutterwave's test mode; the tests use a local stand-in (`test/fake-flutterwave.ts`).
 
 Invalid status changes answer `409`. Photos must be URLs under `UPLOAD_PUBLIC_BASE` (pre-signed uploads arrive with the storage account); until it is set, requests are sent without photos.
 

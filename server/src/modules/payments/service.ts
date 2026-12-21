@@ -7,16 +7,15 @@ import type { AuthUser } from "../auth/tokens.js";
 import type { BookingService } from "../bookings/service.js";
 import type { NotificationService } from "../notifications/service.js";
 import { commissionOn } from "./ledger.js";
-import type { Charge, Paystack } from "./paystack.js";
+import type { Gateway, GatewayError, WebhookHeaders } from "./gateway.js";
 
 export const MIN_WITHDRAWAL = 5000;
 const MAX_BANK_ACCOUNTS = 3;
-/** Paystack charge attempts per customer per hour: room for a declined card or two, not for card-testing scripts. */
+/** Charge attempts per customer per hour: room for a declined card or two, not for card-testing scripts. */
 const CHECKOUTS_PER_HOUR = 15;
 /** After this many failed attempts a refund stops retrying and waits for the admin (logged as an error). */
 const MAX_REFUND_ATTEMPTS = 8;
 const STALE_CLAIM_MS = 5 * 60_000;
-const CHANNELS = { card: ["card"], transfer: ["bank_transfer"], ussd: ["ussd"] } as const;
 
 export type WalletTxDTO = {
   id: string;
@@ -33,7 +32,7 @@ export type WalletTxDTO = {
 const mask = (n: string) => `•••• ${n.slice(-4)}`;
 const bankDTO = (a: typeof bankAccounts.$inferSelect) => ({ id: a.id, name: `${a.bankName} ${mask(a.accountNumber)}`, bank: a.bankName, holder: a.holder });
 
-export function createPaymentService(deps: Deps, paystack: Paystack, notes: NotificationService) {
+export function createPaymentService(deps: Deps, gateway: Gateway, notes: NotificationService) {
   const { db, kv, cache, log } = deps;
   // Set after construction: bookings need the refund queue, and payments need bookings to mark them paid.
   let bookings_: BookingService | undefined;
@@ -54,11 +53,11 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
     },
 
     /**
-     * Opens a Paystack checkout for an accepted quotation. The amount comes from the quotation on the server,
-     * never from the client. Paystack needs an email for the receipt; it is saved on the account the first time.
+     * Opens the payment provider's checkout for an accepted quotation. The amount comes from the quotation on the
+     * server, never from the client. The provider needs an email for the receipt; it is saved on the account the first time.
      */
     async initialize(user: AuthUser, input: { bookingId: string; channel: "card" | "transfer" | "ussd"; email?: string }) {
-      if (!paystack.enabled) throw new HttpError(503, "payments_unavailable", "Payments aren't switched on yet. Please try again later.");
+      if (!gateway.enabled) throw new HttpError(503, "payments_unavailable", "Payments aren't switched on yet. Please try again later.");
       const [b] = await db.select().from(bookings).where(and(eq(bookings.id, input.bookingId), eq(bookings.customerId, user.id)));
       if (!b) throw notFound("Booking not found");
       if (b.status !== "awaiting_payment" || b.quotation?.status !== "accepted") throw conflict("This booking isn't waiting for payment.");
@@ -73,61 +72,78 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
       const reference = `AH-PY-${randomBytes(8).toString("hex").toUpperCase()}`;
       const amount = b.quotation.amount;
       await db.insert(payments).values({ bookingId: b.id, customerId: user.id, reference, amount, channel: input.channel });
-      const r = await paystack.initialize({ email, amountKobo: amount * 100, reference, channels: [...CHANNELS[input.channel]], metadata: { booking: b.ref, bookingId: b.id } });
+      const r = await gateway.initialize({ email, amountKobo: amount * 100, reference, channel: input.channel, metadata: { booking: b.ref, bookingId: b.id } });
       return { ...r, reference, amount };
     },
 
-    /** Called when the customer comes back from Paystack. Same outcome as the webhook, whichever arrives first. */
-    async verify(user: AuthUser, reference: string) {
+    /**
+     * Called when the customer comes back from the provider's page. Same outcome as the webhook, whichever
+     * arrives first. `chargeId` is the provider's id from the return link, when there is one.
+     */
+    async verify(user: AuthUser, reference: string, chargeId?: string) {
       const [p] = await db.select().from(payments).where(and(eq(payments.reference, reference), eq(payments.customerId, user.id)));
       if (!p) throw notFound("Payment not found");
       if (p.status === "initialized") {
-        const charge = await paystack.verify(reference);
+        const charge = await gateway.verify(reference, chargeId);
         await bookingService().markPaid({ ...charge, reference });
       }
       return bookingService().get(user, p.bookingId);
     },
 
     /**
-     * Paystack webhook. Only the signature is trusted (HMAC-SHA512 of the raw body with the secret key); the
-     * charge is then checked against our own record (reference, amount, currency) before anything changes.
+     * The provider's webhook. Only a call the provider proves it sent is read; a charge is then checked against
+     * our own record (reference, amount, currency) before anything changes.
      */
-    async webhook(raw: Buffer, signature: string | undefined) {
-      if (!paystack.validSignature(raw, signature)) throw unauthorized("Invalid signature");
-      let body: { event?: string; data?: Record<string, unknown> };
-      try {
-        body = JSON.parse(raw.toString("utf8"));
-      } catch {
-        throw badRequest("Invalid JSON");
-      }
-      const data = body.data ?? {};
-      switch (body.event) {
-        case "charge.success":
-          await bookingService().markPaid(data as unknown as Charge);
+    async webhook(provider: string, raw: Buffer, headers: WebhookHeaders) {
+      // Only the provider in use has a webhook address.
+      if (provider !== gateway.name.toLowerCase()) throw notFound("Not found");
+      const ev = await gateway.webhook(raw, headers);
+      if (!ev) throw unauthorized("Invalid signature");
+      switch (ev.kind) {
+        case "charge":
+          await bookingService().markPaid(ev.charge);
           break;
-        case "refund.processed":
-        case "refund.failed": {
-          const ref = String(data.transaction_reference ?? "");
-          const state = body.event === "refund.processed" ? "processed" : "failed";
-          const [p] = await db.update(payments).set({ refundState: state }).where(eq(payments.reference, ref)).returning({ id: payments.id });
-          if (state === "failed" && p) log.error({ reference: ref }, "Paystack refund failed: needs the admin");
-          if (state === "failed" && p) notes.alertAdmins("A refund failed", `Paystack couldn't send the refund for ${ref}. The customer is still waiting for their money.`, "/admin/payments");
+        case "refund": {
+          const which = ev.reference ? eq(payments.reference, ev.reference) : eq(payments.gatewayTx, ev.chargeId ?? "");
+          // Any refund we were tracking, also one parked for the admin: the notice says how it really ended.
+          // One the admin already settled by hand stays settled.
+          const [p] = await db
+            .update(payments)
+            .set({ refundState: ev.state })
+            .where(and(which, sql`${payments.refundState} is not null and ${payments.refundState} <> 'manual'`))
+            .returning({ id: payments.id, reference: payments.reference });
+          if (ev.state === "failed" && p) log.error({ reference: p.reference }, `${gateway.name} refund failed: needs the admin`);
+          if (ev.state === "failed" && p) notes.alertAdmins("A refund failed", `${gateway.name} couldn't send the refund for ${p.reference}. The customer is still waiting for their money.`, "/admin/payments");
           break;
         }
         default:
-          log.info({ event: body.event }, "Paystack event ignored");
+          log.info({ event: ev.event }, `${gateway.name} event ignored`);
       }
     },
 
     /**
-     * Sends queued refunds to Paystack. A row is claimed (pending → sending) before the call, so two servers, or
-     * the sweep and a cancel, never send the same refund at the same time. A failed call puts it back in the queue.
-     * A claim left by a server that died mid-call is retried after STALE_CLAIM; Paystack refuses a refund beyond
-     * the amount paid, so a retry can't refund twice.
+     * Sends queued refunds to the provider. A row is claimed (pending → sending) before the call, so two servers,
+     * or the sweep and a cancel, never send the same refund at the same time. A refused call puts it back in the
+     * queue. A claim left by a server that died mid-call is retried after STALE_CLAIM when the provider refuses a
+     * refund beyond the amount paid (a retry can't refund twice). Otherwise a refund whose outcome nobody knows
+     * waits for the admin, who checks the provider's dashboard before sending it again.
      */
     async flushRefunds() {
-      if (!paystack.enabled) return;
+      if (!gateway.enabled) return;
       const stale = new Date(Date.now() - STALE_CLAIM_MS);
+      /** Parks a refund on the admin desk: it stops retrying until a person has looked. */
+      const park = async (id: string, reference: string) => {
+        await db.update(payments).set({ refundState: "pending", refundAttempts: MAX_REFUND_ATTEMPTS }).where(and(eq(payments.id, id), eq(payments.refundState, "sending")));
+        log.error({ reference }, "Refund outcome unknown: needs the admin");
+        notes.alertAdmins("A refund needs checking", `${gateway.name} didn't answer when the refund for ${reference} was sent, so it may or may not have gone through. Check the ${gateway.name} dashboard before sending it again.`, "/admin/payments");
+      };
+      if (!gateway.refundRetrySafe) {
+        const lost = await db
+          .select({ id: payments.id, reference: payments.reference })
+          .from(payments)
+          .where(and(eq(payments.refundState, "sending"), lt(payments.refundTryAt, stale), lt(payments.refundAttempts, MAX_REFUND_ATTEMPTS)));
+        for (const p of lost) await park(p.id, p.reference);
+      }
       const due = await db
         .select({ id: payments.id })
         .from(payments)
@@ -137,13 +153,17 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
         const [p] = await db
           .update(payments)
           .set({ refundState: "sending", refundTryAt: new Date(), refundAttempts: sql`${payments.refundAttempts} + 1` })
-          .where(and(eq(payments.id, id), or(eq(payments.refundState, "pending"), and(eq(payments.refundState, "sending"), lt(payments.refundTryAt, stale)))))
+          .where(and(eq(payments.id, id), lt(payments.refundAttempts, MAX_REFUND_ATTEMPTS), or(eq(payments.refundState, "pending"), and(eq(payments.refundState, "sending"), lt(payments.refundTryAt, stale)))))
           .returning();
         if (!p) continue;
         try {
-          await paystack.refund(p.reference, (p.refunded ?? p.amount) * 100);
+          await gateway.refund({ reference: p.reference, chargeId: p.gatewayTx, amountKobo: (p.refunded ?? p.amount) * 100 });
           await db.update(payments).set({ refundState: "sent" }).where(and(eq(payments.id, p.id), eq(payments.refundState, "sending")));
         } catch (err) {
+          if (!gateway.refundRetrySafe && (err as GatewayError).uncertain) {
+            await park(p.id, p.reference);
+            continue;
+          }
           await db.update(payments).set({ refundState: "pending" }).where(and(eq(payments.id, p.id), eq(payments.refundState, "sending")));
           const last = p.refundAttempts >= MAX_REFUND_ATTEMPTS;
           log[last ? "error" : "warn"]({ err, reference: p.reference, attempt: p.refundAttempts }, last ? "Refund gave up: needs the admin" : "Refund failed, will retry");
@@ -152,7 +172,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
     },
 
     /**
-     * Refunds that need a person: Paystack refused them (webhook), or the sweep gave up after MAX_REFUND_ATTEMPTS.
+     * Refunds that need a person: the provider refused them (webhook), or the sweep gave up after MAX_REFUND_ATTEMPTS.
      * Until one is handled the customer hasn't got their money back, so the admin desk shows them first.
      */
     async refundIssues() {
@@ -178,7 +198,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
       }));
     },
 
-    /** The admin sends a stuck refund to Paystack again (after fixing the cause, or Paystack being down). */
+    /** The admin sends a stuck refund to the provider again (after fixing the cause, or the provider being down). */
     async retryRefund(id: string) {
       const [p] = await db
         .update(payments)
@@ -190,7 +210,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
       return p;
     },
 
-    /** The admin refunded it another way (from the Paystack dashboard, or by bank transfer): stop tracking it as stuck. */
+    /** The admin refunded it another way (from the provider's dashboard, or by bank transfer): stop tracking it as stuck. */
     async refundDoneByHand(id: string) {
       const [p] = await db
         .update(payments)
@@ -202,7 +222,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
     },
 
     /** Nigerian banks for the payout form. Changes rarely, so cached for a day. */
-    banks: () => cache.wrap("paystack:banks", 86_400, () => paystack.banks()),
+    banks: () => cache.wrap(`${gateway.name.toLowerCase()}:banks`, 86_400, () => gateway.banks()),
 
     async bankAccounts(user: AuthUser) {
       const rows = await db.select().from(bankAccounts).where(eq(bankAccounts.providerId, user.id)).orderBy(bankAccounts.createdAt);
@@ -216,7 +236,7 @@ export function createPaymentService(deps: Deps, paystack: Paystack, notes: Noti
       const count = await db.$count(bankAccounts, eq(bankAccounts.providerId, user.id));
       if (count >= MAX_BANK_ACCOUNTS) throw conflict(`You can keep up to ${MAX_BANK_ACCOUNTS} bank accounts. Remove one first.`);
       if ((await kv.incr(`rl:bank-resolve:${user.id}`, 3600)) > 10) throw tooMany("Too many account checks. Try again in an hour.", 3600);
-      const holder = await paystack.resolveAccount(input.accountNumber, input.bankCode);
+      const holder = await gateway.resolveAccount(input.accountNumber, input.bankCode);
       await db
         .insert(bankAccounts)
         .values({ providerId: user.id, bankCode: bank.code, bankName: bank.name, accountNumber: input.accountNumber, holder: holder.slice(0, 120) })

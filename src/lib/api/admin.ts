@@ -28,7 +28,7 @@ export type AdminOverview = {
   /** Jobs that have been going on far too long: someone has to ask what happened. */
   stuck: { id: string; ref: string; title: string; since: string }[];
   log: { at: string; text: string; by: string }[];
-  /** Refunds Paystack refused or that stopped retrying: the customer is still waiting for the money. */
+  /** Refunds the payment provider refused or that stopped retrying: the customer is still waiting for the money. */
   refunds: RefundIssue[];
   /** API provider id → the id the desk's bookings use. */
   providerIds: Record<string, string>;

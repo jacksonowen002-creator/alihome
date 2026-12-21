@@ -32,7 +32,7 @@ export const canMove = (from: BookingStatus, to: BookingStatus) => TRANSITIONS[f
 export const ACTOR: Partial<Record<BookingStatus, "customer" | "provider" | "system">> = {
   quoted: "provider", // send official quotation
   awaiting_payment: "customer", // accept quotation
-  scheduled: "system", // Paystack webhook verified, money held
+  scheduled: "system", // payment webhook verified, money held
   in_progress: "provider", // start job
   disputed: "customer", // only while the payment is held
   completed: "customer", // confirm completion; or an admin decision

@@ -330,7 +330,7 @@ export function createFeedbackService(deps: Deps, bookings_: BookingService, not
     },
 
     /**
-     * The admin works a complaint: a note, a new status, or a refund recorded (paid out in Paystack by hand for
+     * The admin works a complaint: a note, a new status, or a refund recorded (paid out in the provider's dashboard by hand for
      * complaints that aren't disputes). An open dispute closes only through `decide`, because its money is held.
      */
     async adminUpdate(adminName: string, id: string, input: { status?: ComplaintDTO["status"]; note?: string; refund?: number }) {

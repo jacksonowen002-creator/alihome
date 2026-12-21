@@ -151,15 +151,16 @@ const ops: Record<string, Op> = {
   "POST /v1/payments/initialize": {
     tag: "Payments",
     who: "customer",
-    summary: "Start a Paystack payment for an accepted quotation",
-    notes: "Returns the Paystack page to send the customer to. Answers 503 until Paystack keys are set on the server.",
+    summary: "Start a payment for an accepted quotation",
+    notes: "Returns the payment provider's page (Paystack or Flutterwave) to send the customer to. Answers 503 until the provider's keys are set on the server.",
     body: obj({ bookingId: uuid, channel: str({ enum: ["card", "transfer", "ussd"] }), email: str({ format: "email" }) }, ["bookingId"]),
   },
-  "GET /v1/payments/verify/{reference}": { tag: "Payments", who: "customer", summary: "Check a payment after returning from Paystack" },
-  "POST /v1/webhooks/paystack": { tag: "Payments", who: "public", summary: "Paystack webhook (signed by Paystack; not for manual use)" },
-  "GET /v1/payments/banks": { tag: "Wallet", who: "provider", summary: "Nigerian banks (from Paystack)" },
+  "GET /v1/payments/verify/{reference}": { tag: "Payments", who: "customer", summary: "Check a payment after returning from the payment page. Flutterwave's return link also carries its transaction id: pass it as ?tx=" },
+  "POST /v1/webhooks/paystack": { tag: "Payments", who: "public", summary: "Paystack webhook (signed by Paystack; not for manual use). 404 unless Paystack is the provider" },
+  "POST /v1/webhooks/flutterwave": { tag: "Payments", who: "public", summary: "Flutterwave webhook (carries the secret hash; not for manual use). 404 unless Flutterwave is the provider" },
+  "GET /v1/payments/banks": { tag: "Wallet", who: "provider", summary: "Nigerian banks (from the payment provider)" },
   "GET /v1/provider/banks": { tag: "Wallet", who: "provider", summary: "My payout bank accounts" },
-  "POST /v1/provider/banks": { tag: "Wallet", who: "provider", ok: 201, summary: "Add a payout bank account (name checked with Paystack)", body: obj({ bankCode: str({ example: "058" }), accountNumber: str({ pattern: "^\\d{10}$" }) }, ["bankCode", "accountNumber"]) },
+  "POST /v1/provider/banks": { tag: "Wallet", who: "provider", ok: 201, summary: "Add a payout bank account (name checked with the bank)", body: obj({ bankCode: str({ example: "058" }), accountNumber: str({ pattern: "^\\d{10}$" }) }, ["bankCode", "accountNumber"]) },
   "DELETE /v1/provider/banks/{id}": { tag: "Wallet", who: "provider", summary: "Remove a bank account" },
   "GET /v1/provider/wallet": { tag: "Wallet", who: "provider", summary: "Balance, money held until jobs are confirmed, and history" },
   "POST /v1/provider/withdrawals": { tag: "Wallet", who: "provider", ok: 201, summary: "Withdraw to a bank account", body: obj({ amount: int({ minimum: MIN_WITHDRAWAL, description: "Naira" }), bankId: uuid }, ["amount", "bankId"]) },
@@ -288,11 +289,11 @@ const ops: Record<string, Op> = {
     body: obj({ type: str({ enum: ["release", "fix", "partial", "full"] }), refund: int({ minimum: 1, description: "Naira, for a partial refund" }), note: str({ maxLength: 500 }), override: { type: "boolean", description: "Decide before the provider's deadline: both parties agree" } }, ["type", "note"]),
   },
   "POST /v1/admin/complaints/{id}/messages": { tag: "Admin desk", who: "admin", summary: "Write to both parties in a dispute's conversation (moves it to investigating)", body: obj({ text: str({ maxLength: 1000 }), photos: evidence }, ["text"]) },
-  "GET /v1/admin/refunds": { tag: "Admin desk", who: "admin", summary: "Refunds Paystack refused, or that stopped retrying: the customer is still waiting" },
+  "GET /v1/admin/refunds": { tag: "Admin desk", who: "admin", summary: "Refunds the payment provider refused, or that stopped retrying: the customer is still waiting" },
   "POST /v1/admin/refunds/{id}": {
     tag: "Admin desk",
     who: "admin",
-    summary: "Send a stuck refund again, or mark it refunded by hand (Paystack dashboard or bank transfer)",
+    summary: "Send a stuck refund again, or mark it refunded by hand (the provider's dashboard or bank transfer)",
     body: obj({ action: str({ enum: ["retry", "done_by_hand"] }) }, ["action"]),
   },
   "POST /v1/admin/reviews/{id}": { tag: "Admin desk", who: "admin", summary: "Hide or show a review (id is the booking's)", body: obj({ hidden: { type: "boolean" } }, ["hidden"]) },
@@ -329,13 +330,13 @@ the test website (https://alihome.vercel.app) uses. Nothing here is mock data.
 |---|---|---|
 | 1 | Accounts (email or phone code), sessions, real-time chat | Done, live on staging |
 | 2 | Quote requests, official quotations, accept or decline, bookings | Done, live on staging |
-| 3 | Paystack payments held until the job is confirmed, auto-release after 3 days, provider wallet, bank accounts, withdrawals | Built and tested; switches on when Paystack keys are added to the server |
+| 3 | Payments (Paystack or Flutterwave) held until the job is confirmed, auto-release after 3 days, provider wallet, bank accounts, withdrawals | Built and tested; switches on when the payment keys are added to the server |
 | 4 | Reviews, complaints and disputes, notifications | Done, live on staging |
 | 5 | Admin desk: provider applications and approval, accounts (block, suspend), bookings, withdrawals, complaints and dispute decisions, reviews, site settings, audit log | Done |
 | 6 | Photo uploads, provider services with review, rescheduling, provider cancellation, account settings and deletion, favourites, support inbox, email notifications, admin team and announcements | Done |
 
 ### Waiting on
-- **Paystack test keys:** payments, bank lookup and withdrawals answer "Payments aren't switched on yet" until then.
+- **Payment test keys (Paystack or Flutterwave):** payments, bank lookup and withdrawals answer "Payments aren't switched on yet" until then.
 - **SMS (Termii):** for phone-number codes.
 
 ### How to try it here

@@ -54,7 +54,7 @@ export async function heldPayment(tx: Exec, bookingId: string) {
 const short = (name: string) => `${name.split(" ")[0]} ${name.split(" ")[1]?.[0] ? `${name.split(" ")[1]![0]}.` : ""}`.trim();
 
 /**
- * Ends the hold: `refund` naira go back to the customer (queued for Paystack), Alihome keeps 10% of the rest
+ * Ends the hold: `refund` naira go back to the customer (queued for the payment provider), Alihome keeps 10% of the rest
  * and the remainder is credited to the provider's wallet. Returns the timeline events to record.
  */
 export async function settle(tx: Exec, b: typeof bookings.$inferSelect, p: typeof payments.$inferSelect, refund: number, now: Date) {

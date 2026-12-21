@@ -29,7 +29,7 @@ export function createHousekeeping({ db, files, log }: Deps) {
 
 /**
  * Background sweep, once a minute: releases held money 3 days after a job was marked done, retries refunds
- * Paystack hasn't accepted yet, closes requests nobody finished, reminds people about jobs, quotes, payments and disputes, and emails
+ * the payment provider hasn't accepted yet, closes requests nobody finished, reminds people about jobs, quotes, payments and disputes, and emails
  * them about unread messages; housekeeping once an hour. Each piece re-checks its rows under a lock, so it is safe to
  * run twice or on several servers at once. One piece failing doesn't stop the others.
  */

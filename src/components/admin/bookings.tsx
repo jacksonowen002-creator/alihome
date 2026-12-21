@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_NAME } from "@/lib/pay-provider";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -112,7 +113,7 @@ export function AdminBookings() {
                   <div className="amt">{naira(cur.quotation.amount)}</div>
                   <div className="kv" style={{ fontSize: 12 }}><span>Commission 10%</span><b>{naira(cur.payment ? cur.payment.commission : cur.quotation.amount * 0.1)}</b></div>
                   <div className="kv" style={{ fontSize: 12 }}><span>Provider 90%</span><b>{naira(cur.payment ? providerNet(cur.payment) : cur.quotation.amount * 0.9)}</b></div>
-                  {cur.payment ? <div className="kv" style={{ fontSize: 12 }}><span>Paystack</span><b>{cur.payment.ref}</b></div> : null}
+                  {cur.payment ? <div className="kv" style={{ fontSize: 12 }}><span>{PAY_NAME}</span><b>{cur.payment.ref}</b></div> : null}
                   {cur.payment ? <div className="kv" style={{ fontSize: 12 }}><span>Money</span><span className={`badge ${PAYMENT_STATUS[cur.payment.status].badge}`}><i />{PAYMENT_STATUS[cur.payment.status].label}</span></div> : null}
                   {cur.payment?.refunded ? <div className="kv" style={{ fontSize: 12 }}><span>Refunded</span><b>{naira(cur.payment.refunded)}</b></div> : null}
                 </div>
@@ -182,7 +183,7 @@ export function AdminBookings() {
             }}
           >
             <h2 id="cx-h" className="h2">Cancel {label(cur)}?</h2>
-            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. {cur.payment ? `${naira(cur.payment.amount)} is refunded to the customer in full. Alihome covers the Paystack fee.` : "Nothing has been charged."}</p>
+            <p className="p" style={{ fontSize: 14 }}>The customer and the provider are notified with your reason. {cur.payment ? `${naira(cur.payment.amount)} is refunded to the customer in full. Alihome covers the ${PAY_NAME} fee.` : "Nothing has been charged."}</p>
             <textarea className="ta" autoFocus aria-label="Reason" style={{ height: 80, width: "100%", resize: "none", outline: "none" }} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Provider unavailable on the booked date." />
             <div style={{ display: "flex", gap: 10 }}>
               <button type="button" className="btn o" style={{ flex: 1, height: 44 }} onClick={() => setCancelling(false)}>Keep booking</button>

@@ -1,4 +1,4 @@
-/** Payment policy: every job is paid through Alihome (Paystack). Wording lives here so all screens match. */
+/** Payment policy: every job is paid through Alihome (Paystack or Flutterwave: see pay-provider.ts). Wording lives here so all screens match. */
 
 export const CHAT_WARNING = "Never pay providers outside Alihome. Off-platform transactions are not protected by Alihome.";
 export const CUSTOMER_PAY_RULE = "Pay only here in Alihome. If your provider asks for cash or a direct transfer, don't pay.";

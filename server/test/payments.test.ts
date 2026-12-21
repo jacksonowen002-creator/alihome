@@ -159,7 +159,9 @@ describe("refunds", () => {
     const x = (await act(b.id, "cancel", ada.token, { reason: "Travelling that week" })).body.booking;
     expect(x).toMatchObject({ status: "cancelled", payment: { status: "refunded", refunded: 45000 } });
     expect(types(x).slice(-2)).toEqual(["cancelled", "refunded"]);
-    await s.payments.flushRefunds(); // the cancel already sent it; a second flush sends nothing
+    // The cancel sends it by itself, in the background; a second flush then sends nothing.
+    await vi.waitFor(async () => expect((await sql("select refund_state from payments where reference = $1", [reference]))[0].refund_state).toBe("sent"));
+    await s.payments.flushRefunds();
     expect(ps.refunds).toEqual([{ transaction: reference, amount: 4_500_000 }]);
 
     await webhook(ps.signed("refund.processed", { transaction_reference: reference, status: "processed" }));

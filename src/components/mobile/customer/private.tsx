@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_MARK, PAY_NAME, PAY_TINT } from "@/lib/pay-provider";
 import { ActButton } from "@/components/design/act-button";
 import { DeviceNotifySettings, PushOffer } from "@/components/design/notify-settings";
 import { AccountSafety, ContactField, NameField, ProfilePhoto } from "@/components/account/profile";
@@ -27,7 +28,7 @@ import { ReceiptEmail, goodEmail, needsReceiptEmail } from "@/components/site/re
 import { FirstAddress } from "@/components/site/first-address";
 import { LIVE } from "@/lib/api/client";
 import { useAcceptQuote } from "@/components/site/accept-quote";
-import { usePaystackReturn } from "@/lib/api/paystack-return";
+import { usePaymentReturn } from "@/lib/api/payment-return";
 import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
 
 /** Shared guard: wait for storage, require sign-in, then render. */
@@ -625,7 +626,7 @@ export function MPayment({ id }: { id: string }) {
   const [busy, setBusy] = useState(false);
   const [email, setEmail] = useState("");
   const [bad, setBad] = useState(false);
-  const returning = usePaystackReturn();
+  const returning = usePaymentReturn();
   if (!ready || returning) return <MLoading />;
   // A link to one booking never opens another one's payment.
   const b = db.bookings.find((x) => x.customerId === ME && (id ? x.id === id : x.status === "awaiting_payment"));
@@ -650,7 +651,7 @@ export function MPayment({ id }: { id: string }) {
             onClick={() => {
               if (needsReceiptEmail(me?.email) && !goodEmail(email)) return setBad(true);
               setBusy(true);
-              // Live: the API starts the Paystack payment and the page goes to Paystack (the button frees itself again for people who come back).
+              // Live: the API starts the payment and the page goes to the provider's page (the button frees itself again for people who come back).
               if (LIVE) return void Promise.resolve(pay(b.id, method, email)).then((went) => void setTimeout(() => setBusy(false), went ? 6000 : 0));
               setTimeout(() => {
                 pay(b.id, method);
@@ -660,13 +661,13 @@ export function MPayment({ id }: { id: string }) {
             }}
           >
             <Ic n={busy ? "refresh" : "lock"} s={18} c="#FFFFFF" />
-            {busy ? "Processing…" : `Pay ${naira(amount)} with Paystack`}
+            {busy ? "Processing…" : `Pay ${naira(amount)} with ${PAY_NAME}`}
           </button>
         ) : (
           <Link href={`/bookings/${b.id}`} className="btn o l">Back to booking</Link>
         )
       }
-      bottomNote={payable ? "Secured by paystack" : undefined}
+      bottomNote={payable ? `Secured by ${PAY_NAME}` : undefined}
     >
       <AppBar title="Payment" back={`/bookings/${b.id}`} />
       <div className="m-body" style={{ paddingTop: 10, alignItems: "stretch" }}>
@@ -676,7 +677,7 @@ export function MPayment({ id }: { id: string }) {
           </div>
           <h1 className="h2" style={{ marginTop: 10 }}>{paid ? "Payment received" : payable ? "Pay to book your job" : "Nothing to pay yet"}</h1>
           <p className="p" style={{ fontSize: 13 }}>
-            {paid ? (b.payment?.status === "held" ? `Your job is booked. ${HOLD_RULE}` : `Paid ${naira(amount)} via Paystack · ${b.payment?.ref}`) : payable ? `You accepted the quotation. ${HOLD_RULE}` : "You pay when you accept a quotation. Alihome holds it until you confirm the job is done."}
+            {paid ? (b.payment?.status === "held" ? `Your job is booked. ${HOLD_RULE}` : `Paid ${naira(amount)} via ${PAY_NAME} · ${b.payment?.ref}`) : payable ? `You accepted the quotation. ${HOLD_RULE}` : "You pay when you accept a quotation. Alihome holds it until you confirm the job is done."}
           </p>
         </div>
         <div className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -693,11 +694,11 @@ export function MPayment({ id }: { id: string }) {
             <div>
               <span className="m-label">Pay with</span>
               <div className="inp f" style={{ height: 64 }}>
-                <div style={{ width: 40, height: 40, borderRadius: 12, background: "#0BA4DB", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", font: "800 13px/16px Plus Jakarta Sans" }} aria-hidden="true">ps</div>
-                <div style={{ flex: 1, lineHeight: "18px" }}><b>Paystack</b><div className="small">Card, bank transfer or USSD</div></div>
+                <div style={{ width: 40, height: 40, borderRadius: 12, background: PAY_TINT, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", font: "800 13px/16px Plus Jakarta Sans" }} aria-hidden="true">{PAY_MARK}</div>
+                <div style={{ flex: 1, lineHeight: "18px" }}><b>{PAY_NAME}</b><div className="small">Card, bank transfer or USSD</div></div>
                 <div className="radio2 a" aria-hidden="true" />
               </div>
-              <div className="m-seg" style={{ marginTop: 10 }} role="radiogroup" aria-label="Paystack channel">
+              <div className="m-seg" style={{ marginTop: 10 }} role="radiogroup" aria-label="Payment method">
                 {(["card", "transfer", "ussd"] as const).map((m) => (
                   <button key={m} type="button" role="radio" aria-checked={method === m} className={method === m ? "a" : ""} onClick={() => setMethod(m)}>{m === "ussd" ? "USSD" : m[0].toUpperCase() + m.slice(1)}</button>
                 ))}
@@ -705,7 +706,7 @@ export function MPayment({ id }: { id: string }) {
             </div>
             <div className="note"><Ic n="shield" s={18} c="#C98A00" /><span>{CUSTOMER_PAY_RULE} <Link href={reportHref(b.id)} style={{ fontWeight: 700, textDecoration: "underline" }}>Report</Link></span></div>
             {needsReceiptEmail(me?.email) ? <ReceiptEmail value={email} onChange={(v) => { setEmail(v); setBad(false); }} error={bad} /> : null}
-            <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by Paystack. {REFUND_RULE}</span></div>
+            <div className="note t"><Ic n="lock" s={18} c="#00A896" /><span>Processed securely by {PAY_NAME}. {REFUND_RULE}</span></div>
           </>
         ) : null}
       </div>
@@ -1104,7 +1105,7 @@ export function MProfile() {
         </section>
         <div className="m-card m-list" style={{ overflow: "hidden" }}>
           <Row icon="home" title="Saved addresses" sub={db.addresses.length === 1 ? "1 address" : `${db.addresses.length} addresses`} onClick={() => setList(true)} />
-          <Row icon="card" title="Payment history" sub="Paystack receipts" href="/bookings?tab=completed" />
+          <Row icon="card" title="Payment history" sub="Payment receipts" href="/bookings?tab=completed" />
           <Row icon="bell" title="Notifications" sub="In-app, push and email" href="/notifications" />
           <Row icon="map" title="My state" sub={`${state.location} · ${state.area}`} href="/location?next=/account" />
           <Row icon="flag" title="Help & complaints" sub="Report a problem with a booking" href="/help" />

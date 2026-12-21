@@ -81,10 +81,11 @@ export const API = {
   cancelBooking: e<{ id: ID; reason: string }, Booking>({ method: "POST", path: "/bookings/:id/cancel", role: "customer", storeAction: "cancel", notes: "Only from requested | quoted | awaiting_payment | scheduled. Refunds held money in full." }),
   review: e<{ id: ID } & Omit<Review, "at">, Booking>({ method: "POST", path: "/bookings/:id/review", role: "customer", storeAction: "review", notes: "Only when completed and not yet reviewed. Updates provider rating." }),
 
-  /* ---------- payments (Paystack) ---------- */
-  initPayment: e<{ bookingId: ID; channel: "card" | "transfer" | "ussd" }, { authorizationUrl: string; accessCode: string; reference: string }>({ method: "POST", path: "/payments/initialize", role: "customer", storeAction: "pay", notes: "Server calls Paystack /transaction/initialize with amount from the accepted quotation (never from the client)." }),
-  paystackWebhook: e<unknown, void>({ method: "POST", path: "/webhooks/paystack", role: "public", notes: "Verify x-paystack-signature (HMAC SHA512). On charge.success: awaiting_payment → scheduled, record Payment as held, notify both. The wallet is credited later, on release." }),
-  verifyPayment: e<{ reference: string }, Booking>({ method: "GET", path: "/payments/verify/:reference", role: "customer", notes: "Called after the Paystack popup closes; idempotent with the webhook." }),
+  /* ---------- payments (Paystack or Flutterwave, chosen on the server) ---------- */
+  initPayment: e<{ bookingId: ID; channel: "card" | "transfer" | "ussd" }, { authorizationUrl: string; accessCode?: string; reference: string }>({ method: "POST", path: "/payments/initialize", role: "customer", storeAction: "pay", notes: "Server opens the provider's checkout with the amount from the accepted quotation (never from the client). accessCode: Paystack only." }),
+  flutterwaveWebhook: e<unknown, void>({ method: "POST", path: "/webhooks/flutterwave", role: "public", notes: "Check the secret hash (verif-hash), read the charge again from the provider, then the same steps as the other webhook." }),
+  paystackWebhook: e<unknown, void>({ method: "POST", path: "/webhooks/paystack", role: "public", notes: "Verify the signature header (HMAC SHA512). On charge.success: awaiting_payment → scheduled, record Payment as held, notify both. The wallet is credited later, on release." }),
+  verifyPayment: e<{ reference: string }, Booking>({ method: "GET", path: "/payments/verify/:reference", role: "customer", notes: "Called when the customer returns from the payment page (?tx= carries the provider's id when it gave one); idempotent with the webhook." }),
 
   /* ---------- chat ---------- */
   listThreads: e<void, (Thread & { last?: Message })[]>({ method: "GET", path: "/threads", role: "customer" }),

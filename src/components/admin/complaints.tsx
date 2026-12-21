@@ -1,5 +1,6 @@
 "use client";
 
+import { PAY_NAME } from "@/lib/pay-provider";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { Star } from "@/components/design/glyphs";
@@ -218,7 +219,7 @@ export function AdminComplaints() {
                   const v = Number(refund.replace(/\D/g, ""));
                   if (!v || v > paidAmount) return toast(`Refund must be between ₦1 and ${naira(paidAmount)}`);
                   setRefund(null);
-                  void setComplaint(cur.id, { status: "refund_recorded", refund: v }, `Refund of ${naira(v)} recorded (processed in Paystack).`).then((ok) => ok && toast(`Refund of ${naira(v)} recorded for ${cref(cur)}`));
+                  void setComplaint(cur.id, { status: "refund_recorded", refund: v }, `Refund of ${naira(v)} recorded (processed in ${PAY_NAME}).`).then((ok) => ok && toast(`Refund of ${naira(v)} recorded for ${cref(cur)}`));
                 }}
               >
                 <label className="inp" style={{ height: 44, flex: 1 }}><span style={{ color: "#6B7A90" }}>₦</span><span className="sr-only">Refund amount</span><input autoFocus inputMode="numeric" value={refund} onChange={(e) => { const n = e.target.value.replace(/\D/g, ""); setRefund(n ? Number(n).toLocaleString("en-NG") : ""); }} placeholder="Amount" /></label>
@@ -235,7 +236,7 @@ export function AdminComplaints() {
                 Resolve
               </button>
             </div>}
-            <div className="small" style={{ textAlign: "center" }}>{disputed ? "The decision moves the held money." : paidAmount ? "Refunds are processed in the Paystack dashboard, then recorded here." : curPay?.status === "held" ? "This payment is still held. Cancel the booking to refund it." : "There is no released payment to refund."}</div>
+            <div className="small" style={{ textAlign: "center" }}>{disputed ? "The decision moves the held money." : paidAmount ? `Refunds are processed in the ${PAY_NAME} dashboard, then recorded here.` : curPay?.status === "held" ? "This payment is still held. Cancel the booking to refund it." : "There is no released payment to refund."}</div>
           </aside>
         ) : null}
       </div>
