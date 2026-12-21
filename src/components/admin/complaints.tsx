@@ -6,6 +6,7 @@ import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import Link from "next/link";
 import { OFF_PLATFORM_REASON } from "@/lib/policy";
+import { CaseFile } from "@/components/admin/case-file";
 import { DisputePanel } from "@/components/admin/dispute-panel";
 import { respondState } from "@/components/design/dispute-card";
 import { AdminHead, Who, matches, useAdminSearch } from "@/components/admin/admin-shell";
@@ -158,7 +159,7 @@ export function AdminComplaints() {
         </div>
 
         {cur ? (
-          <aside className="panel shadow" style={{ width: 380, flex: "none", display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="tk-h">
+          <aside className="panel shadow keep" style={{ width: 380, flex: "none", display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="tk-h">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <h3 id="tk-h">{cref(cur)}</h3>
               <span className={`badge ${STATUS[cur.status][1]}`}><i />{STATUS[cur.status][0]}</span>
@@ -174,6 +175,7 @@ export function AdminComplaints() {
                 {cur.photos.map((src, i) => <div key={i} className="thumb" role="img" aria-label="Evidence photo" style={{ width: 64, height: 64, borderRadius: 12, backgroundImage: `url(${src})` }} />)}
               </div>
             ) : null}
+            {booking(cur.bookingId) ? <CaseFile key={cur.id} c={cur} b={booking(cur.bookingId)!} /> : null}
             <span className="lbl" style={{ margin: 0 }}>Status</span>
             <div style={{ position: "relative" }}>
               <button type="button" className="inp" style={{ height: 44, width: "100%" }} disabled={Boolean(cur.dispute?.decision)} aria-haspopup="listbox" aria-expanded={statusOpen} onClick={() => setStatusOpen((v) => !v)}>

@@ -25,6 +25,7 @@ function useList<T>(path: string, key: string) {
   const ov = useAdminOverview();
   const { toast } = useStore();
   const [list, setList] = useState<T[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const latest = useRef(path);
   latest.current = path;
   const load = useCallback(async () => {
@@ -32,9 +33,13 @@ function useList<T>(path: string, key: string) {
     try {
       const got = (await api<Record<string, T[]>>("admin", "GET", path))[key] ?? [];
       // A slower answer to an earlier search must not replace the current one.
-      if (latest.current === path) setList(got);
+      if (latest.current === path) {
+        setList(got);
+        setFailed(false);
+      }
     } catch (e) {
       setList((l) => l ?? []);
+      setFailed(true);
       toast(e instanceof ApiError ? e.message : "Couldn't load this page. Try again.");
     }
   }, [path, key, toast]);
@@ -53,7 +58,7 @@ function useList<T>(path: string, key: string) {
       await Promise.all([load(), reloadDesk()]);
     }
   };
-  return { list, setList, run };
+  return { list, setList, run, failed };
 }
 
 export function useDeskServices() {
@@ -148,10 +153,11 @@ function demoChats(db: DB): (DeskChat & { messages: DeskChatMessage[] })[] {
 /** Chat monitoring: conversations with unchecked flags, or every conversation, searched by name. */
 export function useDeskChats(view: "open" | "all", q: string) {
   const { state, toast } = useStore();
-  const { list, run } = useList<DeskChat>(`/v1/admin/chats?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`, "chats");
+  const { list, run, failed } = useList<DeskChat>(`/v1/admin/chats?view=${view}${q ? `&q=${encodeURIComponent(q)}` : ""}`, "chats");
   const demo = demoChats(state.db).filter((c) => c.total && (view === "all" || c.open)).filter((c) => !q || `${c.customer.name} ${c.provider.name}`.toLowerCase().includes(q.toLowerCase()));
   return {
     chats: LIVE ? list : demo,
+    failed,
     review: (id: string, input: { outcome: "ok" | "warned"; who?: "customer" | "provider"; note?: string }) =>
       LIVE ? run(() => api("admin", "POST", `/v1/admin/chats/${id}/review`, input)) : (toast("Checking chats works on the live system"), Promise.resolve(false)),
     setStatus: (userId: string, status: "active" | "blocked" | "suspended", note?: string) =>

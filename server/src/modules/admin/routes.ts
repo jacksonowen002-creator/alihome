@@ -106,8 +106,9 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
   // Bookings and money
   app.get("/v1/admin/bookings", async (req, reply) => (me(req), noStore(reply).send({ items: await bookings.adminList() })));
   app.get("/v1/admin/bookings/:id/messages", async (req, reply) => {
-    me(req);
+    const a = me(req);
     const b = await bookings.adminGet(parse(id, req.params).id);
+    if ((await deps.kv.incr(`chat-view:${a.id}:${b.id}`, 3600)) === 1) await admin.record(deps.db, a, "chat.view", b.id, `${await admin.adminName(a)} read the chat between ${b.customer.name} and ${b.provider.name} (${b.ref})`);
     return noStore(reply).send({ messages: await chat.adminHistory(b.customerId, b.providerId) });
   });
   app.post("/v1/admin/bookings/:id/cancel", async (req, reply) => {

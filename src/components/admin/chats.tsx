@@ -68,7 +68,7 @@ export function AdminChats() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const { chats, review, setStatus } = useDeskChats(view, q);
+  const { chats, failed, review, setStatus } = useDeskChats(view, q);
   const { toast } = useStore();
   const db = useAdminDb();
   const ids = useAdminOverview()?.providerIds;
@@ -130,7 +130,7 @@ export function AdminChats() {
       <div style={{ display: "flex", gap: 16, alignItems: "stretch", flex: 1, minHeight: 420 }}>
         <section className="panel shadow" style={{ width: 360, flex: "none", padding: 8, overflowY: "auto", maxHeight: 720 }} aria-label="Conversations">
           {chats?.map(item)}
-          {!chats?.length ? <p className="p" style={{ padding: 16 }}>{!chats ? "Loading…" : q ? "No chat with that name." : view === "open" ? "Nothing to check. Open All chats to look through the rest." : "No chats yet."}</p> : null}
+          {!chats?.length ? <p className="p" style={{ padding: 16 }}>{!chats ? "Loading…" : failed ? "Couldn't load the chats. You can still read one from its complaint or booking." : q ? "No chat with that name." : view === "open" ? "Nothing to check. Open All chats to look through the rest." : "No chats yet."}</p> : null}
         </section>
         {row ? (
           <section className="panel shadow" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 14 }} aria-label={`Chat between ${row.customer.name} and ${row.provider.name}`}>

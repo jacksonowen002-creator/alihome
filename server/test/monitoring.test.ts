@@ -1,4 +1,5 @@
 import { createECDH, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { generateVAPIDKeys } from "web-push";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { inspect, splitPhone } from "../src/lib/contact.js";
@@ -252,5 +253,12 @@ describe("reminders", () => {
     expect((await titles(ada))[0]).toBe("One day left to check the work");
     await put(b.id, "status = 'cancelled'");
     expect(await s.bookings.remindDue(t)).toBe(0);
+  });
+});
+
+describe("complaint evidence", () => {
+  it("marks chats by the same rules on the admin desk as on the server", () => {
+    const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+    expect(read("../../src/lib/contact.ts").split("\n").slice(1).join("\n")).toBe(read("../src/lib/contact.ts"));
   });
 });

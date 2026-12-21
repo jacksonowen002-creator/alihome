@@ -558,3 +558,6 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 .ask p{font:400 14px/21px Plus Jakarta Sans;color:#5B6B82;margin:8px 0 20px;overflow-wrap:anywhere}
 .ask-b{display:flex;gap:10px}
 .ask-b .btn{flex:1;height:46px}
+
+/* A tall side panel scrolls; its rows keep their height */
+.keep>*{flex-shrink:0}
