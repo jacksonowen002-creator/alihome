@@ -13,7 +13,7 @@ import { ApiError, LIVE, api } from "@/lib/api/client";
 import Link from "next/link";
 import { DisputeCard, EvidencePhotos } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
-import { AddBank } from "@/components/provider/add-bank";
+import { AddBank, PayoutAccounts } from "@/components/provider/add-bank";
 import { RemindPay } from "@/components/provider/remind-pay";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -685,6 +685,7 @@ export function PWallet() {
               ))}
             </div>
           </div>
+          <PayoutAccounts accounts={p.bank} />
           <div className="note"><Ic n="clock" s={18} c="#C98A00" /><span>Requests are reviewed by the admin before payout. You&apos;ll be notified in-app and by email.</span></div>
           <button type="submit" className="btn p l pbtn"><Ic n="upload" s={18} c="#FFFFFF" />Request withdrawal</button>
         </form>

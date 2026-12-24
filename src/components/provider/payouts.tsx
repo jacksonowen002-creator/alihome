@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Ic } from "@/components/design/ic";
-import { AddBank } from "@/components/provider/add-bank";
+import { AddBank, PayoutAccounts } from "@/components/provider/add-bank";
 import { PageHead } from "@/components/provider/provider-shell";
 import { fmtShort, naira } from "@/lib/data/view";
 import { useActions, useStore, walletSummary } from "@/lib/store";
@@ -128,6 +128,7 @@ export function Payouts() {
             </div>
           </div>
           )}
+          <PayoutAccounts accounts={p.bank} />
           <div className="note"><Ic n="clock" s={18} c="#C98A00" /><span>Requests are reviewed by the admin before payout. You&apos;ll be notified in-app and by email.</span></div>
           <button type="submit" className="btn p l pbtn"><Ic n="upload" s={18} c="#FFFFFF" />Request withdrawal</button>
         </form>

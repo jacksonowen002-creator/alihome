@@ -558,6 +558,17 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 .ask p{font:400 14px/21px Plus Jakarta Sans;color:#5B6B82;margin:8px 0 20px;overflow-wrap:anywhere}
 .ask-b{display:flex;gap:10px}
 .ask-b .btn{flex:1;height:46px}
+/* Payout accounts under the withdrawal form: a closed list that opens to add or remove an account. */
+.accts{border:1px solid #E6EBF1;border-radius:14px;padding:0 14px;font:400 13px/18px 'Plus Jakarta Sans';color:#0B1F3A;text-align:left}
+.accts>summary{cursor:pointer;padding:13px 0;font-weight:600}
+.accts[open]{padding-bottom:14px}
+.accts[open]>summary{border-bottom:1px solid #EEF1F5;margin-bottom:12px}
+.accts ul{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:6px}
+.accts li{display:flex;align-items:center;gap:10px}
+.accts li>div{flex:1;min-width:0;display:flex;flex-direction:column}
+.accts li b{font-weight:600;overflow-wrap:anywhere}
+.accts li span{color:#6B7A90;font-size:12px}
+.accts li button{flex:none;min-height:44px;padding:0 6px;color:#D13438;font-weight:600}
 
 /* A tall side panel scrolls; its rows keep their height */
 .keep>*{flex-shrink:0}

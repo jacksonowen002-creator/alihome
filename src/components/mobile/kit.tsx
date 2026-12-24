@@ -160,7 +160,8 @@ export function Badge({ label, cls, dot = true }: { label: string; cls: string; 
 export function Sheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: React.ReactNode }) {
   useEffect(() => {
     if (!open) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    // A confirmation box opened from inside the sheet takes Escape for itself; the sheet stays.
+    const k = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("dialog:modal") && onClose();
     document.addEventListener("keydown", k);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
