@@ -13,6 +13,7 @@ import { naira } from "@/lib/data/view";
 import { AVG_JOB, BENEFITS, FAQ, HOW, REQUIREMENTS, STORIES } from "@/lib/provider-pitch";
 import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
 import { codeSentTo, forgetCodeSent, haveCodeHint, rememberCodeSent, tooSoon } from "@/lib/api/code-step";
+import { safePath } from "@/lib/safe-path";
 import { useActions, useStore } from "@/lib/store";
 
 /** "Become a provider" — mobile PWA version. */
@@ -132,7 +133,8 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
   const { providerSignIn, toast } = useActions();
   const router = useRouter();
   const params = useSearchParams();
-  const next = params.get("next")?.startsWith("/provider") ? params.get("next")! : "/provider";
+  const asked = safePath(params.get("next"), "/provider");
+  const next = asked === "/provider" || asked.startsWith("/provider/") ? asked : "/provider";
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   // Live: email first, like the customer form (SMS codes start once the SMS account is ready).

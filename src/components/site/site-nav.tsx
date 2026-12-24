@@ -10,12 +10,26 @@ import { Logo } from "@/components/brand/logo";
 import { Ic, type IconName } from "@/components/design/ic";
 import { InboxLink } from "@/components/design/inbox-link";
 import { LocationModal } from "@/components/site/location-modal";
+import { useWho } from "@/components/who";
 import { ME, useActions, useStore } from "@/lib/store";
 
 const LINKS = [
   { href: "/services", label: "Services" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/become-a-provider", label: "Become a provider" },
+];
+/**
+ * Live, signed in: the home page sends people to their dashboard, so its "How it works" section can't be reached and
+ * an invitation to apply as a provider is no use. The links follow the person instead.
+ */
+const CUSTOMER_LINKS = [
+  { href: "/services", label: "Services" },
+  { href: "/bookings", label: "My bookings" },
+  { href: "/support", label: "Support" },
+];
+const PROVIDER_LINKS = [
+  { href: "/services", label: "Services" },
+  { href: "/provider", label: "Dashboard" },
 ];
 
 function SearchBox() {
@@ -126,6 +140,11 @@ export function SiteNav() {
   const provider = LIVE && state.hydrated && state.providerSignedIn;
   const unread = state.db.notifications.filter((n) => n.audience === "customer" && !n.read).length;
   const [locOpen, setLocOpen] = useState(pathname === "/location");
+  // Until the saved session is read, the server's hint says who to expect, so "Log in" doesn't flash at a signed-in person.
+  const who = useWho();
+  const expected = !LIVE || state.hydrated ? null : who.includes("c") ? "customer" : who.includes("p") ? "provider" : null;
+  const role = me ? "customer" : provider ? "provider" : expected;
+  const links = !LIVE || !role ? LINKS : role === "customer" ? CUSTOMER_LINKS : PROVIDER_LINKS;
 
   return (
     <header className="wnav">
@@ -139,7 +158,7 @@ export function SiteNav() {
         <SearchBox />
       </Suspense>
       <nav className="links" aria-label="Main">
-        {LINKS.map((l) => {
+        {links.map((l) => {
           // The frames highlight Services on the landing and on the catalog pages.
           const active = l.href === "/services" ? pathname === "/" || pathname === "/location" || pathname.startsWith("/services") : pathname.startsWith(l.href);
           return (
@@ -159,10 +178,17 @@ export function SiteNav() {
             <InboxLink side="customer" />
             <UserMenu name={me.name} avatar={me.avatar} />
           </>
-        ) : provider ? (
+        ) : provider || expected === "provider" ? (
           <Link href="/provider" className="btn p pbtn" style={{ height: 44 }}>
             My dashboard
           </Link>
+        ) : expected === "customer" ? (
+          // The account menu's place, kept free for the moment it takes to read the saved session.
+          <div aria-hidden="true" style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <span className="bell" />
+            <span className="bell" />
+            <span style={{ width: 118, height: 46, border: "1px solid #E6EBF1", borderRadius: 999, background: "#fff" }} />
+          </div>
         ) : (
           <>
             <Link href="/welcome" className="btn o" style={{ height: 44 }}>

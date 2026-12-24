@@ -52,10 +52,13 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
     /* session (the sign-in forms talk to the API, then call these) */
     // One account at a time: signing in as a customer ends the provider session in this browser, and the other way round.
     signIn: () => {
+      sessionStorage.removeItem("alihome:customer-logout");
       dispatch({ type: "set", patch: { signedIn: true, providerSignedIn: false, onboarded: true } });
       void endSession("provider").finally(sync);
     },
     signOut: () => {
+      // Read by the page guard: after a log out the person goes home, not to the sign-in form.
+      sessionStorage.setItem("alihome:customer-logout", String(Date.now()));
       dispatch({ type: "set", patch: { signedIn: false } });
       void signOut("customer").finally(sync);
     },

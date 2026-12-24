@@ -17,7 +17,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Star, Verified } from "@/components/design/glyphs";
 import { Ic, type IconName } from "@/components/design/ic";
 import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
-import { getListing, getProvider } from "@/lib/catalog";
+import { getListing, getProvider, providers } from "@/lib/catalog";
 import { ChatQuote } from "@/components/design/chat-quote";
 import { useAreas, useBlocked, useUnavailableProviders } from "@/lib/live";
 import type { Booking, DisputeWant, Notification } from "@/lib/data/types";
@@ -267,6 +267,8 @@ export function MChat({ providerId }: { providerId: string }) {
   }, [msgs.length, ready, typing]);
 
   if (!ready) return <MLoading />;
+  // A link to someone this browser has never seen (or a made-up id): the list, until the API says who they are.
+  if (!thread && !providers.some((x) => x.id === providerId)) return <MChatList />;
   const booking = db.bookings.find((b) => b.id === thread?.bookingId);
   const send = () => {
     if (!draft.trim()) return;

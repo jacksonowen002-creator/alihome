@@ -193,7 +193,13 @@ export const listings: Listing[] = [
 ];
 
 export const getListing = (slug: string) => listings.find((l) => l.slug === slug) ?? null;
-export const getProvider = (id: string) => providers.find((p) => p.id === id)!;
+/**
+ * Never empty: a saved booking or chat can name a provider this page hasn't heard about yet (they come from the API a
+ * moment after the page opens), and a screen that reads `.name` from nothing takes the whole page down. The stand-in
+ * is replaced by the real person as soon as the API answers.
+ */
+export const getProvider = (id: string): Provider =>
+  providers.find((p) => p.id === id) ?? { id, name: "Alihome provider", short: "Provider", avatar: initialsAvatar("Alihome provider"), rating: 0, since: new Date().getFullYear(), replies: "New on Alihome", jobs: 0 };
 
 export const SERVICE_TYPES: { id: "all" | ServiceType; label: string }[] = [
   { id: "all", label: "All cleaning" },
@@ -287,10 +293,45 @@ export const liveProviderId = (apiId: string) => `p-${apiId}`;
 
 /** The name and photo a provider has now. */
 function applyLivePerson(p: Provider, x: { name?: string; avatarUrl?: string | null }) {
+  const before = p.name + p.avatar;
   if (x.name && x.name !== p.name) {
     const [f = x.name, l] = x.name.split(" ");
     Object.assign(p, { name: x.name, short: `${f}${l ? ` ${l[0]}.` : ""}`, avatar: x.avatarUrl || initialsAvatar(x.name) });
   } else if (x.avatarUrl) p.avatar = x.avatarUrl;
+  if (before !== p.name + p.avatar) rememberLiveProviders();
+}
+
+/**
+ * Providers that only exist in the API are kept in the browser between visits, so a reload shows their names at once
+ * instead of a stand-in until the API answers. Names and photos only, the same ones their public service pages show.
+ */
+const SAVED_PROVIDERS = "alihome:providers:v1";
+function rememberLiveProviders() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const rows = providers.filter((p) => p.id.startsWith("p-")).slice(-200).map((p) => ({ id: p.id, name: p.name, avatar: p.avatar.startsWith("data:") ? "" : p.avatar }));
+    localStorage.setItem(SAVED_PROVIDERS, JSON.stringify(rows));
+  } catch {
+    // Storage is full or switched off: the stand-in name shows for a moment after a reload, nothing else changes.
+  }
+}
+
+/** Called once when the page reads its saved state, before any screen that needs the names is drawn. */
+export function restoreLiveProviders() {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const rows = JSON.parse(localStorage.getItem(SAVED_PROVIDERS) || "[]") as { id?: unknown; name?: unknown; avatar?: unknown }[];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (typeof r.id !== "string" || !/^p-[0-9a-f-]{36}$/.test(r.id) || typeof r.name !== "string" || !r.name || providers.some((p) => p.id === r.id)) continue;
+      const name = r.name.slice(0, 80);
+      const [f = name, l] = name.split(" ");
+      // Only photos served by this site's own API are restored; anything else falls back to initials.
+      const avatar = typeof r.avatar === "string" && r.avatar.startsWith("/v1/files/") ? r.avatar : initialsAvatar(name);
+      providers.push({ id: r.id, name, short: `${f}${l ? ` ${l[0]}.` : ""}`, avatar, rating: 0, since: new Date().getFullYear(), replies: "New on Alihome", jobs: 0 });
+    }
+  } catch {
+    // Unreadable copy: start without it.
+  }
 }
 
 /** Adds a provider that only exists in the API to the catalog (once). Returns its catalog id. */
@@ -302,6 +343,7 @@ export function registerLiveProvider(x: { id: string; name?: string; avatarUrl?:
     const name = x.name ?? "Alihome provider";
     const [f = name, l] = name.split(" ");
     providers.push({ id: pid, name, short: `${f}${l ? ` ${l[0]}.` : ""}`, avatar: x.avatarUrl || initialsAvatar(name), rating: 0, since: new Date().getFullYear(), replies: "New on Alihome", jobs: 0 });
+    rememberLiveProviders();
   }
   return pid;
 }
@@ -324,7 +366,7 @@ function updateListing(l: Listing, x: LiveListing) {
   }
   const g = x.gallery?.length ? x.gallery : x.image ? [x.image] : null;
   if (g) Object.assign(l, { image: g[0]!, gallery: g, photos: g.length });
-  const p = getProvider(l.providerId);
+  const p = providers.find((y) => y.id === l.providerId);
   if (p) applyLivePerson(p, x.provider);
 }
 

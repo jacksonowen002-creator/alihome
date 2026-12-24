@@ -37,7 +37,8 @@ export function Messages() {
     .map((t) => ({ t, last: db.messages.filter((m) => m.threadId === t.id).at(-1) }))
     .sort((a, b) => (b.last?.at ?? "").localeCompare(a.last?.at ?? ""));
   const asked = params.get("with");
-  const activeId = asked && providers.some((p) => p.id === asked) ? asked : mine[0]?.t.providerId;
+  // A conversation that exists is enough: its provider may not be in the catalog yet right after a reload.
+  const activeId = asked && (providers.some((p) => p.id === asked) || mine.some(({ t }) => t.providerId === asked)) ? asked : mine[0]?.t.providerId;
   const tId = activeId ? threadId(ME, activeId) : "";
   const thread = db.threads.find((t) => t.id === tId);
   const msgs = db.messages.filter((m) => m.threadId === tId);

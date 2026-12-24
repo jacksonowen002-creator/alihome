@@ -11,14 +11,14 @@ import { useIsMobile } from "@/components/device";
 import { WebPage } from "@/components/site/web-page";
 import { PRO, useActions, useRequireProvider, useStore } from "@/lib/store";
 
-const NAV: { href: string; label: string; icon: IconName; count?: "requests" | "messages" }[] = [
+const NAV: { href: string; label: string; icon: IconName; count?: "requests" | "messages" | "notes" }[] = [
   { href: "/provider", label: "Dashboard", icon: "chart" },
   { href: "/provider/requests", label: "Job requests", icon: "briefcase", count: "requests" },
   { href: "/provider/jobs", label: "My jobs", icon: "calendar" },
   { href: "/provider/services", label: "My services", icon: "layers" },
   { href: "/provider/messages", label: "Messages", icon: "chat", count: "messages" },
   { href: "/provider/payouts", label: "Earnings & wallet", icon: "wallet" },
-  { href: "/provider/notifications", label: "Notifications", icon: "bell" },
+  { href: "/provider/notifications", label: "Notifications", icon: "bell", count: "notes" },
   { href: "/provider/profile", label: "Profile & areas", icon: "user" },
   { href: "/provider/support", label: "Support", icon: "flag" },
 ];
@@ -70,7 +70,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
         <nav style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           {NAV.map((n) => {
             const active = n.href === "/provider" ? pathname === "/provider" : pathname.startsWith(n.href);
-            const count = !state.hydrated ? 0 : n.count === "requests" ? requests : n.count === "messages" ? unread : 0;
+            const count = !state.hydrated ? 0 : n.count === "requests" ? requests : n.count === "messages" ? unread : n.count === "notes" ? notes : 0;
             return (
               <Link key={n.label} href={n.href} className={`pnav ${active ? "a" : ""}`} aria-current={active ? "page" : undefined}>
                 <Ic n={n.icon} s={18} c={active ? "#00877A" : "#6B7A90"} />

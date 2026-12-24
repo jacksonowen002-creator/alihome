@@ -14,6 +14,7 @@ import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit
 import { RegisteredBusiness } from "@/components/site/registered-business";
 import { SERVICE_TYPES, getListing, getProvider, listings, steps, type Area, type ServiceType } from "@/lib/catalog";
 import { useBanners, useCategories, useProviderCounts, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
+import { safePath } from "@/lib/safe-path";
 import { useActions, useStore } from "@/lib/store";
 
 const isBot = () => typeof navigator !== "undefined" && /bot|crawl|spider|lighthouse|slurp/i.test(navigator.userAgent);
@@ -312,7 +313,7 @@ export function MLocation() {
       setArea(state.area);
     }
   }, [state.hydrated, state.location, state.area]);
-  const next = params.get("next")?.startsWith("/") ? params.get("next")! : "/";
+  const next = safePath(params.get("next"), "/");
   const states = useStates();
   const pickedState = states.find((s) => s.name === picked) ?? states.find((s) => s.live)!;
   const areas = pickedState.areas;

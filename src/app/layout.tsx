@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { DeviceProvider } from "@/components/device";
 import { MessageBanner } from "@/components/design/message-banner";
 import { ServiceWorkerRegister } from "@/components/sw-register";
+import { WhoProvider } from "@/components/who";
+import { HINT_COOKIE } from "@/lib/session-hint";
 import "./globals.css";
 import "@/styles/design.css";
 import "@/styles/mobile.css";
@@ -56,6 +58,8 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   const ua = (await headers()).get("user-agent") ?? "";
   const isMobile = /Mobi|Android|iPhone|iPod|Opera Mini|IEMobile/i.test(ua) && !/iPad|Tablet/i.test(ua);
+  const hint = (await cookies()).get(HINT_COOKIE)?.value ?? "";
+  const who = /^[cpa]{1,3}$/.test(hint) ? hint : "";
   return (
     <html lang="en-NG">
       <head>
@@ -63,7 +67,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
       </head>
       <body>
         <StoreProvider>
-          <DeviceProvider initialMobile={isMobile}>{children}<MessageBanner /></DeviceProvider>
+          <WhoProvider who={who}>
+            <DeviceProvider initialMobile={isMobile}>{children}<MessageBanner /></DeviceProvider>
+          </WhoProvider>
           <ServiceWorkerRegister />
         </StoreProvider>
       </body>

@@ -143,8 +143,9 @@ export function timeline(b: Booking) {
   return [
     { title: "Request sent", sub: f(ev("requested")), done: true, current: false },
     {
-      title: "Quotation accepted",
-      sub: ev("accepted") ? `${f(ev("accepted"))}${amt}` : b.status === "quoted" ? "Review the quotation" : "Waiting for the provider's quotation",
+      // Says where the quotation is now, not only where it ends up.
+      title: i >= 2 ? "Quotation accepted" : b.status === "quoted" ? "Quotation received" : "Waiting for a quotation",
+      sub: ev("accepted") ? `${f(ev("accepted"))}${amt}` : b.status === "quoted" ? "Review and accept it to book" : "The provider is preparing your price",
       done: i >= 2,
       current: i === 0 || i === 1,
     },

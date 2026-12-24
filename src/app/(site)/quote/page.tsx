@@ -3,7 +3,9 @@ import { Suspense } from "react";
 import { Adaptive } from "@/components/device";
 import { MQuote } from "@/components/mobile/customer/private";
 import { QuoteForm } from "@/components/site/quote-form";
+import { CatalogSeed } from "@/components/site/catalog-seed";
 import { WebPage } from "@/components/site/web-page";
+import { loadLiveCatalog } from "@/lib/live-catalog";
 
 export const metadata: Metadata = {
   title: "Request a quote",
@@ -14,17 +16,25 @@ export const metadata: Metadata = {
 
 export const dynamic = "force-dynamic";
 
-export default function Page() {
+/**
+ * The service being asked about is given to the browser with the page. Without it, a reload of the form for a service
+ * a provider added themselves showed another service until the catalog had loaded.
+ */
+export default async function Page({ searchParams }: { searchParams: Promise<{ service?: string }> }) {
+  const { service } = await searchParams;
+  const live = await loadLiveCatalog(typeof service === "string" ? service : undefined);
   return (
-    <Suspense>
-      <Adaptive
-        mobile={<MQuote />}
-        desktop={
-          <WebPage>
-            <QuoteForm />
-          </WebPage>
-        }
-      />
-    </Suspense>
+    <CatalogSeed listing={live}>
+      <Suspense>
+        <Adaptive
+          mobile={<MQuote />}
+          desktop={
+            <WebPage>
+              <QuoteForm />
+            </WebPage>
+          }
+        />
+      </Suspense>
+    </CatalogSeed>
   );
 }

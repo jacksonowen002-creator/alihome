@@ -7,14 +7,14 @@ import { GoogleMark } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
 import { codeSentTo, forgetCodeSent, haveCodeHint, rememberCodeSent, tooSoon } from "@/lib/api/code-step";
+import { safePath } from "@/lib/safe-path";
 import { useActions, useStore } from "@/lib/store";
 
 type Mode = "phone" | "email";
 
-/** Only internal paths are allowed as a post-login destination. */
-/** Where to go after signing in: the page they came from, or else their dashboard (on a phone that is the home screen). */
+/** Where to go after signing in: the page they came from (this site's pages only), or else their dashboard (on a phone that is the home screen). */
 function safeNext(next: string | null, mobile: boolean) {
-  return next && next.startsWith("/") && !next.startsWith("//") ? next : mobile ? "/" : "/bookings";
+  return safePath(next, mobile ? "/" : "/bookings");
 }
 
 export function AuthForm({ mobile = false }: { mobile?: boolean }) {

@@ -4,7 +4,6 @@ import { Adaptive } from "@/components/device";
 import { MChat, MChatList } from "@/components/mobile/customer/private";
 import { Messages } from "@/components/site/messages";
 import { WebPage } from "@/components/site/web-page";
-import { providers } from "@/lib/catalog";
 
 export const metadata: Metadata = {
   title: "Messages",
@@ -15,7 +14,8 @@ export const metadata: Metadata = {
 /** Frame 07 (desktop three-column chat) · mobile chat list and C08 conversation. */
 export default async function Page({ searchParams }: { searchParams: Promise<{ with?: string }> }) {
   const sp = await searchParams;
-  const withId = providers.some((p) => p.id === sp.with) ? sp.with : undefined;
+  // Any well-formed id: providers approved on the admin desk are only known to the browser, not to this server render.
+  const withId = sp.with && /^[a-z0-9-]{1,80}$/.test(sp.with) ? sp.with : undefined;
   return (
     <Adaptive
       mobile={withId ? <MChat key={withId} providerId={withId} /> : <MChatList />}

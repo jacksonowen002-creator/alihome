@@ -2,8 +2,9 @@
 
 import { ASK_TO_CONFIRM, ASK_TO_PAY, REMIND_EVERY_MS } from "@/lib/policy";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { getListing, getProvider } from "@/lib/catalog";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { getListing, getProvider, restoreLiveProviders } from "@/lib/catalog";
+import { hintFor, writeHint } from "@/lib/session-hint";
 import { ME, PRO, createSeed } from "@/lib/data/seed";
 import { onMessageEvent, onTypingEvent, setTypingSocket } from "@/lib/typing";
 import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
@@ -186,6 +187,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {
       saved = {};
     }
+    // First, so the saved bookings and chats below find the people they name.
+    if (LIVE) restoreLiveProviders();
     dispatch({ type: "hydrate", state: saved.db ? saved : { ...saved, db: LIVE ? liveSeed() : createSeed() } });
   }, []);
 
@@ -195,6 +198,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const { hydrated, adminLive, ...rest } = state;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(rest));
   }, [state]);
+
+  // Who is signed in, for the middleware and the first paint of the navbar. A layout effect, so it is written before
+  // any page effect that moves on after signing in or out asks the server for the next page.
+  useLayoutEffect(() => {
+    if (LIVE && state.hydrated) writeHint(hintFor(state));
+  }, [state.hydrated, state.signedIn, state.providerSignedIn, state.adminSignedIn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep tabs in sync (customer app in one tab, provider app in another).
   useEffect(() => {
@@ -467,7 +476,13 @@ export function useRequireUser() {
   const router = useRouter();
   const pathname = usePathname();
   useEffect(() => {
-    if (state.hydrated && !state.signedIn) router.replace(`/welcome?next=${encodeURIComponent(pathname + window.location.search)}`);
+    if (!state.hydrated || state.signedIn) return;
+    // Just after an explicit log out, go home instead of asking them to sign in again. (Only for a few seconds: a
+    // log out on a public page leaves the mark behind, and a later visit here should still offer the sign-in.)
+    const left = Number(sessionStorage.getItem("alihome:customer-logout"));
+    if (left && Date.now() - left < 5000) {
+      router.replace("/");
+    } else router.replace(`/welcome?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [state.hydrated, state.signedIn, router, pathname]);
   return state.hydrated && state.signedIn ? state.db.customers.find((c) => c.id === ME)! : null;
 }
@@ -493,9 +508,13 @@ export function useActions() {
           if (u.phone) me.phone = u.phone;
           if (u.email) me.email = u.email;
         });
+        sessionStorage.removeItem("alihome:customer-logout");
         dispatch({ type: "set", patch: { signedIn: true, onboarded: true } });
       },
-      signOut: () => dispatch({ type: "set", patch: { signedIn: false } }),
+      signOut: () => {
+        sessionStorage.setItem("alihome:customer-logout", String(Date.now()));
+        dispatch({ type: "set", patch: { signedIn: false } });
+      },
       providerSignIn: () => {
         sessionStorage.removeItem("alihome:provider-logout");
         dispatch({ type: "set", patch: { providerSignedIn: true } });
