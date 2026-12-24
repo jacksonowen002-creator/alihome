@@ -183,6 +183,9 @@ export type Complaint = {
   dispute?: Dispute;
 };
 
+/** A finished job shown on a service: the place before and after, with a line about it. */
+export type Work = { before: string; after: string; caption: string };
+
 export type ProviderService = {
   id: ID;
   title: string;
@@ -192,6 +195,8 @@ export type ProviderService = {
   areas: string[];
   /** What the job includes, one line each. */
   includes?: string[];
+  /** Before and after photos of finished jobs. */
+  work?: Work[];
   /** A new service waits for the admin ("review"); the provider can pause a live one. */
   status: "live" | "draft" | "review" | "paused" | "rejected";
   /** Why the admin turned it down. */

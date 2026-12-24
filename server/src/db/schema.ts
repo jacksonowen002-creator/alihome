@@ -153,6 +153,9 @@ export const categories = pgTable("categories", {
 export const listingStatus = pgEnum("listing_status", ["draft", "review", "live", "paused", "rejected", "deleted"]);
 
 /** A provider's service page. No price by design: the only amount is the provider's quotation. */
+/** A finished job the provider shows on a service: the place before and after, with a line about it. */
+export type WorkRow = { before: string; after: string; caption: string };
+
 export const listings = pgTable(
   "listings",
   {
@@ -166,6 +169,7 @@ export const listings = pgTable(
     areas: text("areas").array().notNull().default(sql`'{}'::text[]`),
     image: text("image"),
     gallery: text("gallery").array().notNull().default(sql`'{}'::text[]`),
+    work: jsonb("work").$type<WorkRow[]>().notNull().default(sql`'[]'::jsonb`),
     rating: integer("rating_x10").notNull().default(0),
     reviews: integer("reviews").notNull().default(0),
     /** True only while status is live: what the site shows. */
@@ -488,7 +492,7 @@ export const applicationStatus = pgEnum("application_status", ["submitted", "app
 /** KYC documents as data URLs until file storage exists (private: only the admin reads them). */
 export type ApplicationDocs = { nin?: string; address?: string };
 
-/** Someone applying to become a provider. Approval creates the provider account and its first live service. */
+/** Someone applying to become a provider. Approval creates the provider account and a draft of its first service. */
 export const providerApplications = pgTable(
   "provider_applications",
   {

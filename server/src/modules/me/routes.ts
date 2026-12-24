@@ -6,6 +6,7 @@ import type { Deps } from "../../deps.js";
 import { CONTACT } from "../../lib/contact.js";
 import { badRequest, conflict, notFound, unauthorized } from "../../lib/errors.js";
 import { noStore, parse, requireUser } from "../../lib/http.js";
+import { ownProviderId } from "../../lib/same-person.js";
 import { email, oneTarget, phone, REFRESH_COOKIE } from "../auth/routes.js";
 import { toPublic, type AuthService } from "../auth/service.js";
 import type { AuthUser } from "../auth/tokens.js";
@@ -135,6 +136,9 @@ export async function meRoutes(app: FastifyInstance, deps: Deps, auth: AuthServi
 
   // Favourite services, by slug.
   const favs = async (userId: string) => (await db.select({ slug: listings.slug }).from(favorites).innerJoin(listings, eq(listings.id, favorites.listingId)).where(eq(favorites.userId, userId)).orderBy(desc(favorites.createdAt))).map((r) => r.slug);
+  /** The provider profile that is this customer's own (same phone or email), so the site doesn't offer to book it. */
+  app.get("/v1/me/own-provider", async (req, reply) => noStore(reply).send({ providerId: await ownProviderId(db, requireUser(req, "customer").id) }));
+
   app.get("/v1/me/favorites", async (req, reply) => noStore(reply).send({ favorites: await favs(requireUser(req, "customer").id) }));
   app.put("/v1/me/favorites/:slug", async (req, reply) => {
     const user = requireUser(req, "customer");

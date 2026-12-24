@@ -15,6 +15,8 @@ import { DisputeCard, EvidencePhotos } from "@/components/design/dispute-card";
 import { ChatWarning } from "@/components/design/chat-warning";
 import { AddBank, PayoutAccounts } from "@/components/provider/add-bank";
 import { RemindPay } from "@/components/provider/remind-pay";
+import { ServiceSetup } from "@/components/provider/service-setup";
+import { WorkEditor, workError } from "@/components/provider/work-editor";
 import { PROVIDER_PAY_RULE } from "@/lib/policy";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -25,7 +27,7 @@ import { InboxLink } from "@/components/design/inbox-link";
 import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
 import { NotificationList } from "@/components/mobile/customer/private";
 import { useCategories } from "@/lib/live";
-import type { Booking, ProviderService } from "@/lib/data/types";
+import type { Booking, ProviderService, Work } from "@/lib/data/types";
 import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, jobDate, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId, rate } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { PRO, uid, useActions, useStore, walletSummary } from "@/lib/store";
@@ -85,16 +87,17 @@ export function PHome() {
           <Avatar src={p.avatar} name={p.name} size={48} />
           <div>
             <h1 style={{ font: "700 20px/26px Plus Jakarta Sans" }}>{greet}, {p.name.split(" ")[0]}</h1>
-            <p className="small" style={{ fontSize: 13 }}>{p.business} · {p.areas[0]}</p>
+            <p className="small" style={{ fontSize: 13 }}>{[p.business, p.areas[0]].filter(Boolean).join(" · ")}</p>
           </div>
           <span className="badge b-navy" style={{ marginLeft: "auto", flex: "none" }}>Provider</span>
         </div>
       </div>
       <div className="m-body" style={{ paddingTop: 18 }}>
+        <ServiceSetup mobile />
         <div style={{ borderRadius: 20, padding: "16px 18px", background: "linear-gradient(135deg,#0B1F3A,#13406A)", color: "#fff", display: "flex", alignItems: "center", gap: 12 }}>
           <div style={{ flex: 1 }}>
             <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{p.available ? "You're available" : "You're offline"}</b>
-            <div style={{ font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.7)" }}>{p.available ? `Customers in ${p.areas.length} areas can send you requests` : "New requests are paused until you're back"}</div>
+            <div style={{ font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.7)" }}>{!p.areas.length ? "Customers find you once a service of yours is live" : p.available ? `Customers in ${p.areas.length} areas can send you requests` : "New requests are paused until you're back"}</div>
           </div>
           <Toggle dark on={p.available} label="Available for requests" onChange={(v) => { setProvider({ available: v }); toast(v ? "You're available for new requests" : "New requests paused"); }} />
         </div>
@@ -474,6 +477,7 @@ export function PAddService() {
   const [includes, setIncludes] = useState("");
   const [saving, setSaving] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
+  const [work, setWork] = useState<Work[]>([]);
   const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const file = useRef<HTMLInputElement>(null);
@@ -484,6 +488,7 @@ export function PAddService() {
       setDesc(existing.description);
       setIncludes((existing.includes ?? []).join("\n"));
       setPhotos(existing.photos);
+      setWork(existing.work ?? []);
       setAreas(existing.areas);
     }
   }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -495,10 +500,12 @@ export function PAddService() {
     if (title.trim().length < 4) e.title = "Give your service a clear title.";
     if (status !== "draft" && desc.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
     if (status !== "draft" && !areas.length) e.areas = "Pick at least one area.";
+    if (status !== "draft" && !published && !photos.length) e.photos = "Add at least one photo of your work.";
+    if (workError(work)) e.work = workError(work);
     setErrors(e);
     if (Object.keys(e).length) return;
     setSaving(true);
-    const saved = await saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: desc.trim(), includes: toLines(includes), photos, areas, status, updatedAt: new Date().toISOString() });
+    const saved = await saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: desc.trim(), includes: toLines(includes), photos, work, areas, status, updatedAt: new Date().toISOString() });
     setSaving(false);
     if (!saved) return;
     toast(SAVED[saved]);
@@ -543,8 +550,8 @@ export function PAddService() {
           <textarea id="ps-inc" className="ta" style={{ width: "100%", height: 84, resize: "none", outline: "none", display: "block" }} value={includes} onChange={(e) => setIncludes(e.target.value)} placeholder={"Kitchen and bathrooms\nFloors and windows\nOwn supplies and equipment"} maxLength={900} />
         </div>
         <div>
-          <span className="m-label">Photos</span>
-          <input ref={file} type="file" accept="image/*" multiple className="sr-only" aria-label="Add photos" onChange={(e) => { readFiles(e.target.files, 8 - photos.length, (u) => setPhotos((x) => [...x, ...u])); e.target.value = ""; }} />
+          <span className="m-label">Photos of your work (at least 1)</span>
+          <input ref={file} type="file" accept="image/*" multiple className="sr-only" aria-label="Add photos" onChange={(e) => { readFiles(e.target.files, 8 - photos.length, (u) => { setPhotos((x) => [...x, ...u]); if (u.length) setErrors((x) => ({ ...x, photos: "" })); }); e.target.value = ""; }} />
           <div className="m-scroll-x" style={{ gap: 10 }}>
             {photos.map((src, i) => (
               <div key={i} className="thumb" style={{ width: 84, height: 84, backgroundImage: `url(${src})` }}>
@@ -553,7 +560,9 @@ export function PAddService() {
             ))}
             {photos.length < 8 ? <button type="button" className="upl" style={{ width: 84, height: 84 }} onClick={() => file.current?.click()}><Ic n="camera" s={20} c="#00A896" />Add</button> : null}
           </div>
+          {errors.photos ? <p className="err-text" role="alert">{errors.photos}</p> : null}
         </div>
+        <WorkEditor work={work} onChange={(w) => { setWork(w); setErrors((e) => ({ ...e, work: "" })); }} error={errors.work} labelClass="m-label" />
         <div>
           <span className="m-label">Areas for this service</span>
           <div className="chips">
@@ -1193,7 +1202,7 @@ export function PVerification() {
     { t: "Account created", s: `${name} · ${business}`, done: true },
     { t: "Documents submitted", s: app?.submittedAt ? `NIN and proof of address · ${fmtAgo(app.submittedAt)} ago` : "NIN and proof of address", done: true },
     { t: "Admin review", s: approved ? "Approved" : rejected ? "Changes needed" : "In progress · usually within 24 hours", done: approved, current: !approved },
-    { t: "Profile goes live", s: approved ? "You're receiving job requests" : "Start receiving job requests", done: approved },
+    { t: "Set up your service", s: approved ? "Add photos and details in your dashboard" : "Photos and details of what you offer, then you go live", done: false, current: approved },
   ];
   return (
     <MScreen
@@ -1224,7 +1233,7 @@ export function PVerification() {
         <h1 className="h2" style={{ fontSize: 24 }}>{approved ? "You're verified!" : rejected ? "We need a few changes" : "Verification in progress"}</h1>
         <p className="p" style={{ fontSize: 14 }}>
           {approved
-            ? "Your profile is live. Customers in your areas can now request quotes."
+            ? "Your account is approved. One step is left: add photos and details of your service. Customers see you once it's reviewed."
             : rejected
               ? app?.note || "Please re-upload a clearer ID and a utility bill from the last 3 months."
               : `Thanks, ${name.split(" ")[0]}! Our team is checking your documents. We'll notify you in the app and by email once you're approved.`}

@@ -3,6 +3,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Deps } from "../../deps.js";
 import { addresses, bookingEvents, bookingReminders, bookings, complaints, listings, payments, reviews, threads, users, type QuotationRow, type RescheduleRow } from "../../db/schema.js";
 import { badRequest, conflict, forbidden, HttpError, notFound, tooMany } from "../../lib/errors.js";
+import { assertTwoPeople } from "../../lib/same-person.js";
 import type { AuthUser } from "../auth/tokens.js";
 import type { ChatService, Exec, MessageDTO } from "../chat/service.js";
 import { heldPayment, paymentsFor, settle, type PaymentDTO } from "../payments/ledger.js";
@@ -243,6 +244,7 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       const listing = await db.query.listings.findFirst({ where: eq(listings.slug, input.listingSlug) });
       const provider = listing && (await db.query.users.findFirst({ where: eq(users.id, listing.providerId) }));
       if (!listing?.live || provider?.status !== "active") throw notFound("This service isn't available");
+      await assertTwoPeople(db, user.id, provider.id);
       checkAvailable(provider, date);
       const address = await db.query.addresses.findFirst({ where: and(eq(addresses.id, input.addressId), eq(addresses.userId, user.id)) });
       if (!address) throw badRequest("Choose one of your saved addresses");
@@ -280,6 +282,7 @@ export function createBookingService(deps: Deps, chat: ChatService, refunds: Ref
       if (!t) throw notFound("Conversation not found");
       const customer = await db.query.users.findFirst({ where: eq(users.id, t.customerId), columns: { status: true, name: true } });
       if (customer?.status !== "active") throw new HttpError(409, "conflict", "This customer can't receive offers right now.");
+      await assertTwoPeople(db, t.customerId, user.id);
       const mine_ = await db.query.listings.findMany({ where: and(eq(listings.providerId, user.id), eq(listings.live, true)), orderBy: asc(listings.createdAt) });
       const listing = input.listingSlug ? mine_.find((l) => l.slug === input.listingSlug) : mine_[0];
       if (!listing) throw badRequest(input.listingSlug ? "Choose one of your live services" : "You need a live service to send offers");

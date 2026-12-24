@@ -1,0 +1,1 @@
+ALTER TABLE "listings" ADD COLUMN "work" jsonb DEFAULT '[]'::jsonb NOT NULL;

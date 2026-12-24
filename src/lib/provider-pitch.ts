@@ -39,7 +39,7 @@ export const FAQ = [
   { q: "When do I get paid?", a: `The customer pays through ${PAY_NAME} when they accept your quotation, and Alihome holds the money. When they confirm the job, or 3 days after you mark it done with no dispute, your 90% goes to your Alihome wallet and you can request a withdrawal to your bank anytime.` },
   { q: "Can I take cash from customers?", a: "No. Every job is paid through Alihome. If a customer offers cash or a direct transfer, ask them to pay in the app. Requesting or collecting payment outside Alihome can lead to suspension." },
   { q: "What if a customer is unhappy with the job?", a: "They can open a dispute before confirming. The payment stays held, you give your side with photos, and the Alihome team decides: release the payment, ask you to return and fix the work, or refund part or all of it." },
-  { q: "How long does verification take?", a: "Most applications are reviewed within 24 hours. We check your ID and proof of address, then your profile goes live." },
+  { q: "How long does verification take?", a: "Most applications are reviewed within 24 hours. We check your ID and proof of address. Then you add photos and details of your service, and once that is reviewed customers can find you." },
   { q: "Which services can I offer?", a: "Cleaning is live in Lagos now: home, deep, office, kitchen, bathroom, sofa and move-in/move-out cleaning. Plumbing, electrical, AC repair and more are coming soon." },
   { q: "Can I choose where I work?", a: "Yes. Pick the areas you serve (Lekki, Ikoyi, Victoria Island, Ikeja, Yaba, Surulere and more) and change them anytime." },
 ];

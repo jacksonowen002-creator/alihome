@@ -47,6 +47,13 @@ export function useUnavailableProviders(): Set<string> {
   }, [list, live]);
 }
 
+/** The provider profile that belongs to the signed-in customer themselves. Nobody books or messages their own. */
+export function useOwnProviders(): Set<string> {
+  const { state } = useStore();
+  const own = state.signedIn ? state.ownProviders : undefined;
+  return useMemo(() => new Set(own ?? []), [own]);
+}
+
 /** Provider counts for the services filters. Live mode: counted from the bookable services. */
 export function useProviderCounts(): { total: number; areas: [Area, number][] } {
   const off = useUnavailableProviders();

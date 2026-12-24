@@ -572,3 +572,30 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 
 /* A tall side panel scrolls; its rows keep their height */
 .keep>*{flex-shrink:0}
+
+/* Before and after photos of finished jobs: the provider's form, and the service page */
+.work-row{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;padding:12px;border:1px solid #E6EBF1;border-radius:16px;background:#fff}
+.work-slot{display:flex;flex-direction:column;gap:4px;align-items:center}
+.work-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:16px}
+.work-grid figure{margin:0}
+.work-pair{display:grid;grid-template-columns:1fr 1fr;gap:3px;border-radius:16px;overflow:hidden}
+.work-pair .ph{aspect-ratio:4/3;width:100%}
+.work-tag{position:absolute;left:8px;top:8px;padding:3px 9px;border-radius:999px;background:rgba(11,31,58,.78);color:#fff;font:600 11px/14px 'Plus Jakarta Sans'}
+.work-tag.a{background:#00796E}
+
+/* The provider's account links, opened from the name in the top bar (a native popover) */
+.pmenu{inset:auto;margin:0;border:1px solid #E6EBF1;border-radius:16px;background:#fff;padding:8px;width:240px;box-shadow:0 16px 40px rgba(11,31,58,.14);position:fixed;top:68px;right:36px}
+.pmenu:popover-open{display:flex;flex-direction:column}
+@supports (position-area: block-end){
+  .pmenu{top:auto;right:auto;position-anchor:--p-account;position-area:block-end span-inline-start;position-try-fallbacks:flip-block;margin-top:8px}
+}
+.pmenu .pnav{height:40px}
+.pmenu-btn{anchor-name:--p-account;display:flex;gap:10px;align-items:center;padding:4px 14px 4px 4px;border:1px solid #E6EBF1;border-radius:999px;background:#fff;text-align:left}
+.pmenu-btn:hover{background:#F4F7FA}
+
+/* The step a newly approved provider still has to do */
+.setup{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:18px 20px;border-radius:18px;border:1px solid #F3D98B;background:#FFF9E8}
+.setup.ok{border-color:#BFE7E1;background:#F1FBF9}
+.setup>div{flex:1;min-width:220px}
+.setup b{font:700 15px/22px 'Plus Jakarta Sans';color:#0B1F3A;display:block}
+.setup p{font:400 13px/19px 'Plus Jakarta Sans';color:#3B4A60;margin:2px 0 0}

@@ -138,9 +138,40 @@ describe("photo uploads", () => {
   });
 });
 
+describe("one person with a customer and a provider account", () => {
+  it("can't request a quote from, message or be sent an offer by their own provider profile", async () => {
+    const own = await s.signIn("08125560193", "customer", "Emeka Nwosu");
+    expect((await as(own, "GET", "/v1/me/own-provider")).body.providerId).toBe(emeka.user.id);
+    expect((await as(ada, "GET", "/v1/me/own-provider")).body.providerId).toBeNull();
+    expect((await as(emeka, "GET", "/v1/me/own-provider")).status).toBe(403);
+
+    const r = await as(own, "POST", "/v1/bookings", { listingSlug: "deep-home-cleaning", description: "3-bedroom flat, kitchen needs degreasing.", addressId: await address(own), date: inDays(3) });
+    expect(r.status).toBe(409);
+    expect(r.body.error.message).toMatch(/your own provider profile/);
+    expect((await as(own, "POST", "/v1/threads", { providerId: emeka.user.id })).status).toBe(409);
+
+    // A conversation from before the rule: it can be read, not written to, and no offer comes out of it.
+    const [t] = (await sql("insert into threads (customer_id, provider_id) values ($1, $2) returning id", [own.user.id, emeka.user.id])) as { id: string }[];
+    expect((await as(own, "GET", `/v1/threads/${t!.id}/messages`)).status).toBe(200);
+    expect((await as(own, "POST", `/v1/threads/${t!.id}/messages`, { text: "Hello me" })).status).toBe(409);
+    expect((await as(emeka, "POST", `/v1/threads/${t!.id}/messages`, { text: "Hello me" })).status).toBe(409);
+    expect((await as(emeka, "POST", "/v1/bookings/offer", { threadId: t!.id, amount: 20000, date: inDays(4), notes: "", validHours: 48 })).status).toBe(409);
+
+    // The same email counts too, whatever the phone.
+    await sql("update users set phone = '+2348000000001', email = 'Emeka@Example.com' where id = $1", [own.user.id]);
+    await sql("update users set email = 'emeka@example.com', email_verified_at = now() where id = $1", [emeka.user.id]);
+    expect((await as(own, "POST", "/v1/threads", { providerId: emeka.user.id })).status).toBe(409);
+    // Someone else books and chats as before.
+    expect((await request()).status).toBe(201);
+    expect((await as(ada, "POST", "/v1/threads", { providerId: emeka.user.id })).status).toBeLessThan(300);
+  });
+});
+
 describe("provider services", () => {
   const input = { title: "Move-out cleaning", category: "Cleaning", about: "A full clean before you hand over the keys.", includes: ["Kitchen"], areas: ["Lekki"], photos: [] as string[], submit: true };
-  const save = (extra: Record<string, unknown> = {}, p: { token: string } = emeka) => as(p, "POST", "/v1/provider/listings", { ...input, ...extra });
+  /** With a photo of the work unless the test says otherwise: a service isn't reviewed without one. */
+  const save = async (extra: Record<string, unknown> = {}, p: { token: string } = emeka) =>
+    as(p, "POST", "/v1/provider/listings", { ...input, photos: [(await s.upload(p.token, png)).body.url], ...extra });
   const catalog = async () => (await s.call("GET", "/v1/catalog/listings")).body.listings.map((l: { title: string }) => l.title);
 
   it("goes live only after the admin approves, then the provider can edit, pause, resume and delete it", async () => {
@@ -164,6 +195,30 @@ describe("provider services", () => {
       expect((await catalog()).includes("Move-out deep clean")).toBe(shown);
     }
     expect((await as(emeka, "POST", `/v1/provider/listings/${l.slug}/status`, { status: "live" })).status).toBe(404);
+  });
+
+  it("needs a photo to be sent for review, and shows the provider's before and after photos", async () => {
+    const none = await save({ photos: [] });
+    expect(none.status).toBe(400);
+    expect(none.body.error.message).toMatch(/at least one photo/);
+    expect((await save({ photos: [], submit: false })).body.status).toBe("draft");
+
+    const [before, after] = [(await s.upload(emeka.token, png)).body.url, (await s.upload(emeka.token, png)).body.url];
+    const theirs = (await s.upload(ada.token, png)).body.url;
+    expect((await save({ work: [{ before: theirs, after, caption: "Kitchen" }] })).status).toBe(400);
+    expect((await save({ work: [{ before, after, caption: "Call 08031234567" }] })).status).toBe(400);
+    expect((await save({ work: Array.from({ length: 7 }, () => ({ before, after, caption: "" })) })).status).toBe(400);
+
+    const r = await save({ work: [{ before, after, caption: "Kitchen after a move-out clean" }] });
+    expect(r.body.status).toBe("review");
+    const l = r.body.listings.find((x: { status: string }) => x.status === "review");
+    expect(l.work).toEqual([{ before, after, caption: "Kitchen after a move-out clean" }]);
+    await as(boss, "POST", `/v1/admin/listings/${l.id}/decision`, { approve: true });
+    const shown = (await s.call("GET", `/v1/catalog/listings/${l.slug}`)).body.listing;
+    expect(shown.work).toEqual([{ before, after, caption: "Kitchen after a move-out clean" }]);
+    // The photos stay the provider's on a later save, and can be taken off again.
+    expect((await save({ slug: l.slug, photos: l.photos, work: [{ before, after, caption: "Kitchen" }] })).body.status).toBe("live");
+    expect((await save({ slug: l.slug, photos: l.photos, work: [] })).body.listings.find((x: { id: string }) => x.id === l.id).work).toEqual([]);
   });
 
   it("rejecting needs a reason the provider sees, and a rejected service goes back to review", async () => {

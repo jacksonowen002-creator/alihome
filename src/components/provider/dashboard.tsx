@@ -6,6 +6,7 @@ import { DeclineButton } from "@/components/design/decline-button";
 import { Ic, type IconName } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { PageHead } from "@/components/provider/provider-shell";
+import { ServiceSetup } from "@/components/provider/service-setup";
 import { customerOf, fmtDay, fmtTime, initials, naira, PROVIDER_STATUS, rate } from "@/lib/data/view";
 import { PRO, useActions, useStore, walletSummary } from "@/lib/store";
 
@@ -49,6 +50,7 @@ export function ProviderDashboard() {
       <PageHead title={`${greet}, ${p.name.split(" ")[0]}`} sub="Here are your new requests and upcoming jobs.">
         <Link href="/provider/services" className="btn p pbtn" style={{ height: 44 }}><Ic n="plus" s={16} c="#FFFFFF" />Add service</Link>
       </PageHead>
+      <ServiceSetup />
       <div style={{ display: "flex", gap: 16 }}>
         {stats.map((s) => (
           <Link key={s.label} href={s.href} className="wcard shadow" style={{ flex: 1, padding: 20, display: "flex", flexDirection: "column", gap: 6 }}>

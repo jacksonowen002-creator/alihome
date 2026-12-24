@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Star } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
-import { useListingReviews, useUnavailableProviders } from "@/lib/live";
+import { useListingReviews, useOwnProviders, useUnavailableProviders } from "@/lib/live";
 import { getListing, getProvider } from "@/lib/catalog";
 import { rate } from "@/lib/data/view";
 import { useStore } from "@/lib/store";
@@ -142,7 +142,25 @@ export function ReviewList({ slug }: { slug: string }) {
 
 export function DetailActions({ slug, providerId, first }: { slug: string; providerId: string; first: string }) {
   const off = useUnavailableProviders();
+  const own = useOwnProviders().has(providerId);
+  const { state } = useStore();
   const paused = off.has(providerId) || getListing(slug)?.hidden;
+  // One person, two accounts: nobody books or messages their own service.
+  if (own)
+    return (
+      <>
+        <div className="note t" role="status"><Ic n="info" s={18} c="#00A896" /><span>This is your own service, so you can&apos;t request a quote or message yourself. You manage it in your provider dashboard.</span></div>
+        <Link href="/services" className="btn o l pbtn">See other providers</Link>
+      </>
+    );
+  // The provider dashboard and the customer account are separate: a provider looks, a customer books.
+  if (LIVE && state.hydrated && state.providerSignedIn && !state.signedIn)
+    return (
+      <>
+        <div className="note" role="status"><Ic n="info" s={18} c="#C98A00" /><span>You&apos;re signed in as a provider. This is how customers see a service. To book one yourself, log out and sign in as a customer.</span></div>
+        <Link href="/provider" className="btn o l pbtn">Back to my dashboard</Link>
+      </>
+    );
   return (
     <>
       {paused ? (

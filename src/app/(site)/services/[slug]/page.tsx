@@ -7,6 +7,7 @@ import { Photo } from "@/components/design/photo";
 import { Adaptive } from "@/components/device";
 import { MServiceDetail } from "@/components/mobile/customer/public";
 import { DetailActions, Gallery, ListingStats, ProviderRating, ReviewList } from "@/components/site/service-detail";
+import { PreviousWork } from "@/components/site/previous-work";
 import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, getListing, getProvider, listings, reviews } from "@/lib/catalog";
 import { LIVE } from "@/lib/mode";
@@ -112,6 +113,7 @@ export default async function Page({ params }: Props) {
                 <h2 id="about-h" className="lbl">About this service</h2>
                 <p className="p" style={{ fontSize: 14, lineHeight: "22px" }}>{l.about}</p>
               </section>
+              {l.includes.length ? (
               <section className="wcard shadow" style={{ flex: 1 }} aria-labelledby="inc-h">
                 <h2 id="inc-h" className="lbl">What&apos;s included</h2>
                 <ul style={{ listStyle: "none" }}>
@@ -123,7 +125,9 @@ export default async function Page({ params }: Props) {
                   ))}
                 </ul>
               </section>
+              ) : null}
             </div>
+            <PreviousWork slug={l.slug} />
             <ReviewList slug={l.slug} />
           </article>
 

@@ -4,6 +4,7 @@ import type { Deps } from "../../deps.js";
 import { inspect, SERIOUS, splitPhone, type FlagReason } from "../../lib/contact.js";
 import { messages, threads, users } from "../../db/schema.js";
 import { badRequest, forbidden, notFound, tooMany } from "../../lib/errors.js";
+import { assertTwoPeople, ownProfile, samePerson } from "../../lib/same-person.js";
 import type { AuthUser } from "../auth/tokens.js";
 
 /** Same shape as the frontend's Message (src/lib/data/types.ts). */
@@ -40,6 +41,16 @@ export function createChatService(deps: Deps) {
     const t = await db.query.threads.findFirst({ where: eq(threads.id, threadId), columns: { customerId: true, providerId: true } });
     if (t) await kv.set(key, JSON.stringify(t), 3600);
     return t ?? null;
+  }
+
+  /** Both sides of the thread are one person's accounts. Asked on every message, so the answer is kept for ten minutes. */
+  async function ownThread(threadId: string, m: Members) {
+    const key = `thread:${threadId}:own`;
+    const hit = await kv.get(key);
+    if (hit) return hit === "1";
+    const own = await samePerson(db, m.customerId, m.providerId);
+    await kv.set(key, own ? "1" : "0", 600);
+    return own;
   }
 
   /** The thread if the user is in it. Otherwise 404, the same as a thread that doesn't exist. */
@@ -160,6 +171,7 @@ export function createChatService(deps: Deps) {
       if (me?.status !== "active") throw forbidden("Your account can't start new conversations. Contact Alihome support.");
       const p = await db.query.users.findFirst({ where: and(eq(users.id, providerId), eq(users.role, "provider")) });
       if (!p || p.status !== "active") throw notFound("Provider not found");
+      await assertTwoPeople(db, user.id, providerId);
       const [created] = await db.insert(threads).values({ customerId: user.id, providerId }).onConflictDoNothing().returning({ id: threads.id });
       if (created) return { id: created.id, created: true };
       const t = await db.query.threads.findFirst({ where: and(eq(threads.customerId, user.id), eq(threads.providerId, providerId)) });
@@ -202,6 +214,8 @@ export function createChatService(deps: Deps) {
       const text = input.photo ? "" : (input.text ?? "").trim();
       if (!text && !input.photo) throw badRequest("Message is empty");
       if (text.length > 2000) throw badRequest("Message is too long");
+      // A conversation opened before this rule existed stays readable, but nobody writes to themselves.
+      if (await ownThread(threadId, t)) throw ownProfile();
       if ((await kv.incr(`rl:msg:${user.id}`, SEND_WINDOW)) > SEND_LIMIT) throw tooMany("You're sending messages too fast. Slow down a little.", SEND_WINDOW);
       if (input.photo) await files.claim(user.id, [input.photo]);
 

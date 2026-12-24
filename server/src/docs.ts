@@ -63,6 +63,7 @@ const ops: Record<string, Op> = {
     notes: "Removes name, contacts, photo, addresses, bank accounts and ID documents. 409 while a booking, dispute or wallet money is open. Bookings and payments stay for the books, without the name.",
     body: obj({ confirm: str({ enum: ["DELETE"] }) }, ["confirm"]),
   },
+  "GET /v1/me/own-provider": { tag: "Account", who: "customer", summary: "The provider profile that belongs to the same person (same phone or email), or null" },
   "GET /v1/me/favorites": { tag: "Account", who: "customer", summary: "Saved services (slugs)" },
   "PUT /v1/me/favorites/{slug}": { tag: "Account", who: "customer", summary: "Save a service" },
   "DELETE /v1/me/favorites/{slug}": { tag: "Account", who: "customer", summary: "Remove a saved service" },
@@ -217,8 +218,8 @@ const ops: Record<string, Op> = {
     tag: "Provider services",
     who: "provider",
     summary: "Add a service, or update one (send its slug)",
-    notes: "`submit: true` sends a new service to the admin for review; `false` keeps a draft. Once approved, edits go live at once and the desk shows the service as edited. Up to 20 services.",
-    body: obj({ slug: str(), title: str({ minLength: 4, maxLength: 60 }), category: str({ example: "Cleaning" }), about: str({ maxLength: 1200 }), includes: { type: "array", items: str() }, areas: { type: "array", items: str() }, photos: { type: "array", maxItems: 8, items: photo }, submit: { type: "boolean" } }, ["title", "category", "submit"]),
+    notes: "`submit: true` sends a new service to the admin for review (it needs at least one photo); `false` keeps a draft. Once approved, edits go live at once and the desk shows the service as edited. Up to 20 services. `work` holds up to 6 finished jobs, each a before photo, an after photo and a caption.",
+    body: obj({ slug: str(), title: str({ minLength: 4, maxLength: 60 }), category: str({ example: "Cleaning" }), about: str({ maxLength: 1200 }), includes: { type: "array", items: str() }, areas: { type: "array", items: str() }, photos: { type: "array", maxItems: 8, items: photo }, work: { type: "array", maxItems: 6, items: obj({ before: photo, after: photo, caption: str({ maxLength: 80 }) }, ["before", "after"]) }, submit: { type: "boolean" } }, ["title", "category", "submit"]),
   },
   "POST /v1/provider/listings/{slug}/status": { tag: "Provider services", who: "provider", summary: "Pause, resume or delete a service", body: obj({ status: str({ enum: ["live", "paused", "deleted"] }) }, ["status"]) },
 
@@ -228,7 +229,7 @@ const ops: Record<string, Op> = {
     who: "public",
     ok: 201,
     summary: "Apply to become a provider",
-    notes: "Documents are JPG, PNG or PDF data URLs, up to 3 MB each. One open application per phone number. The admin approves it on the desk, which creates the provider account and a live service.",
+    notes: "Documents are JPG, PNG or PDF data URLs, up to 3 MB each. One open application per phone number. The admin approves it on the desk, which creates the provider account and a draft service for the provider to finish.",
     body: obj(
       {
         name: str({ example: "Tunde Bakare" }),
@@ -264,7 +265,7 @@ const ops: Record<string, Op> = {
     tag: "Admin desk",
     who: "admin",
     summary: "Approve or reject a provider application",
-    notes: "Approving creates the provider account (signs in with the application's phone or email) and a live service in its category and areas. Rejecting needs a `note` for the applicant.",
+    notes: "Approving creates the provider account (signs in with the application's phone or email) and a draft service in its category and areas, which the provider completes and sends for review. Rejecting needs a `note` for the applicant.",
     body: obj({ approve: { type: "boolean" }, note: str({ maxLength: 300 }) }, ["approve"]),
   },
   "GET /v1/admin/bookings": { tag: "Admin desk", who: "admin", summary: "All bookings with quotations, payments and timelines" },

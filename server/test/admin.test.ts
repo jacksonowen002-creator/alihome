@@ -99,7 +99,7 @@ describe("admin sign-in", () => {
 });
 
 describe("provider applications", () => {
-  it("approves an application into a provider who can sign in and is listed", async () => {
+  it("approves an application into a provider who can sign in, and is listed once their service is approved", async () => {
     const a = await s.call("POST", "/v1/provider-applications", { body: application() });
     expect(a.status).toBe(201);
     expect((await s.call("POST", "/v1/provider-applications", { body: application() })).status).toBe(409);
@@ -115,8 +115,9 @@ describe("provider applications", () => {
 
     expect((await as("POST", `/v1/admin/applications/${a.body.application.id}/decision`, { approve: true })).status).toBe(200);
     expect((await as("POST", `/v1/admin/applications/${a.body.application.id}/decision`, { approve: true })).status).toBe(409);
-    const listings = (await s.call("GET", "/v1/catalog/listings")).body.listings;
-    expect(listings.map((l: { title: string; provider: { name: string } }) => `${l.title}/${l.provider.name}`)).toContain("Cleaning services/Tunde Bakare");
+    const listed = async () => (await s.call("GET", "/v1/catalog/listings")).body.listings.map((l: { title: string; provider: { name: string } }) => `${l.title}/${l.provider.name}`);
+    // Approved, but not shown to customers until the provider has finished their service and it is reviewed.
+    expect(await listed()).not.toContain("Cleaning services/Tunde Bakare");
 
     // The new provider signs in with the application's email.
     expect((await s.call("POST", "/v1/auth/otp/request", { body: { email: "tunde@example.com", role: "provider" } })).status).toBe(202);
@@ -126,6 +127,19 @@ describe("provider applications", () => {
     expect(v.body.user).toMatchObject({ role: "provider", name: "Tunde Bakare" });
     const n = (await s.call("GET", "/v1/notifications", { token: v.body.accessToken })).body.items;
     expect(n[0].title).toBe("You're verified");
+    expect(n[0].href).toBe("/provider/services");
+
+    const me = { token: v.body.accessToken as string };
+    const [draft] = (await s.call("GET", "/v1/provider/listings", me)).body.listings;
+    expect(draft).toMatchObject({ title: "Cleaning services", status: "draft", photos: [] });
+    const body = { slug: draft.slug, title: draft.title, category: draft.category, about: draft.about, includes: [], areas: draft.areas, submit: true };
+    expect((await s.call("POST", "/v1/provider/listings", { ...me, body: { ...body, photos: [] } })).status).toBe(400);
+    const photo = (await s.upload(me.token, Buffer.from(PNG.split(",")[1]!, "base64"))).body.url;
+    expect((await s.call("POST", "/v1/provider/listings", { ...me, body: { ...body, photos: [photo] } })).body.status).toBe("review");
+    expect(await listed()).not.toContain("Cleaning services/Tunde Bakare");
+    const waiting = (await as("GET", "/v1/admin/listings")).body.listings.find((l: { slug: string }) => l.slug === draft.slug);
+    expect((await as("POST", `/v1/admin/listings/${waiting.id}/decision`, { approve: true })).status).toBe(200);
+    expect(await listed()).toContain("Cleaning services/Tunde Bakare");
     expect((await as("GET", "/v1/admin/log")).body.log.map((l: { text: string }) => l.text)).toContain("Ernest Eke approved Tunde Bakare (Sparkle Homes) as a provider");
   });
 

@@ -8,10 +8,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { reloadDesk, useAdminDb, useAdminName, useAdminOverview, useAdminReady } from "@/lib/admin-store";
 import { ApiError, LIVE, api, sessionUser } from "@/lib/api/client";
 import { getProvider } from "@/lib/catalog";
-import type { Announcement, DB, ProviderService, Ticket } from "@/lib/data/types";
+import type { Announcement, DB, ProviderService, Ticket, Work } from "@/lib/data/types";
 import { uid, useStore } from "@/lib/store";
 
-export type DeskService = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; status: ProviderService["status"]; reviewNote?: string; updatedAt: string; edited: boolean; provider: { id: string; name: string; avatarUrl: string | null } };
+export type DeskService = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; work?: Work[]; status: ProviderService["status"]; reviewNote?: string; updatedAt: string; edited: boolean; provider: { id: string; name: string; avatarUrl: string | null } };
 export type DeskTicket = Ticket & { name: string; email: string | null; from: "customer" | "provider" | "visitor" };
 export type TeamMember = { id: string; name: string; email: string; since: string; lastSeen: string | null };
 export type ChatPerson = { id: string; name: string; avatarUrl: string | null; status: "active" | "blocked" | "suspended"; /** Flagged messages in all their chats. */ flags: number };
@@ -65,7 +65,7 @@ export function useDeskServices() {
   const { state, dispatch } = useStore();
   const { list, run } = useList<DeskService>("/v1/admin/listings", "listings");
   const p = state.db.provider;
-  const demo: DeskService[] = p.services.filter((s) => s.status !== "draft").map((s) => ({ id: s.id, slug: s.id, title: s.title, category: s.category, about: s.description, includes: s.includes ?? [], areas: s.areas, photos: s.photos, status: s.status, reviewNote: s.reviewNote, updatedAt: s.updatedAt, edited: false, provider: { id: p.id, name: p.name, avatarUrl: p.avatar ?? null } }));
+  const demo: DeskService[] = p.services.filter((s) => s.status !== "draft").map((s) => ({ id: s.id, slug: s.id, title: s.title, category: s.category, about: s.description, includes: s.includes ?? [], areas: s.areas, photos: s.photos, work: s.work ?? [], status: s.status, reviewNote: s.reviewNote, updatedAt: s.updatedAt, edited: false, provider: { id: p.id, name: p.name, avatarUrl: p.avatar ?? null } }));
   return {
     services: LIVE ? list : demo,
     decide: (id: string, approve: boolean, note?: string) =>

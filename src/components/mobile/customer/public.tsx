@@ -13,7 +13,9 @@ import { Photo } from "@/components/design/photo";
 import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit";
 import { RegisteredBusiness } from "@/components/site/registered-business";
 import { SERVICE_TYPES, getListing, getProvider, listings, steps, type Area, type ServiceType } from "@/lib/catalog";
-import { useBanners, useCategories, useProviderCounts, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
+import { useBanners, useCategories, useOwnProviders, useProviderCounts, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
+import { PreviousWork } from "@/components/site/previous-work";
+import { LIVE } from "@/lib/mode";
 import { safePath } from "@/lib/safe-path";
 import { useActions, useStore } from "@/lib/store";
 
@@ -534,21 +536,27 @@ export function MServiceDetail({ slug }: { slug: string }) {
   const first = p.name.split(" ")[0];
   const reviews = useListingReviews(l.slug);
   const paused = useUnavailableProviders().has(p.id);
+  // One person, two accounts: nobody books or messages their own service. And a provider looks, a customer books.
+  const own = useOwnProviders().has(p.id);
+  const asProvider = LIVE && state.hydrated && state.providerSignedIn && !state.signedIn;
+  const closed = own || asProvider;
 
   return (
     <MScreen
       label={l.title}
       bottom={
         <div className="row2">
-          <Link href={`/messages?with=${p.id}&service=${l.slug}`} className="cbtn" style={{ width: 52, height: 52 }} aria-label={`Chat with ${p.name}`}><Ic n="chat" s={20} c="#0B1F3A" /></Link>
-          {paused ? (
+          {closed ? null : <Link href={`/messages?with=${p.id}&service=${l.slug}`} className="cbtn" style={{ width: 52, height: 52 }} aria-label={`Chat with ${p.name}`}><Ic n="chat" s={20} c="#0B1F3A" /></Link>}
+          {asProvider && !own ? (
+            <Link href="/provider" className="btn o l pbtn" style={{ flex: 1 }}>Back to my dashboard</Link>
+          ) : paused || own ? (
             <Link href="/services" className="btn o l pbtn" style={{ flex: 1 }}>See other providers</Link>
           ) : (
             <Link href={`/quote?service=${l.slug}`} className="btn p l pbtn" style={{ flex: 1 }}><Ic n="send" s={18} c="#FFFFFF" />Request a quote</Link>
           )}
         </div>
       }
-      bottomNote={paused ? `${first} isn't taking new requests right now.` : "No fixed prices. You approve the quote before work starts."}
+      bottomNote={own ? "This is your own service. You can't request a quote or message yourself." : asProvider ? "You're signed in as a provider. To book a service, log out and sign in as a customer." : paused ? `${first} isn't taking new requests right now.` : "No fixed prices. You approve the quote before work starts."}
     >
       <div style={{ position: "relative", height: 300, marginTop: "calc(-1 * max(env(safe-area-inset-top), 12px))" }}>
         <Photo key={img} src={l.gallery[img] ?? l.image} alt={l.title} className="ph fade-in" style={{ position: "absolute", inset: 0 }} sizes="480px" priority />
@@ -598,7 +606,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
             <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{p.name}</b>
             <div className="small">ID verified · Since {p.since}</div>
           </div>
-          <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}&service=${l.slug}`} />
+          {closed ? null : <IconBtn icon="chat" label={`Chat with ${p.name}`} href={`/messages?with=${p.id}&service=${l.slug}`} />}
         </div>
         <section>
           <h2 className="m-label">Areas served</h2>
@@ -608,12 +616,15 @@ export function MServiceDetail({ slug }: { slug: string }) {
           <h2 className="m-label">About this service</h2>
           <p className="p" style={{ fontSize: 13, lineHeight: "20px" }}>{l.about}</p>
         </section>
+        {l.includes.length ? (
         <section>
           <h2 className="m-label">What&apos;s included</h2>
           <ul style={{ listStyle: "none" }}>
             {l.includes.map((i) => <li key={i} className="ckl" style={{ fontSize: 14 }}><Ic n="check" s={18} c="#00A896" w={2.2} />{i}</li>)}
           </ul>
         </section>
+        ) : null}
+        <PreviousWork slug={l.slug} mobile />
         <section>
           <div className="sh" style={{ marginBottom: 8 }}>
             <h2 className="m-sec-t" style={{ fontSize: 16 }}>Reviews</h2>

@@ -5,7 +5,8 @@ import { HINT_COOKIE } from "@/lib/session-hint";
 /**
  * Sends people to the right page before anything is drawn: signed-out visitors opening an account, provider or admin
  * page go straight to that app's sign-in (and come back afterwards), and a signed-in provider opening the home page
- * goes to their dashboard. Without it the page first loads empty and then jumps.
+ * or a customer's page (bookings, quote form, checkout) goes to their dashboard: the two accounts are separate, and a
+ * provider books nothing. Without it the page first loads empty and then jumps.
  *
  * This is routing, not protection. It reads the hint cookie the site writes about who is signed in; the data itself is
  * guarded by the API on every request. A browser that has never written the hint is left to the pages' own checks, so
@@ -23,7 +24,7 @@ export function middleware(req: NextRequest) {
   const to = (path: string, next?: string) => {
     const url = req.nextUrl.clone();
     url.pathname = path;
-    url.search = next ? `?next=${encodeURIComponent(next)}` : "";
+    url.search = next ? (next.startsWith("?") ? next : `?next=${encodeURIComponent(next)}`) : "";
     const res = NextResponse.redirect(url);
     // Depends on who is asking: never kept by a shared cache.
     res.headers.set("Cache-Control", "private, no-store");
@@ -35,7 +36,8 @@ export function middleware(req: NextRequest) {
   } else if (pathname === "/provider" || pathname.startsWith("/provider/")) {
     if (!PROVIDER_PUBLIC.test(pathname) && !who.includes("p")) return to("/provider/login", pathname + search);
   } else if (CUSTOMER_ONLY.test(pathname)) {
-    if (!who.includes("c")) return to("/welcome", pathname + search);
+    // The dashboard says why they landed there.
+    if (!who.includes("c")) return who.includes("p") ? to("/provider", "?notice=customer") : to("/welcome", pathname + search);
   } else if (pathname === "/" && who === "p") {
     return to("/provider");
   }

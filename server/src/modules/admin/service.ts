@@ -187,8 +187,9 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
     },
 
     /**
-     * Approve: creates the provider account (signs in with the application's phone or email) and a live service
-     * in the chosen category and areas. Reject: keeps the application with the reason; they can apply again.
+     * Approve: creates the provider account (signs in with the application's phone or email) and a draft service
+     * in the chosen category and areas. The provider adds photos and their own words and sends it for review: only
+     * then do customers see them. Reject: keeps the application with the reason; they can apply again.
      */
     async decideApplication(admin: AuthUser, id: string, approve: boolean, note?: string) {
       const who = await adminName(admin);
@@ -220,19 +221,17 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
           category: a.category,
           about: `${a.business}. ${a.experience} of experience, serving ${a.areas.join(", ")}. Tell me about the job for an official quote.`,
           areas: a.areas,
-          live: true,
-          status: "live",
-          reviewedAt: now,
+          live: false,
+          status: "draft",
           updatedAt: now,
         });
         await tx.update(providerApplications).set({ status: "approved", note: note?.trim() || null, providerId: u!.id, reviewedBy: admin.id, reviewedAt: now }).where(eq(providerApplications.id, id));
-        sent = await notes.insert(tx, [{ userId: u!.id, kind: "booking", title: "You're verified", body: "Your profile is live. Customers in your areas can now request quotes.", href: "/provider" }]);
+        sent = await notes.insert(tx, [{ userId: u!.id, kind: "booking", title: "You're verified", body: "One step left: add photos and details to your service and send it for review. Customers see you once it's approved.", href: "/provider/services" }]);
         await record(tx, admin, "application.approve", id, `${who} approved ${a.name} (${a.business}) as a provider`);
       });
       notes.emit(sent);
       if (approve) {
-        await cache.invalidate(LISTINGS_KEY);
-        notice(email, "You're verified on Alihome", `Hi ${name.split(" ")[0]},\n\nYour Alihome provider account is approved and your service is live. Customers in your areas can now request quotes.\n\nLog in at ${config.SITE_URL}/provider/login with your phone number or this email.`);
+        notice(email, "You're verified on Alihome", `Hi ${name.split(" ")[0]},\n\nYour Alihome provider account is approved. One step is left before customers can find you: log in, open My services, add photos and details of what you offer, and send it for review.\n\nLog in at ${config.SITE_URL}/provider/login with your phone number or this email.`);
       } else {
         notice(email, "Your Alihome application", `Hi ${name.split(" ")[0]},\n\nWe couldn't approve your provider application yet:\n\n${note?.trim()}\n\nYou can apply again once it's fixed.`);
       }

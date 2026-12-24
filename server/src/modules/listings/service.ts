@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import type { Deps } from "../../deps.js";
-import { adminLog, appSettings, categories, listings, users } from "../../db/schema.js";
+import { adminLog, appSettings, categories, listings, users, type WorkRow } from "../../db/schema.js";
 import { CONTACT } from "../../lib/contact.js";
 import { badRequest, conflict, forbidden, notFound } from "../../lib/errors.js";
 import type { AuthUser } from "../auth/tokens.js";
@@ -9,7 +9,8 @@ import { LISTINGS_KEY } from "../catalog/routes.js";
 import type { NotificationService } from "../notifications/service.js";
 
 export const MAX_LISTINGS = 20;
-export type ListingInput = { slug?: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; submit: boolean };
+export const MAX_WORK = 6;
+export type ListingInput = { slug?: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; work: WorkRow[]; submit: boolean };
 type Row = typeof listings.$inferSelect;
 
 export const slugify = (s: string) =>
@@ -29,6 +30,7 @@ const toDTO = (l: Row) => ({
   includes: l.includes,
   areas: l.areas,
   photos: l.gallery,
+  work: l.work,
   status: l.status,
   ...(l.reviewNote ? { reviewNote: l.reviewNote } : {}),
   rating: l.rating / 10,
@@ -56,18 +58,21 @@ export function createListingService(deps: Deps, notes: NotificationService) {
 
     async save(user: AuthUser, v: ListingInput) {
       if (!(await liveCategory(v.category))) throw badRequest(`${v.category} isn't open on Alihome yet`);
-      if (CONTACT.test([v.title, v.about, ...v.includes].join("\n"))) throw badRequest("Leave out phone numbers, emails and account numbers. Customers reach you in Alihome.");
+      if (CONTACT.test([v.title, v.about, ...v.includes, ...v.work.map((w) => w.caption)].join("\n"))) throw badRequest("Leave out phone numbers, emails and account numbers. Customers reach you in Alihome.");
       if (v.submit && v.about.length < 20) throw badRequest("Describe what's included (at least 20 characters).");
       if (v.submit && !v.areas.length) throw badRequest("Pick at least one area.");
       const cur = v.slug ? await db.query.listings.findFirst({ where: and(eq(listings.slug, v.slug), eq(listings.providerId, user.id), ne(listings.status, "deleted")) }) : undefined;
       if (v.slug && !cur) throw notFound("Service not found");
       if (!cur && (await db.$count(listings, and(eq(listings.providerId, user.id), ne(listings.status, "deleted")))) >= MAX_LISTINGS) throw conflict(`You can have up to ${MAX_LISTINGS} services. Delete one first.`);
-      await files.claim(user.id, v.photos, cur ? [...cur.gallery, ...(cur.image ? [cur.image] : [])] : []);
-
-      const now = new Date();
-      const set = { title: v.title, category: v.category, about: v.about, includes: v.includes, areas: [...new Set(v.areas)], gallery: v.photos, image: v.photos[0] ?? null, updatedAt: now };
       // Approved before: stays the provider's to publish. Anything else goes to the admin first.
       const status: Row["status"] = cur?.reviewedAt && (cur.status === "live" || cur.status === "paused") ? (v.submit ? "live" : "paused") : v.submit ? "review" : "draft";
+      // Customers choose by what they see: a service isn't sent for review without a photo of the work.
+      if (status === "review" && !v.photos.length) throw badRequest("Add at least one photo of your work.");
+      const shown = [...v.photos, ...v.work.flatMap((w) => [w.before, w.after])];
+      await files.claim(user.id, shown, cur ? [...cur.gallery, ...(cur.image ? [cur.image] : []), ...cur.work.flatMap((w) => [w.before, w.after])] : []);
+
+      const now = new Date();
+      const set = { title: v.title, category: v.category, about: v.about, includes: v.includes, areas: [...new Set(v.areas)], gallery: v.photos, image: v.photos[0] ?? null, work: v.work, updatedAt: now };
       const values = { ...set, status, live: status === "live", ...(status === "review" ? { reviewNote: null } : {}) };
       if (cur) {
         // Only if the admin didn't decide on it meanwhile: an edit must never put a just-rejected service back live.

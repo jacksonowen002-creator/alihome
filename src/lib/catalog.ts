@@ -49,6 +49,8 @@ export type Listing = {
   availableThisWeek: boolean;
   about: string;
   includes: string[];
+  /** Before and after photos of jobs the provider has finished. */
+  work?: { before: string; after: string; caption: string }[];
   /** Live mode: not on offer right now (paused, removed, or only in the static catalog). Old bookings still show it. */
   hidden?: boolean;
 };
@@ -279,6 +281,7 @@ export type LiveListing = {
   areas?: string[];
   image?: string | null;
   gallery?: string[];
+  work?: { before: string; after: string; caption: string }[];
 };
 
 /** A plain avatar with the person's initials, for providers without a photo (no stock face standing in for them). */
@@ -366,6 +369,7 @@ function updateListing(l: Listing, x: LiveListing) {
   }
   const g = x.gallery?.length ? x.gallery : x.image ? [x.image] : null;
   if (g) Object.assign(l, { image: g[0]!, gallery: g, photos: g.length });
+  if (x.work) l.work = x.work;
   const p = providers.find((y) => y.id === l.providerId);
   if (p) applyLivePerson(p, x.provider);
 }
@@ -398,6 +402,7 @@ function addLiveListing(x: LiveListing) {
     availableThisWeek: true,
     about: x.about ?? "",
     includes: x.includes ?? [],
+    work: x.work ?? [],
   });
 }
 // Live mode starts from zero (shown as "New") until the API says otherwise, so no made-up numbers

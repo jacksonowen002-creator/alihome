@@ -71,6 +71,13 @@
       "when": 1797701371315,
       "tag": "0009_gateway_tx",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798146487776,
+      "tag": "0010_service_work",
+      "breakpoints": true
     }
   ]
 }

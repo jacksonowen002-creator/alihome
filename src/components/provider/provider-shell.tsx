@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Logo } from "@/components/brand/logo";
 import { Ic, type IconName } from "@/components/design/ic";
 import { InboxLink } from "@/components/design/inbox-link";
@@ -20,6 +20,14 @@ const NAV: { href: string; label: string; icon: IconName; count?: "requests" | "
   { href: "/provider/payouts", label: "Earnings & wallet", icon: "wallet" },
   { href: "/provider/notifications", label: "Notifications", icon: "bell", count: "notes" },
   { href: "/provider/profile", label: "Profile & areas", icon: "user" },
+  { href: "/provider/support", label: "Support", icon: "flag" },
+];
+
+/** The account links under the provider's name. A provider's own: nothing here leads to a customer page. */
+const ACCOUNT: { href: string; label: string; icon: IconName }[] = [
+  { href: "/provider/profile", label: "Profile & areas", icon: "user" },
+  { href: "/provider/services", label: "My services", icon: "layers" },
+  { href: "/provider/payouts", label: "Earnings & wallet", icon: "wallet" },
   { href: "/provider/support", label: "Support", icon: "flag" },
 ];
 
@@ -52,6 +60,18 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
   const { state } = useStore();
   const { setProvider, providerSignOut, toast } = useActions();
   const [q, setQ] = useState("");
+  const menu = useRef<HTMLElement>(null);
+  // Sent here from a customer page (bookings, quote form, checkout): say why, once.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("notice") !== "customer") return;
+    toast("You're signed in as a provider. To book a service as a customer, log out first.");
+    router.replace(pathname);
+  }, [pathname, router, toast]);
+  const logOut = () => {
+    providerSignOut();
+    toast("Signed out of the provider app");
+    router.push("/become-a-provider");
+  };
   if (mobile) return <>{children}</>;
 
   const db = state.db;
@@ -87,10 +107,10 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
             <span className={`sw-t ${p.available ? "" : "off"}`} aria-hidden="true" />
           </label>
           <div style={{ font: "400 12px/16px Plus Jakarta Sans", color: "rgba(255,255,255,.7)" }}>
-            {p.available ? `Customers in ${p.areas.length} areas can send you requests.` : "Customers can't send you requests right now."}
+            {!p.areas.length ? "Customers find you once a service of yours is live." : p.available ? `Customers in ${p.areas.length} areas can send you requests.` : "Customers can't send you requests right now."}
           </div>
         </div>
-        <button type="button" className="pnav" style={{ marginTop: 8, color: "#6B7A90" }} onClick={() => { providerSignOut(); toast("Signed out of the provider app"); router.push("/become-a-provider"); }}>
+        <button type="button" className="pnav" style={{ marginTop: 8, color: "#6B7A90" }} onClick={logOut}>
           <Ic n="logout" s={18} c="#6B7A90" />
           Log out
         </button>
@@ -119,14 +139,28 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
             {state.hydrated && notes ? <i /> : null}
           </Link>
           <InboxLink side="provider" />
-          <Link href="/provider/profile" style={{ display: "flex", gap: 10, alignItems: "center", padding: "4px 14px 4px 4px", border: "1px solid #E6EBF1", borderRadius: 999 }} aria-label={`Profile: ${p.name}, ${p.business}`}>
+          <button type="button" className="pmenu-btn" popoverTarget="p-account" aria-label={`Your provider account: ${p.name}, ${p.business}`}>
             <Photo src={p.avatar} alt="" className="avs" style={{ width: 36, height: 36 }} sizes="36px" />
-            <div>
-              <b style={{ font: "600 13px/18px Plus Jakarta Sans" }}>{p.name}</b>
-              <div className="small" style={{ fontSize: 11 }}>{p.business}</div>
-            </div>
+            <span>
+              <b style={{ font: "600 13px/18px Plus Jakarta Sans", display: "block" }}>{p.name}</b>
+              <span className="small" style={{ fontSize: 11, display: "block" }}>{p.business}</span>
+            </span>
             <Ic n="chevronDown" s={16} c="#6B7A90" />
-          </Link>
+          </button>
+          {/* Links, so a plain list in a native popover: it closes on Escape or a click outside, and focus returns to the button. */}
+          <nav ref={menu} id="p-account" popover="auto" className="pmenu" aria-label="Your provider account">
+            {ACCOUNT.map((a) => (
+              <Link key={a.href} href={a.href} className="pnav" onClick={() => menu.current?.hidePopover()}>
+                <Ic n={a.icon} s={18} c="#3B4A60" />
+                {a.label}
+              </Link>
+            ))}
+            <div className="hr" style={{ margin: "6px 0" }} />
+            <button type="button" className="pnav" style={{ color: "#D13438" }} onClick={logOut}>
+              <Ic n="logout" s={18} c="#D13438" />
+              Log out
+            </button>
+          </nav>
         </header>
         <main id="main" className="pcont">{children}</main>
       </div>

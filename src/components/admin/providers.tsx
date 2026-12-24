@@ -81,7 +81,7 @@ export function AdminProviders() {
     } else ok = await setProviderStatus(id, status, reason);
     if (!ok) return;
     toast(
-      { verified: r.status === "suspended" ? `${r.name} is reactivated` : `${r.name} is verified and can receive requests`, rejected: `${r.name}'s application was rejected`, suspended: `${r.name} is suspended and hidden from search`, pending: `${r.name} moved back to review` }[status],
+      { verified: r.status === "suspended" ? `${r.name} is reactivated` : `${r.name} is verified. They add their service next, and it comes to Services for your review.`, rejected: `${r.name}'s application was rejected`, suspended: `${r.name} is suspended and hidden from search`, pending: `${r.name} moved back to review` }[status],
     );
     setNote("");
     setConfirm(null);

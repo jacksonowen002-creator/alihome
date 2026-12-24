@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { noStore, parse, requireUser } from "../../lib/http.js";
-import type { ListingService } from "./service.js";
+import { MAX_WORK, type ListingService } from "./service.js";
 
 const text = (max: number) => z.string().trim().max(max);
 const slug = z.string().regex(/^[a-z0-9-]{1,80}$/);
@@ -21,6 +21,7 @@ export async function listingRoutes(app: FastifyInstance, listings: ListingServi
         includes: z.array(text(80).min(2)).max(12).default([]),
         areas: z.array(text(60).min(2)).max(30).default([]),
         photos: z.array(photoUrl).max(8).default([]),
+        work: z.array(z.object({ before: photoUrl, after: photoUrl, caption: text(80).default("") })).max(MAX_WORK).default([]),
         submit: z.boolean(),
       }),
       req.body,

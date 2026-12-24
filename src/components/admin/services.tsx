@@ -69,6 +69,17 @@ export function AdminServices() {
             <p className="p" style={{ fontSize: 14, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{cur.about || "No description."}</p>
             {cur.includes.length ? <ul className="small" style={{ fontSize: 13, paddingLeft: 18 }}>{cur.includes.map((x) => <li key={x}>{x}</li>)}</ul> : null}
             {cur.photos.length ? <EvidencePhotos list={cur.photos} size={84} /> : <p className="small">No photos.</p>}
+            {cur.work?.length ? (
+              <div>
+                <div className="lbl" style={{ margin: "0 0 6px" }}>Before and after ({cur.work.length})</div>
+                {cur.work.map((w, i) => (
+                  <div key={i} style={{ marginBottom: 10 }}>
+                    <EvidencePhotos list={[w.before, w.after]} size={84} />
+                    {w.caption ? <div className="small" style={{ marginTop: 4, overflowWrap: "anywhere" }}>{w.caption}</div> : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
             {cur.reviewNote ? <div className="note"><span>Sent back: {cur.reviewNote}</span></div> : null}
             <label className="lbl" style={{ margin: 0 }} htmlFor="sv-note">What to fix (the provider sees this)</label>
             <textarea id="sv-note" className="ta" style={{ height: 72, fontSize: 13, width: "100%", resize: "none", outline: "none" }} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Remove the phone number from the description." maxLength={300} />

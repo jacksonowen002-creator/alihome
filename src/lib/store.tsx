@@ -35,6 +35,8 @@ export type State = {
   db: DB;
   /** Live mode: catalog providers with live listings in the API (the rest can't be booked yet). Null until loaded. */
   liveProviders?: string[] | null;
+  /** Live mode: the provider profile that is the signed-in customer's own (same phone or email). */
+  ownProviders?: string[];
   /** Live mode: the admin desk's data from /v1/admin (kept in memory only, never in localStorage). */
   adminLive?: AdminLive | null;
 };
@@ -80,11 +82,11 @@ function reducer(state: State, a: Action): State {
       return { ...state, db };
     }
     case "live": {
-      const { provider, liveProviders, settings, favorites, prefs, ...rest } = a.slice;
+      const { provider, liveProviders, ownProviders, settings, favorites, prefs, ...rest } = a.slice;
       const db = { ...state.db, ...rest, provider: provider ? { ...state.db.provider, ...provider } : state.db.provider, settings: settings ?? state.db.settings, favorites: favorites ?? state.db.favorites };
       // Keep a placeholder for the signed-in customer until their account loads (screens look up ME).
       if (!db.customers.some((c) => c.id === ME)) db.customers = [...db.customers, liveSeed().customers[0]];
-      return { ...state, db, liveProviders, notify: prefs ? { ...state.notify, ...prefs } : state.notify };
+      return { ...state, db, liveProviders, ownProviders, notify: prefs ? { ...state.notify, ...prefs } : state.notify };
     }
     case "admin":
       return { ...state, adminLive: a.live };
@@ -477,13 +479,15 @@ export function useRequireUser() {
   const pathname = usePathname();
   useEffect(() => {
     if (!state.hydrated || state.signedIn) return;
+    // A provider's browser: the customer pages aren't theirs. The dashboard says why they landed there.
+    if (LIVE && state.providerSignedIn) return void router.replace("/provider?notice=customer");
     // Just after an explicit log out, go home instead of asking them to sign in again. (Only for a few seconds: a
     // log out on a public page leaves the mark behind, and a later visit here should still offer the sign-in.)
     const left = Number(sessionStorage.getItem("alihome:customer-logout"));
     if (left && Date.now() - left < 5000) {
       router.replace("/");
     } else router.replace(`/welcome?next=${encodeURIComponent(pathname + window.location.search)}`);
-  }, [state.hydrated, state.signedIn, router, pathname]);
+  }, [state.hydrated, state.signedIn, state.providerSignedIn, router, pathname]);
   return state.hydrated && state.signedIn ? state.db.customers.find((c) => c.id === ME)! : null;
 }
 
@@ -548,7 +552,7 @@ export function useActions() {
           if (approve) {
             Object.assign(db.provider, { name: a.name, business: a.business, phone: a.phone, city: a.city, areas: a.areas, verification: "approved" });
             db.provider.documents = db.provider.documents.map((d) => ({ ...d, file: d.id === "nin" ? a.documents.nin : a.documents.address, status: "approved" as const }));
-            notify(db, "provider", { kind: "booking", title: "You're verified", body: "Your profile is live. Customers in your areas can now request quotes.", href: "/provider" });
+            notify(db, "provider", { kind: "booking", title: "You're verified", body: "One step left: add photos and details to your service and send it for review. Customers see you once it's approved.", href: "/provider/services" });
           }
         }),
       setOnboarded: () => dispatch({ type: "set", patch: { onboarded: true } }),

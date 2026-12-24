@@ -8,7 +8,7 @@
  */
 import { applyLiveListings, getListing, getProvider, initialsAvatar, registerLiveProvider, type LiveListing } from "@/lib/catalog";
 import { ME, PRO } from "@/lib/data/seed";
-import type { Address, Booking, Complaint, Customer, DB, Message, Notification, ProviderAccount, ProviderService, Settings, Thread, WalletTx } from "@/lib/data/types";
+import type { Address, Booking, Complaint, Customer, DB, Message, Notification, ProviderAccount, ProviderService, Settings, Thread, WalletTx, Work } from "@/lib/data/types";
 import { threadId } from "@/lib/data/view";
 import { api, type ApiUser, type Role } from "./client";
 
@@ -21,7 +21,7 @@ type ComplaintDTO = Complaint & { ref: string };
 type WalletDTO = { available: number; pending: number; held: number; monthEarned: number; transactions: WalletTx[] };
 type BankDTO = { id: string; name: string; bank: string; holder: string };
 /** One of the provider's own services, whatever its status. */
-export type ServiceDTO = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; status: ProviderService["status"]; reviewNote?: string; rating: number; reviews: number; updatedAt: string };
+export type ServiceDTO = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; work?: Work[]; status: ProviderService["status"]; reviewNote?: string; rating: number; reviews: number; updatedAt: string };
 
 /** Frontend thread id → API thread id (sending and reading messages needs the API's). */
 export const apiThreadId = new Map<string, string>();
@@ -32,6 +32,8 @@ export type LiveSlice = Pick<DB, "customers" | "addresses" | "bookings" | "threa
   provider: Partial<ProviderAccount> | null;
   /** Provider ids that have live listings in the API (others can't be booked yet). */
   liveProviders: string[];
+  /** The signed-in customer's own provider profile, if the same person has one: it can't be booked or messaged. */
+  ownProviders: string[];
   /** Site settings saved on the admin desk (null until the desk saves them, or if the call fails). */
   settings: Settings | null;
   /** The signed-in customer's saved services (null for a visitor: theirs stay on the device). */
@@ -77,7 +79,7 @@ async function load(role: AppRole) {
 
 export async function loadLive(users: { customer: ApiUser | null; provider: ApiUser | null }): Promise<LiveSlice> {
   const { customer, provider } = users;
-  const [c, p, addresses, wallet, banks, listings, settings, favorites, services] = await Promise.all([
+  const [c, p, addresses, wallet, banks, listings, settings, favorites, services, own] = await Promise.all([
     customer ? load("customer") : null,
     provider ? load("provider") : null,
     customer ? api<{ addresses: Address[] }>("customer", "GET", "/v1/me/addresses").then((r) => r.addresses) : [],
@@ -87,6 +89,8 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
     api<{ settings: Settings | null }>(null, "GET", "/v1/catalog/settings").then((r) => r.settings).catch(() => null),
     customer ? api<{ favorites: string[] }>("customer", "GET", "/v1/me/favorites").then((r) => r.favorites) : null,
     provider ? api<{ listings: ServiceDTO[] }>("provider", "GET", "/v1/provider/listings").then((r) => r.listings) : [],
+    // An older server doesn't have this yet: then nothing is marked, and the server still refuses.
+    customer ? api<{ providerId: string | null }>("customer", "GET", "/v1/me/own-provider").then((r) => r.providerId).catch(() => null) : null,
   ]);
 
   // First, so services and providers that only exist in the API are known below.
@@ -188,6 +192,7 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
     complaints: [...complaints.values()],
     provider: provider && wallet ? providerProfile(provider, wallet, banks, services) : null,
     liveProviders,
+    ownProviders: own && provIds.has(own) ? [provIds.get(own)!] : [],
     settings,
     favorites,
     prefs: customer?.prefs ?? null,
@@ -195,7 +200,7 @@ export async function loadLive(users: { customer: ApiUser | null; provider: ApiU
 }
 
 /** A service as the provider's screens show it (its id there is the slug). */
-const toService = (l: ServiceDTO): ProviderService => ({ id: l.slug, title: l.title, category: l.category, description: l.about, includes: l.includes, photos: l.photos, areas: l.areas, status: l.status, reviewNote: l.reviewNote, updatedAt: l.updatedAt });
+const toService = (l: ServiceDTO): ProviderService => ({ id: l.slug, title: l.title, category: l.category, description: l.about, includes: l.includes, photos: l.photos, work: l.work ?? [], areas: l.areas, status: l.status, reviewNote: l.reviewNote, updatedAt: l.updatedAt });
 
 /** The signed-in provider's account: name and services from the API, rating from real reviews. */
 function providerProfile(user: ApiUser, wallet: WalletDTO, banks: BankDTO[], services: ServiceDTO[]): Partial<ProviderAccount> {

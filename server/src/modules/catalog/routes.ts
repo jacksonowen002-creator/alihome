@@ -42,6 +42,7 @@ export async function catalogRoutes(app: FastifyInstance, deps: Deps) {
         areas: l.areas,
         image: l.image,
         gallery: l.gallery,
+        work: l.work,
         rating: l.rating / 10,
         reviews: l.reviews,
         provider: p,

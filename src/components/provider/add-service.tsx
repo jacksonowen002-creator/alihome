@@ -8,8 +8,9 @@ import { Star, Verified } from "@/components/design/glyphs";
 import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { PageHead } from "@/components/provider/provider-shell";
+import { WorkEditor, workError } from "@/components/provider/work-editor";
 import { useCategories } from "@/lib/live";
-import type { ProviderService } from "@/lib/data/types";
+import type { ProviderService, Work } from "@/lib/data/types";
 import Link from "next/link";
 import { readImages } from "@/lib/files";
 import { uid, useActions, useStore } from "@/lib/store";
@@ -35,6 +36,7 @@ export function AddService() {
   const [includes, setIncludes] = useState("");
   const [saving, setSaving] = useState(false);
   const [pics, setPics] = useState<string[]>([]);
+  const [work, setWork] = useState<Work[]>([]);
   const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [drag, setDrag] = useState(false);
@@ -46,12 +48,14 @@ export function AddService() {
     setDescription(existing.description);
     setIncludes((existing.includes ?? []).join("\n"));
     setPics(existing.photos);
+    setWork(existing.work ?? []);
     setAreas(existing.areas);
   }, [existing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function add(files: FileList | null) {
     const urls = await readImages(files, MAX - pics.length);
     setPics((c) => [...c, ...urls]);
+    if (urls.length) setErrors((e) => ({ ...e, photos: "" }));
   }
 
   const published = existing?.status === "live" || existing?.status === "paused";
@@ -60,10 +64,13 @@ export function AddService() {
     if (title.trim().length < 4) e.title = "Give your service a clear title.";
     if (status !== "draft" && description.trim().length < 20) e.description = "Describe what's included (at least 20 characters).";
     if (status !== "draft" && areas.length === 0) e.areas = "Pick at least one area.";
+    // Customers choose by what they see: a new service isn't reviewed without a photo of the work.
+    if (status !== "draft" && !published && pics.length === 0) e.photos = "Add at least one photo of your work.";
+    if (workError(work)) e.work = workError(work);
     setErrors(e);
     if (Object.keys(e).length) return;
     setSaving(true);
-    const saved = await saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: description.trim(), includes: toLines(includes), photos: pics, areas, status, updatedAt: new Date().toISOString() });
+    const saved = await saveService({ id: existing?.id ?? `svc-${uid()}`, title: title.trim(), category, description: description.trim(), includes: toLines(includes), photos: pics, work, areas, status, updatedAt: new Date().toISOString() });
     setSaving(false);
     if (!saved) return;
     toast(SAVED[saved]);
@@ -76,6 +83,7 @@ export function AddService() {
     setDescription("");
     setIncludes("");
     setPics([]);
+    setWork([]);
     setErrors({});
     router.push("/provider/services");
   }
@@ -116,7 +124,7 @@ export function AddService() {
             <textarea id="s-inc" className="ta" style={{ height: 96, width: "100%", resize: "none", outline: "none", display: "block" }} value={includes} onChange={(e) => setIncludes(e.target.value)} placeholder={"Kitchen and bathrooms\nFloors and windows\nOwn supplies and equipment"} maxLength={900} />
           </div>
           <div>
-            <span className="lbl" id="s-photos">Photos <span style={{ color: "#98A4B5", fontWeight: 400 }}>(up to 8)</span></span>
+            <span className="lbl" id="s-photos">Photos of your work <span style={{ color: "#98A4B5", fontWeight: 400 }}>(at least 1, up to 8)</span></span>
             <input ref={file} type="file" accept="image/*" multiple className="sr-only" aria-labelledby="s-photos" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
               {pics.map((src, i) => (
@@ -131,7 +139,9 @@ export function AddService() {
                 </button>
               ) : null}
             </div>
+            {errors.photos ? <p className="err-text" role="alert">{errors.photos}</p> : null}
           </div>
+          <WorkEditor work={work} onChange={(w) => { setWork(w); setErrors((e) => ({ ...e, work: "" })); }} error={errors.work} />
           <div id="areas" style={{ scrollMarginTop: 24 }}>
             <span className="lbl" id="s-areas">Areas for this service <span style={{ color: "#98A4B5", fontWeight: 400 }}>({areas.length} selected)</span></span>
             <div className="chips" role="group" aria-labelledby="s-areas">

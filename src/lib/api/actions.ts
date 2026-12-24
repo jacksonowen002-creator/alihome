@@ -6,7 +6,7 @@
  * Picked photos are uploaded first; the API only accepts photos from its own storage.
  */
 import { ME } from "@/lib/data/seed";
-import type { Address, Audience, Complaint, DB, DisputeWant, Message, ProviderService, Review } from "@/lib/data/types";
+import type { Address, Audience, Complaint, DB, DisputeWant, Message, ProviderService, Review, Work } from "@/lib/data/types";
 import { ApiError, api, dropSession, sessionUser, setSessionUser, signOut, uploadPhotos, type ApiUser, type Role, type Target } from "./client";
 import { apiProviderId, apiThreadId } from "./sync";
 
@@ -17,6 +17,12 @@ type Deps = {
   /** Reloads the data; resolves once the store has it. */
   sync: () => Promise<void> | void;
 };
+
+/** Uploads the before and after photos picked on this device; ones already on the server keep their address. */
+async function uploadWork(work: Work[]): Promise<Work[]> {
+  const urls = await uploadPhotos("provider", work.flatMap((w) => [w.before, w.after]));
+  return work.map((w, i) => ({ before: urls[i * 2]!, after: urls[i * 2 + 1]!, caption: w.caption.trim() }));
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -199,7 +205,7 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
     saveService: async (s: ProviderService) => {
       const known = db().provider.services.some((x) => x.id === s.id);
       const r = await call(async () =>
-        api<{ status: ProviderService["status"] }>("provider", "POST", "/v1/provider/listings", { ...(known ? { slug: s.id } : {}), title: s.title, category: s.category, about: s.description, includes: s.includes ?? [], areas: s.areas, photos: await uploadPhotos("provider", s.photos), submit: s.status !== "draft" }),
+        api<{ status: ProviderService["status"] }>("provider", "POST", "/v1/provider/listings", { ...(known ? { slug: s.id } : {}), title: s.title, category: s.category, about: s.description, includes: s.includes ?? [], areas: s.areas, photos: await uploadPhotos("provider", s.photos), work: await uploadWork(s.work ?? []), submit: s.status !== "draft" }),
       );
       return r?.status ?? null;
     },
