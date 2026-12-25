@@ -25,7 +25,15 @@ const adminByEmail = (v: { role: string; phone?: string }, ctx: z.RefinementCtx)
 };
 const requestBody = z.object({ role: role.default("customer"), phone: phone.optional(), email: email.optional() }).superRefine(oneTarget).superRefine(adminByEmail);
 const verifyBody = z
-  .object({ role: role.default("customer"), phone: phone.optional(), email: email.optional(), code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"), name: z.string().trim().min(2).max(80).optional() })
+  .object({
+    role: role.default("customer"),
+    phone: phone.optional(),
+    email: email.optional(),
+    code: z.string().regex(/^\d{6}$/, "Enter the 6-digit code"),
+    name: z.string().trim().min(2).max(80).optional(),
+    /** The main log in (role customer) only: which account on this phone or email to open. See `verifyOtp`. */
+    account: z.enum(["any", "customer", "provider"]).optional(),
+  })
   .superRefine(oneTarget)
   .superRefine(adminByEmail);
 const roleQuery = z.object({ role: role.default("customer") });
@@ -74,7 +82,8 @@ export async function authRoutes(app: FastifyInstance, deps: Deps, auth: AuthSer
   app.post("/v1/auth/otp/verify", { config: strict }, async (req, reply) => {
     const body = parse(verifyBody, req.body);
     const s = await auth.verifyOtp(body.phone ? { ...body, phone: body.phone, email: undefined } : { ...body, email: body.email!, phone: undefined }, req.headers["user-agent"]);
-    setRefresh(reply, body.role, s.refreshToken, s.refreshTokenExpiresAt);
+    // The cookie of the account that was opened: the main log in can open a provider account.
+    setRefresh(reply, s.user.role, s.refreshToken, s.refreshTokenExpiresAt);
     return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt });
   });
 

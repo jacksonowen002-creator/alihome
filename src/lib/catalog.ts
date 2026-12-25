@@ -232,9 +232,9 @@ export const categories: { name: string; icon: IconName; live: boolean }[] = [
 ];
 
 export const offers = [
-  { title: "Deep home clean", sub: "15% off your first booking", image: "/design/offer_living.jpg", slug: "standard-home-cleaning" },
+  { title: "Deep home clean", sub: "Every room, top to bottom", image: "/design/offer_living.jpg", slug: "standard-home-cleaning" },
   { title: "Move-in / move-out clean", sub: "Spotless before you unpack", image: "/design/offer_movein.jpg", slug: "move-in-move-out-clean" },
-  { title: "Weekly home care plan", sub: "10% off recurring cleans", image: "/design/banner_couple.jpg", slug: "standard-home-cleaning" },
+  { title: "Kitchen deep clean", sub: "Degrease before the festive season", image: "/design/offer_kitchen.jpg", slug: "kitchen-deep-clean" },
 ];
 
 export const popular = [

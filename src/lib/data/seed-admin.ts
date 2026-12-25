@@ -54,9 +54,9 @@ export function createAdminSeed(now: number, bookings: Booking[]): { admin: Admi
       { name: "Laundry", icon: "shirt", live: false },
     ],
     banners: [
-      { id: "b1", tag: "New customers · 15% off first clean", title: "A cleaner home,\nwithout the guesswork", body: "Request a trusted cleaner in Lagos, approve an official quotation and pay safely. We hold the money until the job is done.", cta: "Request a quote", href: "/quote?service=standard-home-cleaning", image: "/design/banner_couple.jpg", status: "active" },
+      { id: "b1", tag: "Home cleaning in Lagos", title: "A cleaner home,\nwithout the guesswork", body: "Request a trusted cleaner in Lagos, approve an official quotation and pay safely. We hold the money until the job is done.", cta: "Request a quote", href: "/quote?service=standard-home-cleaning", image: "/design/banner_couple.jpg", status: "active" },
       { id: "b2", tag: "Move-in / move-out", title: "Spotless before\nyou unpack", body: "Book a verified move-in or move-out clean across Lekki, Ikoyi and Victoria Island. Free quotations, no fixed prices.", cta: "Get a quote", href: "/quote?service=move-in-move-out-clean", image: "/design/offer_movein.jpg", status: "active" },
-      { id: "b3", tag: "Weekly home care plan · 10% off", title: "Your weekly clean,\nsorted", body: "Set up a recurring clean with the same trusted provider and save 10% on every visit.", cta: "See plans", href: "/services?type=home", image: "/design/offer_living.jpg", status: "active" },
+      { id: "b3", tag: "ID-verified providers", title: "Cleaners you\ncan trust", body: "Every provider is ID-checked and approved by our team before they take a job.", cta: "See services", href: "/services", image: "/design/offer_living.jpg", status: "active" },
       { id: "b4", tag: "Protected payments", title: "Your money is held\nuntil the job is done", body: `Pay through ${PAY_NAME} when you accept a quote. We hold it while the work is done and checked.`, cta: "How it works", href: "/#how-it-works", image: "/design/banner_cleaner.jpg", status: "scheduled" },
     ],
   };

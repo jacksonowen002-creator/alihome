@@ -176,7 +176,7 @@ export async function buildApp(config: Config, overrides: { sms?: SmsSender; mai
   await catalogRoutes(app, deps);
   await meRoutes(app, deps, auth);
   const notes = createNotificationService(deps);
-  chat.onSerious = (names, reasons, threadId) => notes.alertChat(names, reasons, threadId);
+  chat.onSerious = (names, reasons, threadId, kind) => notes.alertChat(names, reasons, threadId, kind);
   const payments = createPaymentService(deps, overrides.gateway ?? (config.PAYMENT_PROVIDER === "flutterwave" ? createFlutterwave(config, app.log) : createPaystack(config, app.log)), notes);
   const bookings = createBookingService(deps, chat, payments, notes);
   const feedback = createFeedbackService(deps, bookings, notes);

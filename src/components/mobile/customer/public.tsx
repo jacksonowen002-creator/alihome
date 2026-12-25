@@ -12,12 +12,13 @@ import { InboxLink } from "@/components/design/inbox-link";
 import { Photo } from "@/components/design/photo";
 import { AppBar, Avatar, IconBtn, MScreen, Sheet } from "@/components/mobile/kit";
 import { RegisteredBusiness } from "@/components/site/registered-business";
+import { SlidePause, useAutoAdvance, useReducedMotion } from "@/components/site/slides";
 import { SERVICE_TYPES, getListing, getProvider, listings, steps, type Area, type ServiceType } from "@/lib/catalog";
 import { useBanners, useCategories, useOwnProviders, useProviderCounts, useListingReviews, usePopular, useStates, useTopProviders, useUnavailableProviders } from "@/lib/live";
 import { PreviousWork } from "@/components/site/previous-work";
 import { LIVE } from "@/lib/mode";
 import { safePath } from "@/lib/safe-path";
-import { useActions, useStore } from "@/lib/store";
+import { useActions, useStore, useSwitchToCustomer } from "@/lib/store";
 
 const isBot = () => typeof navigator !== "undefined" && /bot|crawl|spider|lighthouse|slurp/i.test(navigator.userAgent);
 
@@ -111,9 +112,10 @@ export function MOnboarding() {
 const NL = String.fromCharCode(10);
 /** Shorter mobile copy for the seeded desktop banners (the hero text is too long for a 330px card). */
 const MOBILE_COPY: Record<string, { tag: string; title: string; body: string }> = {
-  [`A cleaner home,${NL}without the guesswork`]: { tag: "New customers", title: `First clean,${NL}15% off`, body: "Sparkling homes across Lagos, booked in minutes." },
+  [`A cleaner home,${NL}without the guesswork`]: { tag: "Home cleaning", title: `A cleaner home,${NL}made simple`, body: "Sparkling homes across Lagos, booked in minutes." },
   [`Spotless before${NL}you unpack`]: { tag: "Move-in / move-out", title: `Before you${NL}unpack`, body: "ID-verified cleaners for empty homes and handovers." },
-  [`Your weekly clean,${NL}sorted`]: { tag: "Weekly plan", title: `Weekly care,${NL}10% off`, body: "Same trusted provider every week, recurring savings." },
+  [`Cleaners you${NL}can trust`]: { tag: "Verified", title: `Cleaners you${NL}can trust`, body: "ID-checked and approved before any job." },
+  [`Your money is held${NL}until the job is done`]: { tag: "Protected", title: `Pay safely,${NL}every time`, body: "We hold your payment until the job is done." },
 };
 
 export function MHome() {
@@ -131,7 +133,21 @@ export function MHome() {
   const BANNERS = useBanners().map((x) => {
     const m = MOBILE_COPY[x.title];
     const [t1, t2 = ""] = (m?.title ?? x.title).split(NL);
-    return { id: x.id, tag: m?.tag ?? x.tag, title: [t1, t2], body: m?.body ?? x.body, cta: x.cta, href: x.href, image: x.image };
+    return { id: x.id, tag: m?.tag ?? x.tag, title: [t1, t2], body: m?.body ?? x.body, image: x.image };
+  });
+  // The banners move by themselves, one every few seconds, and wait a while after the person touches them.
+  const reduced = useReducedMotion();
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const stopped = choice ?? reduced;
+  const holdUntil = useRef(0);
+  const hold = () => { holdUntil.current = Date.now() + 8000; };
+  const show = (n: number, smooth = true) => {
+    const el = row.current;
+    const card = el?.children[n] as HTMLElement | undefined;
+    if (el && card) el.scrollTo({ left: card.offsetLeft - 24, behavior: smooth && !reduced ? "smooth" : "auto" });
+  };
+  useAutoAdvance(!stopped && BANNERS.length > 1, 5000, () => {
+    if (Date.now() >= holdUntil.current) show((b + 1) % BANNERS.length);
   });
 
   useEffect(() => {
@@ -179,15 +195,22 @@ export function MHome() {
         </form>
       </div>
 
-      <section className="carousel" aria-label="Offers">
+      <section className="carousel" aria-roledescription="carousel" aria-label="Highlights">
         <div
           ref={row}
           className="crow"
-          style={{ width: "100%", overflowX: "auto", scrollSnapType: "x mandatory", scrollPaddingInline: 24, scrollbarWidth: "none" }}
+          role="group"
+          aria-label="Slides"
+          tabIndex={0}
+          style={{ width: "100%", overflowX: "auto", scrollSnapType: "x mandatory", scrollPaddingInline: 24, scrollbarWidth: "none", overscrollBehaviorX: "contain" }}
           onScroll={(e) => setB(Math.round(e.currentTarget.scrollLeft / 330))}
+          onPointerDown={hold}
+          onTouchStart={hold}
+          onWheel={hold}
+          onKeyDown={hold}
         >
-          {BANNERS.map((x) => (
-            <Link key={x.id} href={x.href} className="banner" style={{ scrollSnapAlign: "start" }}>
+          {BANNERS.map((x, n) => (
+            <div key={x.id} className="banner" style={{ scrollSnapAlign: "start", justifyContent: "center" }} role="group" aria-roledescription="slide" aria-label={`${n + 1} of ${BANNERS.length}`}>
               <Photo src={x.image} alt="" className="ph" sizes="200px" />
               <div className="fd" />
               <div className="gl" />
@@ -196,11 +219,19 @@ export function MHome() {
                 <h2 className="hl">{x.title[0]}<br />{x.title[1]}</h2>
                 <p className="bd">{x.body}</p>
               </div>
-              <span className="cta">{x.cta}<Ic n="arrowRight" s={14} c="#0B1F3A" /></span>
-            </Link>
+            </div>
           ))}
         </div>
-        <div className="dots" aria-hidden="true">{BANNERS.map((x, n) => <i key={x.id} className={n === b ? "a" : ""} />)}</div>
+        {BANNERS.length > 1 ? (
+          <div className="dots">
+            {BANNERS.map((x, n) => (
+              <button key={x.id} type="button" className="dot" aria-current={n === b ? "true" : undefined} aria-label={`Show slide ${n + 1} of ${BANNERS.length}`} onClick={() => { hold(); show(n); }}>
+                <i className={n === b ? "a" : ""} />
+              </button>
+            ))}
+            <SlidePause stopped={stopped} onToggle={() => setChoice(!stopped)} />
+          </div>
+        ) : null}
       </section>
 
       <div className="pad" style={{ paddingTop: 24 }}><RegisteredBusiness /></div>
@@ -227,16 +258,17 @@ export function MHome() {
         </div>
       </section>
 
-      <section className="sec" style={{ paddingTop: 28 }} aria-labelledby="mo-h">
-        <div className="sh pad"><h2 id="mo-h" className="m-sec-t">Special offers</h2><Link href="/services" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>See all</Link></div>
+      {/* Live: no promotions yet, and these sample services are not on the real catalog. */}
+      {LIVE ? null : <section className="sec" style={{ paddingTop: 28 }} aria-labelledby="mo-h">
+        <div className="sh pad"><h2 id="mo-h" className="m-sec-t">Featured services</h2><Link href="/services" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>See all</Link></div>
         <div className="hrow" style={{ width: "100%", overflowX: "auto", scrollbarWidth: "none" }}>
           {[
-            { t: "Deep home clean", s: "15% off your first booking", img: "/design/offer_living.jpg", slug: "deep-home-cleaning" },
+            { t: "Deep home clean", s: "Every room, top to bottom", img: "/design/offer_living.jpg", slug: "deep-home-cleaning" },
             { t: "Move-in / move-out", s: "Spotless before you unpack", img: "/design/offer_movein.jpg", slug: "move-in-move-out-clean" },
             { t: "Kitchen deep clean", s: "Degrease before the festive season", img: "/design/offer_kitchen.jpg", slug: "kitchen-deep-clean" },
           ].map((o) => (
             <article key={o.t} className="ocard shadow">
-              <Photo src={o.img} alt={o.t} className="oph" sizes="248px"><span className="tag t-offer"><Ic n="sparkles" s={12} c="#0B1F3A" />Offer</span></Photo>
+              <Photo src={o.img} alt={o.t} className="oph" sizes="248px"><span className="tag t-offer"><Ic n="sparkles" s={12} c="#0B1F3A" />Featured</span></Photo>
               <div className="obody">
                 <div><h3 className="ct">{o.t}</h3><p className="cs">{o.s}</p></div>
                 <Link href={`/quote?service=${o.slug}`} className="btn s" style={{ height: 36 }}>Request a quote</Link>
@@ -244,9 +276,9 @@ export function MHome() {
             </article>
           ))}
         </div>
-      </section>
+      </section>}
 
-      <section className="sec pad" style={{ paddingTop: 8 }} aria-labelledby="mp-h">
+      <section className="sec pad" style={{ paddingTop: LIVE ? 28 : 8 }} aria-labelledby="mp-h">
         <div className="sh"><h2 id="mp-h" className="m-sec-t">Popular services in Lagos</h2><Link href="/services" style={{ font: "600 13px/18px Plus Jakarta Sans", color: "#00A896" }}>See all</Link></div>
         <div className="pgrid">
           {popular.map((p) => (
@@ -540,6 +572,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
   const own = useOwnProviders().has(p.id);
   const asProvider = LIVE && state.hydrated && state.providerSignedIn && !state.signedIn;
   const closed = own || asProvider;
+  const toCustomer = useSwitchToCustomer();
 
   return (
     <MScreen
@@ -548,7 +581,10 @@ export function MServiceDetail({ slug }: { slug: string }) {
         <div className="row2">
           {closed ? null : <Link href={`/messages?with=${p.id}&service=${l.slug}`} className="cbtn" style={{ width: 52, height: 52 }} aria-label={`Chat with ${p.name}`}><Ic n="chat" s={20} c="#0B1F3A" /></Link>}
           {asProvider && !own ? (
-            <Link href="/provider" className="btn o l pbtn" style={{ flex: 1 }}>Back to my dashboard</Link>
+            <>
+              <Link href="/provider" className="btn o l pbtn" style={{ flex: 1 }}>My dashboard</Link>
+              <button type="button" className="btn p l pbtn" style={{ flex: 1 }} onClick={toCustomer}>Book as customer</button>
+            </>
           ) : paused || own ? (
             <Link href="/services" className="btn o l pbtn" style={{ flex: 1 }}>See other providers</Link>
           ) : (
@@ -556,7 +592,7 @@ export function MServiceDetail({ slug }: { slug: string }) {
           )}
         </div>
       }
-      bottomNote={own ? "This is your own service. You can't request a quote or message yourself." : asProvider ? "You're signed in as a provider. To book a service, log out and sign in as a customer." : paused ? `${first} isn't taking new requests right now.` : "No fixed prices. You approve the quote before work starts."}
+      bottomNote={own ? "This is your own service. You can't request a quote or message yourself." : asProvider ? "You're signed in as a provider. Booking needs a customer account, which is separate." : paused ? `${first} isn't taking new requests right now.` : "No fixed prices. You approve the quote before work starts."}
     >
       <div style={{ position: "relative", height: 300, marginTop: "calc(-1 * max(env(safe-area-inset-top), 12px))" }}>
         <Photo key={img} src={l.gallery[img] ?? l.image} alt={l.title} className="ph fade-in" style={{ position: "absolute", inset: 0 }} sizes="480px" priority />

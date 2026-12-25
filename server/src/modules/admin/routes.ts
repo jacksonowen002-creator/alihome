@@ -68,6 +68,12 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
     { bodyLimit: 10 * 1024 * 1024, config: { rateLimit: { max: 5, timeWindow: "1 hour", keyGenerator: (req: FastifyRequest) => `apply:${clientIp(req, deps.config.CLIENT_IP_HEADER)}` } } },
     async (req, reply) => reply.code(201).send({ application: await admin.apply(parse(applicationBody, req.body)) }),
   );
+  // The applicant's page asks now and then whether a decision was made.
+  app.get(
+    "/v1/provider-applications/:id",
+    { config: { rateLimit: { max: 120, timeWindow: "1 hour", keyGenerator: (req: FastifyRequest) => `applied:${clientIp(req, deps.config.CLIENT_IP_HEADER)}` } } },
+    async (req, reply) => noStore(reply).send({ application: await admin.applicationStatus(parse(id, req.params).id) }),
+  );
   app.get("/v1/catalog/settings", async (_req, reply) => reply.header("cache-control", "public, max-age=60, s-maxage=300, stale-while-revalidate=600").send({ settings: await admin.getSettings() }));
 
   app.get("/v1/admin/overview", async (req, reply) => {
@@ -201,15 +207,41 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
     const c = await chat.adminThread(parse(id, req.params).id);
     const who = await admin.adminName(a);
     const person = b.outcome === "warned" ? c[b.who!] : null;
+    const text = b.note || "Keep contact details and payments inside Alihome. Payments made outside are not protected, and accounts that ask for them can be suspended.";
+    let warnings = 0;
     const sent = await deps.db.transaction(async (tx) => {
-      await chat.reviewFlags(tx, a.id, c.id, b.outcome, person?.id);
-      await admin.record(tx, a, `chat.${b.outcome}`, c.id, person ? `${who} warned ${b.who} ${person.name} about a chat${b.note ? `: ${b.note}` : ""}` : `${who} checked the chat between ${c.customer.name} and ${c.provider.name}: no problem`);
-      return person
-        ? notes.insert(tx, [{ userId: person.id, kind: "complaint", title: "A reminder from Alihome", body: b.note || "Keep contact details and payments inside Alihome. Payments made outside are not protected, and accounts that ask for them can be suspended.", href: b.who === "provider" ? "/provider/messages" : "/messages" }])
-        : [];
+      const closed = await chat.reviewFlags(tx, a.id, c.id, b.outcome, person?.id);
+      if (person) warnings = await chat.recordWarning(tx, { userId: person.id, adminId: a.id, threadId: c.id, reasons: closed.reasons, note: text });
+      await admin.record(tx, a, `chat.${b.outcome}`, c.id, person ? `${who} warned ${b.who} ${person.name} about a chat (warning ${warnings})${b.note ? `: ${b.note}` : ""}` : `${who} checked the chat between ${c.customer.name} and ${c.provider.name}: no problem`);
+      return person ? notes.insert(tx, [{ userId: person.id, kind: "complaint", title: "A reminder from Alihome", body: text, href: b.who === "provider" ? "/provider/messages" : "/messages" }]) : [];
     });
     notes.emit(sent);
-    return noStore(reply).send({ ok: true });
+    return noStore(reply).send({ ok: true, ...(person ? { warnings } : {}) });
+  });
+
+  // Who was warned, how often, and whether they were flagged again since.
+  app.get("/v1/admin/chat-warnings", async (req, reply) => {
+    me(req);
+    const q = parse(z.object({ q: z.string().trim().max(80).optional() }), req.query);
+    return noStore(reply).send({ people: await chat.warned(q.q || undefined) });
+  });
+  app.get("/v1/admin/chat-warnings/:id", async (req, reply) => (me(req), noStore(reply).send(await chat.warningsOf(parse(id, req.params).id))));
+
+  // The admin's own watch words: any message with one of them is flagged, in any language.
+  app.get("/v1/admin/chat-rules", async (req, reply) => (me(req), noStore(reply).send({ words: await chat.watchWords() })));
+  app.put("/v1/admin/chat-rules", async (req, reply) => {
+    const a = me(req);
+    const b = parse(z.object({ words: z.array(z.string().trim().min(2).max(40)).max(100) }), req.body);
+    const words = await chat.setWatchWords(a.id, b.words);
+    await admin.record(deps.db, a, "chat.rules", null, `${await admin.adminName(a)} changed the chat watch words (${words.length})`);
+    return noStore(reply).send({ words });
+  });
+  app.post("/v1/admin/chat-rules/recheck", async (req, reply) => {
+    const a = me(req);
+    const { days } = parse(z.object({ days: z.number().int().min(1).max(90).default(30) }), req.body ?? {});
+    const done = await chat.recheck(days);
+    await admin.record(deps.db, a, "chat.recheck", null, `${await admin.adminName(a)} checked the last ${days} days of chat again: ${done.flagged} more flagged`);
+    return noStore(reply).send(done);
   });
 
   // Services: new ones wait here; live ones can be taken down.

@@ -10,6 +10,7 @@ import { LandingCategories } from "@/components/site/landing-categories";
 import { RegisteredBusiness } from "@/components/site/registered-business";
 import { offers, steps } from "@/lib/catalog";
 import { usePopular, useTopProviders } from "@/lib/live";
+import { LIVE } from "@/lib/mode";
 
 const H2 = { font: "800 26px/34px Plus Jakarta Sans", letterSpacing: "-.02em" } as const;
 
@@ -40,15 +41,16 @@ export function Landing() {
         <LandingCategories />
       </section>
 
-      <section className="wrap" style={{ paddingTop: 64 }} aria-labelledby="offers-h">
-        <SectionHead id="offers-h" title="Special offers" href="/services" />
+      {/* Live: no promotions yet, and these sample services are not on the real catalog. */}
+      {LIVE ? null : <section className="wrap" style={{ paddingTop: 64 }} aria-labelledby="offers-h">
+        <SectionHead id="offers-h" title="Featured services" href="/services" />
         <div style={{ display: "flex", gap: 24 }}>
           {offers.map((o) => (
             <article key={o.title} className="ocard shadow" style={{ width: "auto", flex: 1 }}>
               <Photo src={o.image} alt={o.title} className="oph" style={{ height: 180 }} sizes="384px">
                 <span className="tag t-offer">
                   <Ic n="sparkles" s={12} c="#0B1F3A" />
-                  Offer
+                  Featured
                 </span>
               </Photo>
               <div className="obody">
@@ -67,7 +69,7 @@ export function Landing() {
             </article>
           ))}
         </div>
-      </section>
+      </section>}
 
       <section className="wrap" style={{ paddingTop: 64 }} aria-labelledby="pop-h">
         <SectionHead id="pop-h" title="Popular services in Lagos" href="/services" />

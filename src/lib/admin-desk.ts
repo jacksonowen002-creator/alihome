@@ -8,13 +8,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { reloadDesk, useAdminDb, useAdminName, useAdminOverview, useAdminReady } from "@/lib/admin-store";
 import { ApiError, LIVE, api, sessionUser } from "@/lib/api/client";
 import { getProvider } from "@/lib/catalog";
+import { scan, SERIOUS } from "@/lib/contact";
 import type { Announcement, DB, ProviderService, Ticket, Work } from "@/lib/data/types";
 import { uid, useStore } from "@/lib/store";
 
 export type DeskService = { id: string; slug: string; title: string; category: string; about: string; includes: string[]; areas: string[]; photos: string[]; work?: Work[]; status: ProviderService["status"]; reviewNote?: string; updatedAt: string; edited: boolean; provider: { id: string; name: string; avatarUrl: string | null } };
 export type DeskTicket = Ticket & { name: string; email: string | null; from: "customer" | "provider" | "visitor" };
 export type TeamMember = { id: string; name: string; email: string; since: string; lastSeen: string | null };
-export type ChatPerson = { id: string; name: string; avatarUrl: string | null; status: "active" | "blocked" | "suspended"; /** Flagged messages in all their chats. */ flags: number };
+export type ChatPerson = { id: string; name: string; avatarUrl: string | null; status: "active" | "blocked" | "suspended"; /** Flagged messages in all their chats. */ flags: number; /** Times an admin warned them about a chat. */ warnings: number };
+/** Someone who was warned: how often, the last time, and how many of their messages were flagged since then. */
+export type WarnedPerson = { id: string; name: string; role: "customer" | "provider"; status: ChatPerson["status"]; avatarUrl: string | null; warnings: number; lastAt: string; lastNote: string | null; threadId: string | null; flags: number; open: number; since: number };
+export type Warning = { id: string; at: string; by: string; reasons: string[]; note: string | null; threadId: string | null };
 export type DeskChat = { id: string; customer: ChatPerson; provider: ChatPerson; lastAt: string | null; last: string; total: number; open: number; flagged: number; reasons: string[]; serious: boolean; bookings: number };
 export type DeskChatMessage = { id: string; from: "customer" | "provider"; kind: "text" | "image" | "quote" | "system"; text?: string; src?: string; at: string; flag?: { reasons: string[]; outcome: "ok" | "warned" | null; reviewedAt: string | null } };
 export type LogLine = { at: string; text: string; by?: string };
@@ -122,14 +126,14 @@ export function useDeskLog(): LogLine[] | null {
   return LIVE ? list : db.admin.log;
 }
 
-/** Demo mode: the sample conversations, with the same checks as the server's most common ones. */
+/** Demo mode: the sample conversations, marked by the same rules as the server. */
 function demoChats(db: DB): (DeskChat & { messages: DeskChatMessage[] })[] {
   return db.threads.map((t) => {
     const c = db.customers.find((x) => x.id === t.customerId);
     const messages: DeskChatMessage[] = db.messages
       .filter((m) => m.threadId === t.id)
       .map((m) => {
-        const reasons = m.kind === "text" ? [...(/(\+?234|\b0)[789][01]\d[\s.-]?\d{3}[\s.-]?\d{4}\b/.test(m.text ?? "") ? ["phone"] : []), ...(/whats ?app|telegram/i.test(m.text ?? "") ? ["other_app"] : []), ...(/\b\d{10}\b/.test(m.text ?? "") ? ["bank"] : [])] : [];
+        const reasons: string[] = m.kind === "text" ? scan(m.text ?? "").reasons : [];
         return { id: m.id, from: m.from, kind: m.kind, text: m.text, src: m.src, at: m.at, ...(reasons.length ? { flag: { reasons, outcome: null, reviewedAt: null } } : {}) };
       });
     const flags = (from: string) => messages.filter((m) => m.from === from && m.flag).length;
@@ -139,11 +143,11 @@ function demoChats(db: DB): (DeskChat & { messages: DeskChatMessage[] })[] {
     const p = getProvider(t.providerId);
     return {
       id: t.id,
-      customer: { id: t.customerId, name: c?.name ?? "Customer", avatarUrl: c?.avatar ?? null, status: "active", flags: flags("customer") },
-      provider: { id: t.providerId, name: p.name, avatarUrl: p.avatar ?? null, status: "active", flags: flags("provider") },
+      customer: { id: t.customerId, name: c?.name ?? "Customer", avatarUrl: c?.avatar ?? null, status: "active", flags: flags("customer"), warnings: 0 },
+      provider: { id: t.providerId, name: p.name, avatarUrl: p.avatar ?? null, status: "active", flags: flags("provider"), warnings: 0 },
       lastAt: last?.at ?? null,
       last: last?.kind === "image" ? "Photo" : last?.kind === "quote" ? "Official quotation" : (last?.text ?? ""),
-      total: messages.length, open: n, flagged: n, reasons, serious: reasons.includes("bank"),
+      total: messages.length, open: n, flagged: n, reasons, serious: reasons.some((r) => (SERIOUS as readonly string[]).includes(r)),
       bookings: db.bookings.filter((b) => b.customerId === t.customerId && b.providerId === t.providerId).length,
       messages,
     };
@@ -162,6 +166,73 @@ export function useDeskChats(view: "open" | "all", q: string) {
       LIVE ? run(() => api("admin", "POST", `/v1/admin/chats/${id}/review`, input)) : (toast("Checking chats works on the live system"), Promise.resolve(false)),
     setStatus: (userId: string, status: "active" | "blocked" | "suspended", note?: string) =>
       LIVE ? run(() => api("admin", "POST", `/v1/admin/users/${userId}/status`, { status, ...(note ? { note } : {}) })) : (toast("This works on the live system"), Promise.resolve(false)),
+  };
+}
+
+/** Everyone who was warned about a chat, most warnings first. */
+export function useDeskWarned(q: string) {
+  const { list, failed } = useList<WarnedPerson>(`/v1/admin/chat-warnings${q ? `?q=${encodeURIComponent(q)}` : ""}`, "people");
+  return { people: LIVE ? list : [], failed };
+}
+
+/** One person's warnings, newest first. `failed` is said on the screen itself: it can be inside a dialog. */
+export function useDeskWarnings(userId: string | null, version: unknown) {
+  const ready = useAdminReady();
+  const [got, setGot] = useState<{ id: string; warnings: Warning[] | null; failed: string } | null>(null);
+  useEffect(() => {
+    if (!LIVE || !ready || !userId) return;
+    let alive = true;
+    api<{ warnings: Warning[] }>("admin", "GET", `/v1/admin/chat-warnings/${userId}`).then(
+      (r) => alive && setGot({ id: userId, warnings: r.warnings, failed: "" }),
+      (e) => alive && setGot({ id: userId, warnings: null, failed: e instanceof ApiError ? e.message : "Couldn't load the warnings. Try again." }),
+    );
+    return () => void (alive = false);
+  }, [userId, ready, version]);
+  const mine = userId && got?.id === userId ? got : null;
+  return { list: mine?.warnings ?? null, failed: mine?.failed ?? "" };
+}
+
+/**
+ * The admin's own watch words, and reading old messages again after the list changes.
+ * What went wrong comes back as `error`: the screen is a dialog, and a toast would sit behind it.
+ */
+export function useChatRules(opened: number) {
+  const ready = useAdminReady();
+  const [words, setWords] = useState<string[] | null>(LIVE ? null : []);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!LIVE || !ready || !opened) return;
+    let alive = true;
+    setError("");
+    api<{ words: string[] }>("admin", "GET", "/v1/admin/chat-rules").then(
+      (r) => alive && setWords(r.words),
+      (e) => alive && setError(e instanceof ApiError ? e.message : "Couldn't load the watch words. Close this and try again."),
+    );
+    return () => void (alive = false);
+  }, [ready, opened]);
+  const call = async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+    setError("");
+    if (!LIVE) return (setError("Watch words work on the live system."), null);
+    try {
+      return await fn();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "That didn't work. Try again.");
+      return null;
+    }
+  };
+  return {
+    words,
+    error,
+    save: async (next: string[]) => {
+      const r = await call(() => api<{ words: string[] }>("admin", "PUT", "/v1/admin/chat-rules", { words: next }));
+      if (r) setWords(r.words);
+      return r?.words ?? null;
+    },
+    recheck: async (days: number) => {
+      const r = await call(() => api<{ checked: number; flagged: number }>("admin", "POST", "/v1/admin/chat-rules/recheck", { days }));
+      if (r) await reloadDesk();
+      return r;
+    },
   };
 }
 

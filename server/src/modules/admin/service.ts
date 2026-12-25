@@ -187,6 +187,16 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
     },
 
     /**
+     * For the applicant's own "verification" page. The id they were given when they applied is the key: it is
+     * random and only they have it. Tells the decision and, when rejected, what to fix; nothing else.
+     */
+    async applicationStatus(id: string) {
+      const [a] = await db.select({ status: providerApplications.status, note: providerApplications.note, reviewedAt: providerApplications.reviewedAt }).from(providerApplications).where(eq(providerApplications.id, id));
+      if (!a) throw notFound("Application not found");
+      return { status: a.status, note: a.status === "rejected" ? a.note : null, reviewedAt: a.reviewedAt?.toISOString() ?? null };
+    },
+
+    /**
      * Approve: creates the provider account (signs in with the application's phone or email) and a draft service
      * in the chosen category and areas. The provider adds photos and their own words and sends it for review: only
      * then do customers see them. Reject: keeps the application with the reason; they can apply again.

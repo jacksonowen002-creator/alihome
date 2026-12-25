@@ -65,7 +65,7 @@ export function AdminLocations() {
     if (!f || !f.type.startsWith("image/")) return toast("Choose a JPG or PNG image");
     const [src] = await readImages(files, 1);
     if (!src) return toast("That image could not be read");
-    const b: Banner = { id: uid(), tag: "New promotion", title: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").slice(0, 40), body: "Request a trusted cleaner in Lagos. We hold your payment until the job is done.", cta: "Request a quote", href: "/quote", image: src, status: "paused" };
+    const b: Banner = { id: uid(), tag: "New banner", title: f.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").slice(0, 40), body: "Request a trusted cleaner in Lagos. We hold your payment until the job is done.", cta: "Request a quote", href: "/quote", image: src, status: "paused" };
     a.saveBanner(b);
     setEditing(b.id);
     setDraft(b);
@@ -227,8 +227,8 @@ export function AdminLocations() {
                         <input autoFocus value={draft.title.replace("\n", " / ")} maxLength={60} onChange={(e) => setDraft({ ...draft, title: e.target.value.replace(" / ", "\n") })} placeholder="Title (use / for a line break)" />
                       </label>
                       <label className="inp" style={{ height: 34, borderRadius: 10, padding: "0 10px" }}>
-                        <span className="sr-only">Button link</span>
-                        <input value={draft.href} maxLength={120} onChange={(e) => setDraft({ ...draft, href: e.target.value })} placeholder="/quote" />
+                        <span className="sr-only">Banner text</span>
+                        <input value={draft.body} maxLength={160} onChange={(e) => setDraft({ ...draft, body: e.target.value })} placeholder="One or two lines under the title" />
                       </label>
                       <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                         {(["active", "scheduled", "paused"] as const).map((s) => (

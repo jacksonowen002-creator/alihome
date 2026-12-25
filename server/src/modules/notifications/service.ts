@@ -62,10 +62,14 @@ export function createNotificationService(deps: Deps) {
       })().catch((err) => log.error({ err }, "Admin alert failed"));
     },
 
-    /** A chat that looks like money leaving Alihome: tells the admins once a day per conversation, without quoting it. */
-    async alertChat(names: string, reasons: string, threadId: string) {
-      if ((await kv.incr(`rl:chat-alert:${threadId}`, 86_400)) > 1) return;
-      this.alertAdmins("A chat needs a look", `${names}: ${reasons}.`, `/admin/chats?id=${threadId}`);
+    /**
+     * A chat the admins should read now, without quoting it. Once a day per conversation and kind:
+     * money leaving Alihome, a word spelled to get past the checks, abuse, or someone flagged again after a warning.
+     */
+    async alertChat(names: string, reasons: string, threadId: string, kind: "money" | "evasion" | "abuse" | "repeat" = "money") {
+      if ((await kv.incr(`rl:chat-alert:${threadId}${kind === "money" ? "" : `:${kind}`}`, 86_400)) > 1) return;
+      const subject = { money: "A chat needs a look", evasion: "A chat is hiding words from the checks", abuse: "Abuse in a chat", repeat: "Flagged again after a warning" }[kind];
+      this.alertAdmins(subject, `${names}: ${reasons}.`, `/admin/chats?id=${threadId}`);
     },
 
     /**

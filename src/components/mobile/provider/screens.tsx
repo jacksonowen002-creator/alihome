@@ -30,7 +30,7 @@ import { useCategories } from "@/lib/live";
 import type { Booking, ProviderService, Work } from "@/lib/data/types";
 import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, jobDate, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId, rate } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
-import { PRO, uid, useActions, useStore, walletSummary } from "@/lib/store";
+import { PRO, uid, useActions, useStore, useSwitchToCustomer, walletSummary } from "@/lib/store";
 
 const AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ajah", "Ikeja", "Yaba", "Surulere"];
 
@@ -866,6 +866,7 @@ export function PProfile() {
   const { ready, p, jobs } = useProviderData();
   const { setProvider, providerSignOut, toast } = useActions();
   const router = useRouter();
+  const toCustomer = useSwitchToCustomer();
   if (!ready) return <MLoading tabs="provider" />;
   const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const done = jobs.filter((b) => b.status === "completed").length;
@@ -905,8 +906,8 @@ export function PProfile() {
           {shownService ? <Row icon="eye" title="See your service as customers do" sub={shownService.title} href={`/services/${LIVE ? shownService.id : "deep-home-cleaning"}`} /> : null}
           <Row icon="chat" title="Contact support" href="/provider/support" />
           <Row icon="file" title="Terms & privacy policy" href="/terms" />
-          {/* Live, a browser is signed in to one account at a time, so there is nothing to switch to. */}
-          {LIVE ? null : <Row icon="home" title="Switch to customer app" href="/" />}
+          {/* Live, a browser is signed in to one account at a time: using the customer account ends this session. */}
+          {LIVE ? <Row icon="home" title="Use a customer account" sub="To book services. Logs you out of the provider app." onClick={toCustomer} /> : <Row icon="home" title="Switch to customer app" href="/" />}
           <Row icon="logout" title="Log out" danger onClick={() => { providerSignOut(); toast("Signed out of the provider app"); router.push("/become-a-provider"); }} />
         </div>
         <section className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }} aria-label="Privacy and security">
@@ -1028,7 +1029,7 @@ export function PJoin() {
         documents: { nin: docData.nin, address: docData.address },
       })
         .then(({ application }) => {
-          saveApplication({ areas, city, documents: docs, status: "submitted", submittedAt: application.submittedAt });
+          saveApplication({ id: application.id, areas, city, documents: docs, status: "submitted", submittedAt: application.submittedAt, note: undefined });
           toast("Application submitted for verification");
           router.push("/provider/verification");
         })
@@ -1191,6 +1192,27 @@ export function PVerification() {
   useEffect(() => {
     if (ready && !state.providerSignedIn && !app) router.replace("/become-a-provider");
   }, [ready, state.providerSignedIn, app, router]);
+  // Live: the decision is made on the admin desk, so ask the server: on opening, every minute, and on coming back to the tab.
+  const waiting = LIVE && ready && !state.providerSignedIn && app?.status === "submitted" ? app.id : undefined;
+  useEffect(() => {
+    if (!waiting) return;
+    let alive = true;
+    const ask = () =>
+      void api<{ application: { status: "submitted" | "approved" | "rejected"; note: string | null; reviewedAt: string | null } }>(null, "GET", `/v1/provider-applications/${waiting}`)
+        .then(({ application: a }) => {
+          if (alive && a.status !== "submitted") saveApplication({ status: a.status, note: a.note ?? undefined, reviewedAt: a.reviewedAt ?? undefined });
+        })
+        .catch(() => undefined);
+    ask();
+    const t = setInterval(ask, 60_000);
+    const seen = () => document.visibilityState === "visible" && ask();
+    document.addEventListener("visibilitychange", seen);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", seen);
+    };
+  }, [waiting, saveApplication]);
   if (!ready || (!state.providerSignedIn && !app)) return <MLoading />;
 
   const status = state.providerSignedIn ? "approved" : app!.status;
@@ -1209,7 +1231,10 @@ export function PVerification() {
       wash
       label="Verification"
       bottom={
-        approved ? (
+        approved && LIVE && !state.providerSignedIn ? (
+          // Live: the account exists now, and opening it takes a log in with the application's email or phone.
+          <Link href="/provider/login" className="btn p l pbtn">Log in to my dashboard</Link>
+        ) : approved ? (
           <button type="button" className="btn p l pbtn" onClick={() => { providerSignIn(); toast(`Welcome to Alihome, ${name.split(" ")[0]}!`); router.push("/provider"); }}>Open my dashboard</button>
         ) : rejected ? (
           <button type="button" className="btn p l pbtn" onClick={() => { saveApplication({ status: "draft" }); router.push("/provider/join?step=2"); }}>Update my application</button>
@@ -1233,7 +1258,7 @@ export function PVerification() {
         <h1 className="h2" style={{ fontSize: 24 }}>{approved ? "You're verified!" : rejected ? "We need a few changes" : "Verification in progress"}</h1>
         <p className="p" style={{ fontSize: 14 }}>
           {approved
-            ? "Your account is approved. One step is left: add photos and details of your service. Customers see you once it's reviewed."
+            ? `Your account is approved. ${LIVE && !state.providerSignedIn ? `Log in with ${app?.email || "your email"} or your phone number. ` : ""}One step is left: add photos and details of your service. Customers see you once it's reviewed.`
             : rejected
               ? app?.note || "Please re-upload a clearer ID and a utility bill from the last 3 months."
               : `Thanks, ${name.split(" ")[0]}! Our team is checking your documents. We'll notify you in the app and by email once you're approved.`}

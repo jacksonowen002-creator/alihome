@@ -453,12 +453,29 @@ export function useRequireProvider() {
   useEffect(() => {
     if (!state.hydrated || state.providerSignedIn) return;
     // After an explicit log out, go to the public provider page instead of the login screen.
-    if (sessionStorage.getItem("alihome:provider-logout")) {
+    const out = sessionStorage.getItem("alihome:provider-logout");
+    if (out) {
       sessionStorage.removeItem("alihome:provider-logout");
-      router.replace("/become-a-provider");
+      // "customer": they asked to use a customer account instead (see useSwitchToCustomer).
+      router.replace(out === "customer" ? "/welcome?as=customer" : "/become-a-provider");
     } else router.replace(`/provider/login?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [state.hydrated, state.providerSignedIn, router, pathname]);
   return state.hydrated && state.providerSignedIn;
+}
+
+/**
+ * Live: a provider who wants to book something needs a customer account. Ends the provider session and opens the
+ * customer log in, which then opens (or creates) the customer account instead of going back to the dashboard.
+ */
+export function useSwitchToCustomer() {
+  const { providerSignOut } = useActions();
+  const router = useRouter();
+  return useCallback(() => {
+    providerSignOut();
+    // On a provider page its guard does the move (it runs after this and would win); elsewhere the push does.
+    sessionStorage.setItem("alihome:provider-logout", "customer");
+    router.push("/welcome?as=customer");
+  }, [providerSignOut, router]);
 }
 
 /** Admin-only screens. */

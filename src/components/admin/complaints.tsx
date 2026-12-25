@@ -66,7 +66,7 @@ export function AdminComplaints() {
   return (
     <>
       <AdminHead title="Complaints, refunds & reviews" sub="Track issues with notes and status, record refunds and moderate reviews." />
-      <div style={{ display: "flex", gap: 16, flex: 1, minHeight: 0 }}>
+      <div className="panes">
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 16 }}>
           <section className="panel shadow" aria-labelledby="cmp-h">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>

@@ -599,3 +599,27 @@ table.tight th, table.tight td { padding-left: 6px; padding-right: 6px; }
 .setup>div{flex:1;min-width:220px}
 .setup b{font:700 15px/22px 'Plus Jakarta Sans';color:#0B1F3A;display:block}
 .setup p{font:400 13px/19px 'Plus Jakarta Sans';color:#3B4A60;margin:2px 0 0}
+
+/* Log in: one phone or email with two accounts, choose which to open */
+.acct{display:flex;gap:14px;align-items:center;width:100%;padding:14px 16px;border:1px solid #E6EBF1;border-radius:16px;background:#fff;text-align:left}
+.acct:hover{border-color:#00A896;background:#F1FBF9}
+.acct:disabled{opacity:.6}
+.acct>span:nth-child(2){flex:1;display:flex;flex-direction:column;gap:2px}
+.acct b{font:700 16px/22px 'Plus Jakarta Sans';color:#0B1F3A}
+
+/* Home banners that slide by themselves: marker buttons (24px targets around the small dots), pause, and the entry of a slide */
+.dots .dot{min-width:24px;height:24px;padding:0 1px;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+.dots .dot i{background:#7C8A9C}
+.dots .dot i.a{background:#00A896}
+.dots .dot:focus-visible,.spause:focus-visible{outline:2px solid #0B1F3A;outline-offset:2px;border-radius:8px}
+.spause{width:24px;height:24px;margin-left:6px;border-radius:50%;border:1px solid #CBD5E1;background:#fff;color:#3B4A60;display:flex;align-items:center;justify-content:center;touch-action:manipulation}
+.spause:hover{background:#F4F7FA}
+@keyframes slide-in{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:no-preference){.slide-in{animation:slide-in .5s cubic-bezier(.2,.7,.2,1) both}}
+
+/* Dashboards: a panel taller or wider than its place scrolls inside itself, so nothing is cut off on a short or narrow window */
+.app-shell .panel{overflow:auto;scrollbar-width:thin}
+/* A row of panels side by side (a list and its detail). It fills the window; each panel scrolls inside itself.
+   In a short window the row keeps a usable height and the page scrolls to it. */
+.panes{display:flex;gap:16px;align-items:stretch;flex:1 1 0;min-height:440px}
+.panes>.panel{min-height:0}

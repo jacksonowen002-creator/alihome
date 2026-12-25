@@ -80,7 +80,7 @@ export function AdminPayments() {
           </div>
         ))}
       </div>
-      <div style={{ display: "flex", gap: 16, flex: 1, minHeight: 0 }}>
+      <div className="panes">
         <section className="panel shadow" style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }} aria-labelledby="pay-h">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h3 id="pay-h">Payments ({PAY_NAME})</h3>

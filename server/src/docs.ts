@@ -38,8 +38,9 @@ const ops: Record<string, Op> = {
     tag: "Sign-in",
     who: "public",
     summary: "Check the code and sign in",
-    notes: "Returns `accessToken` (paste it into **Authorize** above) and sets the refresh cookie. New customers must send `name`.",
-    body: obj({ role, email: str({ format: "email" }), phone: str(), code: str({ pattern: "^\\d{6}$" }), name: str({ minLength: 2, maxLength: 80 }) }, ["code"]),
+    notes:
+      "Returns `accessToken` (paste it into **Authorize** above) and sets the refresh cookie. New customers must send `name`. The site's main log in sends role `customer` with `account: \"any\"`: a phone or email that only has a provider account opens that account (`user.role` says which was opened), and one with both answers 409 `choose_account` without using up the code, to be sent again with `account` set to `provider` or `customer`.",
+    body: obj({ role, email: str({ format: "email" }), phone: str(), code: str({ pattern: "^\\d{6}$" }), name: str({ minLength: 2, maxLength: 80 }), account: str({ enum: ["any", "customer", "provider"] }) }, ["code"]),
   },
   "POST /v1/auth/refresh": { tag: "Sign-in", who: "public", summary: "New access token from the refresh cookie", notes: "Needs header `x-requested-with: alihome`. Customer, provider and admin sessions use separate cookies. Admin sessions end 12 hours after signing in.", query: roleQuery },
   "POST /v1/auth/logout": { tag: "Sign-in", who: "public", summary: "Sign out (ends the session and clears its cookie)", notes: "Needs header `x-requested-with: alihome`.", query: roleQuery },
@@ -224,6 +225,12 @@ const ops: Record<string, Op> = {
   "POST /v1/provider/listings/{slug}/status": { tag: "Provider services", who: "provider", summary: "Pause, resume or delete a service", body: obj({ status: str({ enum: ["live", "paused", "deleted"] }) }, ["status"]) },
 
   // Provider applications and site settings (public)
+  "GET /v1/provider-applications/{id}": {
+    tag: "Admin desk",
+    who: "public",
+    summary: "Whether an application was decided",
+    notes: "For the applicant's own page: `id` is the one returned when they applied. Answers `status` (`submitted`, `approved` or `rejected`), `reviewedAt`, and `note` (what to fix) when rejected.",
+  },
   "POST /v1/provider-applications": {
     tag: "Admin desk",
     who: "public",
@@ -301,7 +308,12 @@ const ops: Record<string, Op> = {
   "GET /v1/admin/flagged-messages": { tag: "Admin desk", who: "admin", summary: "Chat messages that look like phone numbers, emails or bank accounts" },
   "GET /v1/admin/chats": { tag: "Admin desk", who: "admin", summary: "Chat monitoring: conversations with flagged messages nobody has checked, or all", query: { view: str({ enum: ["open", "all"], default: "open" }), q: str({ description: "Search the two names" }) } },
   "GET /v1/admin/chats/{id}": { tag: "Admin desk", who: "admin", summary: "One whole conversation with flag reasons (recorded in the admin log)" },
-  "POST /v1/admin/chats/{id}/review": { tag: "Admin desk", who: "admin", summary: "Close the flags: no problem, or warn one person (they get a notification)", body: obj({ outcome: str({ enum: ["ok", "warned"] }), who: str({ enum: ["customer", "provider"], description: "Needed for warned" }), note: str({ maxLength: 250, description: "Shown to the person" }) }, ["outcome"]) },
+  "GET /v1/admin/chat-warnings": { tag: "Admin desk", who: "admin", summary: "Everyone who was warned about a chat: how many times, the last warning, and flags since", query: { q: str({ description: "Search the name" }) } },
+  "GET /v1/admin/chat-warnings/{id}": { tag: "Admin desk", who: "admin", summary: "One person's warnings: when, which admin, why, and the words they were sent" },
+  "GET /v1/admin/chat-rules": { tag: "Admin desk", who: "admin", summary: "The admin's chat watch words" },
+  "PUT /v1/admin/chat-rules": { tag: "Admin desk", who: "admin", summary: "Replace the chat watch words: a message with one of them is flagged, however it is spelled", body: obj({ words: { type: "array", items: str({ maxLength: 40 }), maxItems: 100 } }, ["words"]) },
+  "POST /v1/admin/chat-rules/recheck": { tag: "Admin desk", who: "admin", summary: "Read the last days of chat again with today's rules and flag what they now catch", body: obj({ days: { type: "integer", minimum: 1, maximum: 90, default: 30 } }) },
+  "POST /v1/admin/chats/{id}/review": { tag: "Admin desk", who: "admin", summary: "Close the flags: no problem, or warn one person (they get a notification, and the warning is counted)", body: obj({ outcome: str({ enum: ["ok", "warned"] }), who: str({ enum: ["customer", "provider"], description: "Needed for warned" }), note: str({ maxLength: 250, description: "Shown to the person" }) }, ["outcome"]) },
   "GET /v1/admin/listings": { tag: "Admin desk", who: "admin", summary: "Services waiting for review, live, paused and rejected" },
   "POST /v1/admin/listings/{id}/decision": { tag: "Admin desk", who: "admin", summary: "Approve a service, or take it down with a reason", body: obj({ approve: { type: "boolean" }, note: str({ maxLength: 300, description: "Needed when rejecting; the provider sees it" }) }, ["approve"]) },
   "GET /v1/admin/tickets": { tag: "Admin desk", who: "admin", summary: "Support inbox" },

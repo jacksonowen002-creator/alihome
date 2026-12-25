@@ -123,7 +123,7 @@ export const messages = pgTable(
     clientId: varchar("client_id", { length: 64 }),
     /** Looks like it shares a phone number or bank account: shown to the admin (off-platform payment policy). */
     flagged: boolean("flagged").notNull().default(false),
-    /** What was found (lib/contact.ts FLAG_REASONS). Empty on messages flagged before reasons were stored. */
+    /** What was found (lib/contact.ts FLAG_REASONS, or "watch:<word>" from the admin's list). Empty on messages flagged before reasons were stored. */
     flagReasons: text("flag_reasons").array().notNull().default(sql`'{}'::text[]`),
     /** An admin looked at it: "ok" (harmless) or "warned" (the sender was told). */
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
@@ -519,6 +519,23 @@ export const providerApplications = pgTable(
     // One application waiting for review per phone number.
     uniqueIndex("applications_one_open_per_phone_uq").on(t.phone).where(sql`status = 'submitted'`),
   ],
+);
+
+/** Every time an admin warned someone about a chat: who, by whom, about which conversation, and why. Never edited. */
+export const userWarnings = pgTable(
+  "user_warnings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    adminId: uuid("admin_id").references(() => users.id, { onDelete: "set null" }),
+    threadId: uuid("thread_id").references(() => threads.id, { onDelete: "set null" }),
+    /** What the flagged messages were about (lib/contact.ts FLAG_REASONS, or "watch:<word>"). */
+    reasons: text("reasons").array().notNull().default(sql`'{}'::text[]`),
+    /** The words the person was sent. */
+    note: varchar("note", { length: 300 }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("user_warnings_user_idx").on(t.userId, t.at)],
 );
 
 /** What admins did, newest first on the desk. Never edited or deleted. */

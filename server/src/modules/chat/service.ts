@@ -1,8 +1,8 @@
-import { and, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import type { DB } from "../../db/client.js";
 import type { Deps } from "../../deps.js";
-import { inspect, SERIOUS, splitPhone, type FlagReason } from "../../lib/contact.js";
-import { messages, threads, users } from "../../db/schema.js";
+import { scan, SERIOUS, splitPhone, type FlagReason } from "../../lib/contact.js";
+import { appSettings, messages, threads, users, userWarnings } from "../../db/schema.js";
 import { badRequest, forbidden, notFound, tooMany } from "../../lib/errors.js";
 import { assertTwoPeople, ownProfile, samePerson } from "../../lib/same-person.js";
 import type { AuthUser } from "../auth/tokens.js";
@@ -29,7 +29,27 @@ export type Exec = DB | Parameters<Parameters<DB["transaction"]>[0]>[0];
 
 export function createChatService(deps: Deps) {
   const { db, kv, realtime, files, push, log } = deps;
-  const REASON_TEXT: Record<FlagReason, string> = { phone: "phone number", email: "email", bank: "bank account", pay_outside: "paying outside Alihome", other_app: "moving to another app", link: "link" };
+  const REASON_TEXT: Record<FlagReason, string> = {
+    phone: "phone number", email: "email", bank: "bank account", pay_outside: "paying outside Alihome", other_app: "moving to another app", link: "link",
+    contact_ask: "asking for contact details", evasion: "words spelled to get past the checks", abuse: "abuse or threats", review_deal: "trading reviews",
+  };
+  const reasonText = (rs: string[]) => rs.map((r) => (r.startsWith("watch:") ? `watch word "${r.slice(6)}"` : (REASON_TEXT[r as FlagReason] ?? r))).join(", ");
+
+  /** The admin's own watch words (Chat monitoring > Watch words). Read on every message, so kept for five minutes. */
+  const RULES = "chat_rules";
+  async function watchWords(): Promise<string[]> {
+    const hit = await kv.get("chat:rules");
+    if (hit) return JSON.parse(hit) as string[];
+    const row = await db.query.appSettings.findFirst({ where: eq(appSettings.key, RULES) });
+    const words = ((row?.value as { words?: string[] } | undefined)?.words ?? []).filter((w) => typeof w === "string");
+    await kv.set("chat:rules", JSON.stringify(words), 300);
+    return words;
+  }
+  /** Why a text is flagged: the built-in reasons, then "watch:<word>" for each of the admin's words in it. */
+  async function flagsOf(text: string): Promise<string[]> {
+    const found = scan(text, await watchWords());
+    return [...found.reasons, ...found.words.map((w) => `watch:${w}`)];
+  }
 
   type Members = { customerId: string; providerId: string };
   /** Who is in a thread. The pair never changes, so it is cached. */
@@ -73,8 +93,8 @@ export function createChatService(deps: Deps) {
   });
 
   /** The reasons to flag a message, including a phone number sent in pieces over the last ten minutes. */
-  async function reasonsFor(senderId: string, threadId: string, text: string): Promise<FlagReason[]> {
-    const found = inspect(text);
+  async function reasonsFor(senderId: string, threadId: string, text: string): Promise<string[]> {
+    const found = await flagsOf(text);
     if (found.length || !/^[\d\s.,+-]{1,14}$/.test(text)) return found;
     const before = await db
       .select({ body: messages.body })
@@ -92,7 +112,7 @@ export function createChatService(deps: Deps) {
   }
 
   /** After a message is saved: a push to the other person's devices, and a note to the admins when it is serious. */
-  async function afterSend(t: Members & { other: string }, senderId: string, side: "customer" | "provider", threadId: string, reasons: FlagReason[]) {
+  async function afterSend(t: Members & { other: string }, senderId: string, side: "customer" | "provider", threadId: string, reasons: string[]) {
     const people = await db.select({ id: users.id, name: users.name }).from(users).where(sql`${users.id} in (${t.customerId}, ${t.providerId})`);
     const name = (id: string) => people.find((p) => p.id === id)?.name ?? "Someone";
     // One buzz per conversation every 30 seconds. The text stays out of it: lock screens are public.
@@ -100,13 +120,20 @@ export function createChatService(deps: Deps) {
       const href = side === "customer" ? `/provider/messages?with=${t.customerId}` : "/messages";
       push.toUsers([{ userId: t.other, message: { title: name(senderId), body: "Sent you a message on Alihome", href, tag: `chat:${threadId}` } }]);
     }
-    const serious = reasons.filter((r) => SERIOUS.includes(r));
-    if (serious.length) await service.onSerious(`${name(t.customerId)} and ${name(t.providerId)}`, serious.map((r) => REASON_TEXT[r]).join(", "), threadId);
+    if (!reasons.length) return;
+    const pair = `${name(t.customerId)} and ${name(t.providerId)}`;
+    const money = reasons.filter((r) => r === "bank" || r === "pay_outside");
+    if (money.length) await service.onSerious(pair, reasonText(money), threadId, "money");
+    if (reasons.includes("evasion")) await service.onSerious(pair, `${name(senderId)} wrote ${reasonText(reasons.filter((r) => r !== "evasion")) || "something"} with the letters spread out or swapped`, threadId, "evasion");
+    if (reasons.includes("abuse")) await service.onSerious(pair, `${name(senderId)}: ${REASON_TEXT.abuse}`, threadId, "abuse");
+    // Someone who was already warned and does it again is worth a look even when the message itself is small.
+    const warned = await db.$count(userWarnings, eq(userWarnings.userId, senderId));
+    if (warned) await service.onSerious(`${name(senderId)} (${side}, warned ${warned} time${warned === 1 ? "" : "s"} before)`, reasonText(reasons), threadId, "repeat");
   }
 
   const service = {
     /** Set at start-up: tells the admins about a chat that looks like money leaving Alihome. */
-    onSerious: (async () => undefined) as (names: string, reasons: string, threadId: string) => Promise<unknown>,
+    onSerious: (async () => undefined) as (names: string, reasons: string, threadId: string, kind: "money" | "evasion" | "abuse" | "repeat") => Promise<unknown>,
     participant,
 
     /**
@@ -124,7 +151,7 @@ export function createChatService(deps: Deps) {
      * Not rate-limited (the booking routes are); text that looks like contact details is still flagged. Call `announce` after commit.
      */
     async insertAs(exec: Exec, t: Members & { id: string }, senderId: string, v: { kind: "text" | "image" | "quote" | "system"; body?: string; attachmentUrl?: string; bookingId?: string }, at = new Date()) {
-      const reasons = v.kind === "text" ? inspect(v.body ?? "") : [];
+      const reasons = v.kind === "text" ? await flagsOf(v.body ?? "") : [];
       const [row] = await exec.insert(messages).values({ threadId: t.id, senderId, kind: v.kind, body: v.body, flagged: reasons.length > 0, flagReasons: reasons, attachmentUrl: v.attachmentUrl, bookingId: v.bookingId, createdAt: at }).returning();
       const side = senderId === t.customerId ? { lastMessageAt: at, customerReadAt: at } : { lastMessageAt: at, providerReadAt: at };
       await exec.update(threads).set(side).where(eq(threads.id, t.id));
@@ -283,11 +310,13 @@ export function createChatService(deps: Deps) {
       const like = o.q ? `%${o.q.replace(/[\\%_]/g, "\\$&")}%` : null;
       const rows = await db.execute<{
         id: string; customer_id: string; provider_id: string; customer: string; provider: string; c_avatar: string | null; p_avatar: string | null; c_status: string; p_status: string;
-        c_flags: number; p_flags: number; last_at: Date | null; last_body: string | null; last_kind: string | null; total: number; open: number; flagged: number; reasons: string[] | null; bookings: number;
+        c_flags: number; p_flags: number; c_warnings: number; p_warnings: number; last_at: Date | null; last_body: string | null; last_kind: string | null; total: number; open: number; flagged: number; reasons: string[] | null; bookings: number;
       }>(sql`
         select t.id, t.customer_id, t.provider_id, c.name as customer, p.name as provider, c.avatar_url as c_avatar, p.avatar_url as p_avatar, c.status as c_status, p.status as p_status,
                (select count(*)::int from messages m where m.sender_id = c.id and m.flagged) as c_flags,
                (select count(*)::int from messages m where m.sender_id = p.id and m.flagged) as p_flags,
+               (select count(*)::int from user_warnings w where w.user_id = c.id) as c_warnings,
+               (select count(*)::int from user_warnings w where w.user_id = p.id) as p_warnings,
                t.last_message_at as last_at, lm.body as last_body, lm.kind as last_kind,
                s.total, s.open, s.flagged, s.reasons,
                (select count(*)::int from bookings b where b.customer_id = c.id and b.provider_id = p.id) as bookings
@@ -305,8 +334,8 @@ export function createChatService(deps: Deps) {
         limit ${o.limit ?? 100}`);
       return rows.rows.map((r) => ({
         id: r.id,
-        customer: { id: r.customer_id, name: r.customer, avatarUrl: r.c_avatar, status: r.c_status, flags: r.c_flags },
-        provider: { id: r.provider_id, name: r.provider, avatarUrl: r.p_avatar, status: r.p_status, flags: r.p_flags },
+        customer: { id: r.customer_id, name: r.customer, avatarUrl: r.c_avatar, status: r.c_status, flags: r.c_flags, warnings: r.c_warnings },
+        provider: { id: r.provider_id, name: r.provider, avatarUrl: r.p_avatar, status: r.p_status, flags: r.p_flags, warnings: r.p_warnings },
         lastAt: r.last_at ? new Date(r.last_at).toISOString() : null,
         last: r.last_kind === "image" ? "Photo" : r.last_kind === "quote" ? "Official quotation" : (r.last_body ?? ""),
         total: r.total,
@@ -318,28 +347,110 @@ export function createChatService(deps: Deps) {
       }));
     },
 
+    /**
+     * Everyone who was ever warned about a chat, most warnings first: how many times, when and what the last one said,
+     * and how many of their messages were flagged again since (`since`). For the admin's "Warned" list.
+     */
+    async warned(q?: string) {
+      const like = q ? `%${q.replace(/[\\%_]/g, "\\$&")}%` : null;
+      const rows = await db.execute<{ id: string; name: string; role: "customer" | "provider"; status: string; avatar_url: string | null; n: number; last_at: Date; last_note: string | null; last_thread: string | null; flags: number; open: number; since: number }>(sql`
+        select u.id, u.name, u.role, u.status, u.avatar_url, w.n, w.last_at, w.last_note, w.last_thread,
+               (select count(*)::int from messages m where m.sender_id = u.id and m.flagged) as flags,
+               (select count(*)::int from messages m where m.sender_id = u.id and m.flagged and m.reviewed_at is null) as open,
+               (select count(*)::int from messages m where m.sender_id = u.id and m.flagged and m.created_at > w.last_at) as since
+        from users u
+        join lateral (
+          select count(*)::int as n, max(x.at) as last_at, (array_agg(x.note order by x.at desc))[1] as last_note,
+                 (array_agg(x.thread_id order by x.at desc) filter (where x.thread_id is not null))[1] as last_thread
+          from user_warnings x where x.user_id = u.id) w on w.n > 0
+        where true ${like ? sql`and u.name ilike ${like}` : sql``}
+        order by w.n desc, w.last_at desc
+        limit 200`);
+      return rows.rows.map((r) => ({ id: r.id, name: r.name, role: r.role, status: r.status, avatarUrl: r.avatar_url, warnings: r.n, lastAt: new Date(r.last_at).toISOString(), lastNote: r.last_note, threadId: r.last_thread, flags: r.flags, open: r.open, since: r.since }));
+    },
+
+    /** One person's warnings, newest first: when, which admin, about what, and the words they were sent. */
+    async warningsOf(userId: string) {
+      const person = await db.query.users.findFirst({ where: eq(users.id, userId), columns: { id: true, name: true, role: true, status: true } });
+      if (!person || person.role === "admin") throw notFound("Account not found");
+      const rows = await db
+        .select({ w: userWarnings, by: users.name })
+        .from(userWarnings)
+        .leftJoin(users, eq(users.id, userWarnings.adminId))
+        .where(eq(userWarnings.userId, userId))
+        .orderBy(desc(userWarnings.at))
+        .limit(100);
+      return { person, warnings: rows.map(({ w, by }) => ({ id: w.id, at: w.at.toISOString(), by: by ?? "Alihome", reasons: w.reasons, note: w.note, threadId: w.threadId })) };
+    },
+
+    /** Writes down a warning. Called by the admin's review inside its transaction. */
+    async recordWarning(exec: Exec, v: { userId: string; adminId: string; threadId: string; reasons: string[]; note?: string }) {
+      await exec.insert(userWarnings).values({ userId: v.userId, adminId: v.adminId, threadId: v.threadId, reasons: v.reasons, note: v.note });
+      return exec.$count(userWarnings, eq(userWarnings.userId, v.userId));
+    },
+
+    watchWords,
+    /** Replaces the admin's watch words (lower case, no doubles, at most 100). */
+    async setWatchWords(adminId: string, words: string[]) {
+      const clean = [...new Set(words.map((w) => w.trim().toLowerCase()).filter((w) => w.length >= 2))].slice(0, 100);
+      await db
+        .insert(appSettings)
+        .values({ key: RULES, value: { words: clean }, updatedBy: adminId })
+        .onConflictDoUpdate({ target: appSettings.key, set: { value: { words: clean }, updatedBy: adminId, updatedAt: new Date() } });
+      await kv.del("chat:rules");
+      return clean;
+    },
+
+    /**
+     * Reads the unflagged text messages of the last `days` days again with today's rules and watch words, and flags
+     * what they now catch. Nobody is alerted: the messages show up under "To check".
+     */
+    async recheck(days: number) {
+      const words = await watchWords();
+      const rows = await db
+        .select({ id: messages.id, body: messages.body })
+        .from(messages)
+        .where(and(eq(messages.kind, "text"), eq(messages.flagged, false), gt(messages.createdAt, new Date(Date.now() - days * 86_400_000))))
+        .orderBy(desc(messages.createdAt))
+        .limit(20_000);
+      let flagged = 0;
+      for (const r of rows) {
+        const found = scan(r.body ?? "", words);
+        const reasons = [...found.reasons, ...found.words.map((w) => `watch:${w}`)];
+        if (!reasons.length) continue;
+        await db.update(messages).set({ flagged: true, flagReasons: reasons }).where(and(eq(messages.id, r.id), eq(messages.flagged, false)));
+        flagged++;
+      }
+      return { checked: rows.length, flagged };
+    },
+
     /** One whole conversation for the admin, oldest first, with why messages were flagged and what was decided. */
     async adminThread(id: string, limit = 500) {
       const t = await db.query.threads.findFirst({ where: eq(threads.id, id) });
       if (!t) throw notFound("Conversation not found");
       const people = await db.select({ id: users.id, name: users.name }).from(users).where(sql`${users.id} in (${t.customerId}, ${t.providerId})`);
       const rows = await db.select().from(messages).where(eq(messages.threadId, id)).orderBy(desc(messages.createdAt)).limit(limit);
+      const warned = await db.select({ userId: userWarnings.userId, n: sql<number>`count(*)::int`, last: sql<Date>`max(${userWarnings.at})` }).from(userWarnings).where(inArray(userWarnings.userId, [t.customerId, t.providerId])).groupBy(userWarnings.userId);
+      const warnings = (uid: string) => {
+        const w = warned.find((x) => x.userId === uid);
+        return { warnings: w?.n ?? 0, lastWarnedAt: w ? new Date(w.last).toISOString() : null };
+      };
       return {
         id: t.id,
-        customer: { id: t.customerId, name: people.find((p) => p.id === t.customerId)?.name ?? "" },
-        provider: { id: t.providerId, name: people.find((p) => p.id === t.providerId)?.name ?? "" },
+        customer: { id: t.customerId, name: people.find((p) => p.id === t.customerId)?.name ?? "", ...warnings(t.customerId) },
+        provider: { id: t.providerId, name: people.find((p) => p.id === t.providerId)?.name ?? "", ...warnings(t.providerId) },
         messages: rows.reverse().map((m) => ({ ...toDTO(m, t), ...(m.flagged ? { flag: { reasons: m.flagReasons.length ? m.flagReasons : ["contact"], outcome: m.reviewOutcome, reviewedAt: m.reviewedAt?.toISOString() ?? null } } : {}) })),
       };
     },
 
-    /** Closes the open flags of a conversation (all, or one person's). Returns how many, and who sent them. */
+    /** Closes the open flags of a conversation (all, or one person's). Returns how many, and what they were about. */
     async reviewFlags(exec: Exec, adminId: string, threadId: string, outcome: "ok" | "warned", senderId?: string) {
       const rows = await exec
         .update(messages)
         .set({ reviewedAt: new Date(), reviewedBy: adminId, reviewOutcome: outcome })
         .where(and(eq(messages.threadId, threadId), eq(messages.flagged, true), isNull(messages.reviewedAt), senderId ? eq(messages.senderId, senderId) : undefined))
-        .returning({ id: messages.id });
-      return rows.length;
+        .returning({ id: messages.id, reasons: messages.flagReasons });
+      return { count: rows.length, reasons: [...new Set(rows.flatMap((r) => r.reasons))] };
     },
   };
   return service;

@@ -9,7 +9,8 @@ import { InboxLink } from "@/components/design/inbox-link";
 import { Photo } from "@/components/design/photo";
 import { useIsMobile } from "@/components/device";
 import { WebPage } from "@/components/site/web-page";
-import { PRO, useActions, useRequireProvider, useStore } from "@/lib/store";
+import { PRO, useActions, useRequireProvider, useStore, useSwitchToCustomer } from "@/lib/store";
+import { LIVE } from "@/lib/mode";
 
 const NAV: { href: string; label: string; icon: IconName; count?: "requests" | "messages" | "notes" }[] = [
   { href: "/provider", label: "Dashboard", icon: "chart" },
@@ -64,7 +65,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
   // Sent here from a customer page (bookings, quote form, checkout): say why, once.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("notice") !== "customer") return;
-    toast("You're signed in as a provider. To book a service as a customer, log out first.");
+    toast("You're signed in as a provider. To book a service, choose \"Use a customer account\" in your account menu.");
     router.replace(pathname);
   }, [pathname, router, toast]);
   const logOut = () => {
@@ -72,6 +73,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
     toast("Signed out of the provider app");
     router.push("/become-a-provider");
   };
+  const toCustomer = useSwitchToCustomer();
   if (mobile) return <>{children}</>;
 
   const db = state.db;
@@ -156,6 +158,13 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
               </Link>
             ))}
             <div className="hr" style={{ margin: "6px 0" }} />
+            {/* Live: the two accounts are separate, and one is open at a time. */}
+            {LIVE ? (
+              <button type="button" className="pnav" onClick={toCustomer}>
+                <Ic n="home" s={18} c="#3B4A60" />
+                Use a customer account
+              </button>
+            ) : null}
             <button type="button" className="pnav" style={{ color: "#D13438" }} onClick={logOut}>
               <Ic n="logout" s={18} c="#D13438" />
               Log out

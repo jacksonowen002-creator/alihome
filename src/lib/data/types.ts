@@ -231,6 +231,8 @@ export type ProviderAccount = {
 
 /** A new provider's application, reviewed by the admin before the profile goes live. */
 export type ProviderApplication = {
+  /** Live: the id the server gave the application, used to ask whether it was decided. */
+  id?: string;
   name: string;
   business: string;
   phone: string;
@@ -284,6 +286,7 @@ export type Withdrawal = {
   account?: { bank: string; number: string; holder: string };
 };
 
+/** A home page banner: a picture with words that slides by itself. Display only (`cta` and `href` are no longer shown). */
 export type Banner = {
   id: ID;
   tag: string;

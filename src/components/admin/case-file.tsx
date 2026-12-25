@@ -7,12 +7,12 @@ import { loadBookingMessages } from "@/lib/api/admin";
 import { useAdminDb } from "@/lib/admin-store";
 import { getProvider } from "@/lib/catalog";
 import { inspect } from "@/lib/contact";
+import { flagLabel, flagSerious } from "@/lib/flag-labels";
 import type { Booking, Complaint, Message } from "@/lib/data/types";
 import { CUSTOMER_STATUS, PAYMENT_STATUS, customerOf, fmtDayTime, naira, threadId } from "@/lib/data/view";
 import { LIVE } from "@/lib/mode";
 import { ASK_TO_CONFIRM, ASK_TO_PAY, OFF_PLATFORM_REASON } from "@/lib/policy";
 
-const MARK: Record<string, string> = { phone: "Phone number", email: "Email", bank: "Bank account", pay_outside: "Paying outside Alihome", other_app: "Another app", link: "Link" };
 const marksOf = (m: Message) => (m.kind === "text" && m.text && m.text !== ASK_TO_PAY && m.text !== ASK_TO_CONFIRM ? inspect(m.text) : []);
 
 /** The conversation between a booking's customer and provider, read-only. Messages that break the rules are marked. */
@@ -56,7 +56,7 @@ export function CaseChat({ b }: { b: Booking }) {
               <span className="small" style={{ fontSize: 11, whiteSpace: "normal" }}><b>{names[m.from]}</b> · {fmtDayTime(m.at)}</span>
               {m.kind === "image" && m.src ? <a href={m.src} target="_blank" rel="noreferrer" className="thumb" aria-label={`Open photo from ${names[m.from]}`} style={{ width: 140, height: 100, borderRadius: 10, backgroundImage: `url(${m.src})` }} /> : null}
               {m.kind === "quote" ? <span style={{ font: "600 13px/18px Plus Jakarta Sans" }}>Official quotation</span> : m.text ? <span style={{ font: "400 13px/18px Plus Jakarta Sans", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{m.text}</span> : null}
-              {marks.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{marks.map((r) => <span key={r} className={`badge ${r === "bank" || r === "pay_outside" ? "b-red" : "b-amber"}`}>{MARK[r]}</span>)}</span> : null}
+              {marks.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>{marks.map((r) => <span key={r} className={`badge ${flagSerious(r) ? "b-red" : "b-amber"}`}>{flagLabel(r)}</span>)}</span> : null}
             </li>
           );
         })}

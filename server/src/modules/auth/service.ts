@@ -166,11 +166,27 @@ export function createAuthService(deps: Deps) {
       else await mail.sendOtp(t.email!, code);
     },
 
-    async verifyOtp(input: Target & { role: Role; code: string; name?: string }, userAgent?: string) {
+    /**
+     * `account` is for the site's main log in (role customer), which people with either kind of account use:
+     * "any" opens the provider account on this phone or email when that is the only one, and asks which to open
+     * (`choose_account`, before the code is used up, so the same code works for the answer) when there are both;
+     * "provider" and "customer" are that answer. Without it only a customer account is opened, as before.
+     * The code proves the phone or email is theirs, which is all the provider log in asks for too, and nothing
+     * about a provider account is told before the code is right.
+     */
+    async verifyOtp(input: Target & { role: Role; code: string; name?: string; account?: "any" | "customer" | "provider" }, userAgent?: string) {
       const { role, code } = input;
       const t: Target = input.phone ? { phone: input.phone } : { email: input.email! };
       const codeId = await matchCode(t, role, code);
       let user = await userFor(t, role);
+      if (role === "customer" && (input.account === "any" || input.account === "provider")) {
+        const provider = await userFor(t, "provider");
+        if (input.account === "provider" && !provider) throw new HttpError(409, "conflict", `There is no provider account with this ${t.phone ? "number" : "email"}.`);
+        // A suspended provider account is never offered next to a customer account; alone, it answers "suspended" below.
+        if (provider && user && input.account === "any" && provider.status !== "suspended")
+          throw new HttpError(409, "choose_account", `This ${t.phone ? "number" : "email"} has a provider account and a customer account. Choose which one to open.`);
+        if (provider && (input.account === "provider" || !user)) user = provider;
+      }
       // Ask for a name before using up the code, so a new customer can retry with it.
       if (!user && !input.name) throw new HttpError(400, "name_required", "Tell us your name to create your account.");
       await useCode(codeId);

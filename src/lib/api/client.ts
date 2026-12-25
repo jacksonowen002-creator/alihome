@@ -177,10 +177,17 @@ export async function requestCode(target: Target, role: Role) {
   await raw("POST", "/v1/auth/otp/request", { ...target, role });
 }
 
-export async function verifyCode(target: Target, role: Role, code: string, name?: string) {
-  const body = (await raw("POST", "/v1/auth/otp/verify", { ...target, role, code, ...(name ? { name } : {}) })) as { accessToken: string; accessTokenExpiresAt: string; user: ApiUser };
-  const s = keep(role, body);
-  emit(role, s.user);
+/**
+ * Checks the code and signs in. `account` is for the main log in, which people with either kind of account use:
+ * "any" opens the provider account when the phone or email only has that one, and fails with `choose_account` when it
+ * has both (ask, then call again with "provider" or "customer" and the same code). The returned `role` says which
+ * account was opened; its session is kept under that role.
+ */
+export async function verifyCode(target: Target, role: Role, code: string, name?: string, account?: "any" | "customer" | "provider") {
+  const body = (await raw("POST", "/v1/auth/otp/verify", { ...target, role, code, ...(name ? { name } : {}), ...(account ? { account } : {}) })) as { accessToken: string; accessTokenExpiresAt: string; user: ApiUser };
+  const opened = account ? body.user.role : role;
+  const s = keep(opened, body);
+  emit(opened, s.user);
   return s.user;
 }
 

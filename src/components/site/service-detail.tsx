@@ -10,7 +10,7 @@ import { Photo } from "@/components/design/photo";
 import { useListingReviews, useOwnProviders, useUnavailableProviders } from "@/lib/live";
 import { getListing, getProvider } from "@/lib/catalog";
 import { rate } from "@/lib/data/view";
-import { useStore } from "@/lib/store";
+import { useStore, useSwitchToCustomer } from "@/lib/store";
 
 const MORE_REVIEWS = [
   { name: "Tolu A.", avatar: "/design/av2.jpg", when: "3 weeks ago", text: "Quote came in within the hour and the price matched what we agreed. Will book again." },
@@ -144,6 +144,7 @@ export function DetailActions({ slug, providerId, first }: { slug: string; provi
   const off = useUnavailableProviders();
   const own = useOwnProviders().has(providerId);
   const { state } = useStore();
+  const toCustomer = useSwitchToCustomer();
   const paused = off.has(providerId) || getListing(slug)?.hidden;
   // One person, two accounts: nobody books or messages their own service.
   if (own)
@@ -157,8 +158,9 @@ export function DetailActions({ slug, providerId, first }: { slug: string; provi
   if (LIVE && state.hydrated && state.providerSignedIn && !state.signedIn)
     return (
       <>
-        <div className="note" role="status"><Ic n="info" s={18} c="#C98A00" /><span>You&apos;re signed in as a provider. This is how customers see a service. To book one yourself, log out and sign in as a customer.</span></div>
+        <div className="note" role="status"><Ic n="info" s={18} c="#C98A00" /><span>You&apos;re signed in as a provider. This is how customers see a service. To book one yourself, use a customer account: it is separate from your provider account.</span></div>
         <Link href="/provider" className="btn o l pbtn">Back to my dashboard</Link>
+        <button type="button" className="btn g" style={{ alignSelf: "center" }} onClick={toCustomer}>Use a customer account</button>
       </>
     );
   return (

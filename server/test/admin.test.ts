@@ -145,8 +145,16 @@ describe("provider applications", () => {
 
   it("rejects with a reason, and the applicant can apply again", async () => {
     const a = (await s.call("POST", "/v1/provider-applications", { body: application() })).body.application;
+    // The applicant's page can ask how it stands, with the id it was given and nothing else.
+    const status = () => s.call("GET", `/v1/provider-applications/${a.id}`);
+    expect((await status()).body.application).toEqual({ status: "submitted", note: null, reviewedAt: null });
+    expect((await s.call("GET", "/v1/provider-applications/7b0d9a52-6d0a-4c57-9d6b-0f6f3f0d2a11")).status).toBe(404);
+    expect((await s.call("GET", "/v1/provider-applications/not-an-id")).status).toBe(400);
     expect((await as("POST", `/v1/admin/applications/${a.id}/decision`, { approve: false })).status).toBe(400);
     expect((await as("POST", `/v1/admin/applications/${a.id}/decision`, { approve: false, note: "The ID photo is blurry." })).status).toBe(200);
+    const after = (await status()).body.application;
+    expect(after).toMatchObject({ status: "rejected", note: "The ID photo is blurry." });
+    expect(Object.keys(after).sort()).toEqual(["note", "reviewedAt", "status"]);
     expect((await s.call("POST", "/v1/provider-applications", { body: application() })).status).toBe(201);
   });
 });

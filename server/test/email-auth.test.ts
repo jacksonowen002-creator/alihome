@@ -192,3 +192,126 @@ describe("code errors say what went wrong", () => {
     expect(s.sms.last("+2349099990000")).toBeUndefined();
   });
 });
+
+describe("the main log in opens the right account", () => {
+  const EMAIL = "cleaner@example.com";
+  /** Asks for a code the way the site's main log in does (role customer) and returns it. */
+  const codeFor = async (email = EMAIL) => {
+    expect((await s.call("POST", "/v1/auth/otp/request", { body: { email } })).status).toBe(202);
+    return s.mail.last(email)!;
+  };
+  const verify = (code: string, extra: Record<string, unknown> = {}, email = EMAIL) => s.call("POST", "/v1/auth/otp/verify", { body: { email, code, ...extra } });
+  const provider = async (email = EMAIL) => {
+    const id = await createProvider();
+    await sql("update users set email = $2, email_verified_at = now() where id = $1", [id, email]);
+    return id;
+  };
+  const customers = async (email = EMAIL) => (await sql("select id from users where email = $1 and role = 'customer'", [email])).length;
+
+  it("a provider's email opens the provider account, with the provider cookie, and makes no customer account", async () => {
+    const id = await provider();
+    const r = await verify(await codeFor(), { account: "any" });
+    expect(r.status).toBe(200);
+    expect(r.body.user).toMatchObject({ id, role: "provider" });
+    expect(r.headers.get("set-cookie")).toMatch(/^ah_rt_p=/);
+    expect(await customers()).toBe(0);
+    // The session is a provider's: it reaches provider data and refreshes with the provider cookie only.
+    expect((await s.call("GET", "/v1/provider/listings", { token: r.body.accessToken })).status).toBe(200);
+    const cookie = r.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await s.call("POST", "/v1/auth/refresh?role=provider", { headers: { ...H, cookie } })).status).toBe(200);
+    expect((await s.call("POST", "/v1/auth/refresh?role=customer", { headers: { ...H, cookie: cookie.replace("ah_rt_p=", "ah_rt=") } })).status).toBe(401);
+  });
+
+  it("without the option nothing changes: the same email is asked for a name and gets a customer account", async () => {
+    await provider();
+    const code = await codeFor();
+    expect((await verify(code)).body.error.code).toBe("name_required");
+    const r = await verify(code, { name: "Cleaner As Customer" });
+    expect(r.body.user.role).toBe("customer");
+    expect(r.headers.get("set-cookie")).toMatch(/^ah_rt=/);
+  });
+
+  it("with both accounts it asks which one, keeps the code for the answer, and opens the one chosen", async () => {
+    const id = await provider();
+    const first = await verify(await codeFor(), { account: "customer", name: "Cleaner As Customer" });
+    expect(first.body.user.role).toBe("customer");
+
+    s.close();
+    s = await startServer();
+    let code = await codeFor();
+    const ask = await verify(code, { account: "any" });
+    expect(ask.status).toBe(409);
+    expect(ask.body.error.code).toBe("choose_account");
+    expect(ask.headers.get("set-cookie")).toBeNull();
+    const asProvider = await verify(code, { account: "provider" });
+    expect(asProvider.body.user).toMatchObject({ id, role: "provider" });
+    // The code is used up now.
+    expect((await verify(code, { account: "customer" })).body.error.code).toBe("code_expired");
+
+    s.close();
+    s = await startServer();
+    code = await codeFor();
+    expect((await verify(code, { account: "any" })).body.error.code).toBe("choose_account");
+    const asCustomer = await verify(code, { account: "customer" });
+    expect(asCustomer.body.user).toMatchObject({ id: first.body.user.id, role: "customer" });
+    expect(asCustomer.headers.get("set-cookie")).toMatch(/^ah_rt=/);
+    expect(await customers()).toBe(1);
+  });
+
+  it("someone with no provider account is a customer as before, and can't ask for a provider account", async () => {
+    const code = await codeFor("ada@example.com");
+    expect((await verify(code, { account: "provider" }, "ada@example.com")).status).toBe(409);
+    expect((await verify(code, { account: "any" }, "ada@example.com")).body.error.code).toBe("name_required");
+    const r = await verify(code, { account: "any", name: "Ada Okafor" }, "ada@example.com");
+    expect(r.body.user).toMatchObject({ role: "customer", name: "Ada Okafor" });
+    expect(await sql("select id from users where email = 'ada@example.com' and role = 'provider'")).toHaveLength(0);
+  });
+
+  it("tells nothing about a provider account without the right code", async () => {
+    await provider();
+    const code = await codeFor();
+    const wrong = code === "000000" ? "111111" : "000000";
+    const a = await verify(wrong, { account: "any" });
+    await codeFor("ada@example.com");
+    const b = await verify(wrong, { account: "any" }, "ada@example.com");
+    expect(a.status).toBe(400);
+    expect(a.body).toEqual(b.body);
+    expect(a.body.error.code).toBe("code_wrong");
+  });
+
+  it("a suspended provider account is not opened, and is not offered next to a customer account", async () => {
+    const id = await provider();
+    await sql("update users set status = 'suspended' where id = $1", [id]);
+    const alone = await verify(await codeFor(), { account: "any" });
+    expect(alone.status).toBe(403);
+    expect(alone.body.error.code).toBe("suspended");
+    expect(await customers()).toBe(0);
+
+    await sql("insert into users (role, email, email_verified_at, name) values ('customer', $1, now(), 'Cleaner As Customer')", [EMAIL]);
+    s.close();
+    s = await startServer();
+    const code = await codeFor();
+    expect((await verify(code, { account: "provider" })).status).toBe(403);
+    s.close();
+    s = await startServer();
+    const r = await verify(await codeFor(), { account: "any" });
+    expect(r.body.user.role).toBe("customer");
+  });
+
+  it("works by phone too, and the option never reaches an admin account", async () => {
+    await createProvider();
+    await s.call("POST", "/v1/auth/otp/request", { body: { phone: "08125560193" } });
+    const r = await s.call("POST", "/v1/auth/otp/verify", { body: { phone: "08125560193", code: s.sms.last("+2348125560193"), account: "any" } });
+    expect(r.body.user.role).toBe("provider");
+
+    await sql("insert into users (role, email, email_verified_at, name) values ('admin', 'boss@example.com', now(), 'Boss')");
+    const code = await codeFor("boss@example.com");
+    expect((await verify(code, { account: "provider" }, "boss@example.com")).status).toBe(409);
+    expect((await verify(code, { account: "any" }, "boss@example.com")).body.error.code).toBe("name_required");
+    // A provider-role or admin-role sign-in ignores the option.
+    await s.call("POST", "/v1/auth/otp/request", { body: { email: "boss@example.com", role: "admin" } });
+    const admin = await s.call("POST", "/v1/auth/otp/verify", { body: { email: "boss@example.com", role: "admin", code: s.mail.last("boss@example.com"), account: "provider" } });
+    expect(admin.body.user.role).toBe("admin");
+    expect(admin.headers.get("set-cookie")).toMatch(/^ah_rt_a=/);
+  });
+});

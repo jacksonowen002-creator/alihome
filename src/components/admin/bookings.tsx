@@ -74,7 +74,7 @@ export function AdminBookings() {
           );
         })}
       </div>
-      <div style={{ display: "flex", gap: 16, flex: 1, minHeight: 0 }}>
+      <div className="panes">
         <section className="panel shadow" style={{ flex: 1, minWidth: 0 }} aria-label="Bookings">
           <table className="tight">
             <thead><tr><th>Booking / quote</th><th>Customer</th><th>Provider</th><th>Service</th><th>Quote</th><th>Status</th></tr></thead>

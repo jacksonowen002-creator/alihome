@@ -81,8 +81,12 @@ Code: `server/` (own `package.json`; excluded from the Next.js build).
 
 **Chat-specific**
 - A message reaches only the two people in the conversation (per-user rooms, membership checked on every
-  event). Messages that look like phone numbers, emails or bank accounts are flagged for the admin
-  (off-platform payment policy), not blocked.
+  event). Messages that break the stay-in-Alihome rules are flagged for the admin, not blocked
+  (`server/src/lib/contact.ts`): phone numbers, emails, links, bank details, cash or paying outside,
+  another app, asking for contact details, abuse, trading reviews, and the admin's own watch words.
+  Text is read without accents, look-alike letters or spread-out spelling ("c-a-sh", "c4sh"), and
+  that spelling is itself a reason. Admins are alerted about money, hidden spelling, abuse, and
+  anyone flagged again after a warning (`user_warnings` counts warnings per person).
 
 ## 3. Rate limits
 

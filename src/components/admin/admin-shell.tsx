@@ -59,15 +59,16 @@ export function adminQueue(db: DB, ov?: AdminOverview | null) {
   const withdrawals = db.admin.withdrawals.filter((w) => w.status === "pending" || w.status === "approved").length + emekaPending.length;
   const complaints = db.complaints.filter((c) => c.status === "open" || c.status === "investigating").length;
   const reviews = db.bookings.filter((b) => b.review?.flagged && !b.review.hidden).length;
-  const items: { icon: IconName; text: string; sub: string; href: string; at: string }[] = [
+  // `n` marks a line that is a count ("3 chat messages to check"): it is announced when the count rises, not when it falls.
+  const items: { icon: IconName; text: string; sub: string; href: string; at: string; n?: number }[] = [
     ...(db.application?.status === "submitted" ? [{ icon: "shield" as IconName, text: `New provider application: ${db.application.name}`, sub: db.application.areas.join(", "), href: "/admin/providers", at: db.application.submittedAt ?? "" }] : []),
     ...db.admin.providers.filter((p) => p.status === "pending").map((p) => ({ icon: "shield" as IconName, text: `${p.name} is waiting for verification`, sub: `${p.areas.join(", ")} · 2 documents`, href: `/admin/providers?review=${encodeURIComponent(p.name)}`, at: p.submittedAt })),
     ...emekaPending.map((t) => ({ icon: "wallet" as IconName, text: `Withdrawal ${naira(-t.amount)} · ${db.provider.name}`, sub: t.title, href: "/admin/payments#withdrawals", at: t.at })),
     ...db.admin.withdrawals.filter((w) => w.status === "pending").map((w) => ({ icon: "wallet" as IconName, text: `Withdrawal ${naira(w.amount)} · ${w.providerName}`, sub: w.bank, href: "/admin/payments#withdrawals", at: w.at })),
     ...db.complaints.filter((c) => c.status === "open").map((c) => ({ icon: "flag" as IconName, text: `Complaint ${c.ref ?? c.id}: ${c.reason}`, sub: c.bookingId, href: `/admin/complaints?id=${c.id}`, at: c.at })),
-    ...(services ? [{ icon: "sparkles" as IconName, text: `${services} service${services > 1 ? "s" : ""} to review`, sub: "Providers are waiting to go live", href: "/admin/services", at: now }] : []),
-    ...(support ? [{ icon: "chat" as IconName, text: `${support} open support message${support > 1 ? "s" : ""}`, sub: "From customers, providers and visitors", href: "/admin/support", at: now }] : []),
-    ...(flagged ? [{ icon: "eye" as IconName, text: `${flagged} chat message${flagged > 1 ? "s" : ""} to check`, sub: "Contact details or paying outside Alihome", href: "/admin/chats", at: now }] : []),
+    ...(services ? [{ icon: "sparkles" as IconName, text: `${services} service${services > 1 ? "s" : ""} to review`, sub: "Providers are waiting to go live", href: "/admin/services", at: now, n: services }] : []),
+    ...(support ? [{ icon: "chat" as IconName, text: `${support} open support message${support > 1 ? "s" : ""}`, sub: "From customers, providers and visitors", href: "/admin/support", at: now, n: support }] : []),
+    ...(flagged ? [{ icon: "eye" as IconName, text: `${flagged} chat message${flagged > 1 ? "s" : ""} to check`, sub: "Contact details, paying outside Alihome, hidden words or abuse", href: "/admin/chats", at: now, n: flagged }] : []),
     ...(ov?.stuck ?? []).map((b) => ({ icon: "alert" as IconName, text: `Job ${b.ref} looks stuck`, sub: b.title, href: `/admin/bookings?id=${b.id}`, at: b.since })),
     ...(ov?.refunds ?? []).map((r) => ({ icon: "alert" as IconName, text: `Refund ${naira(r.amount)} failed`, sub: r.customer, href: "/admin/payments", at: r.at })),
   ].sort((a, b) => b.at.localeCompare(a.at));
@@ -99,13 +100,17 @@ function Bell() {
   const { items } = adminQueue(db, ov);
   const { toast } = useStore();
   // Something new to decide while the desk is open: say it, with the chime.
-  const known = useRef<Set<string> | null>(null);
+  const known = useRef<Map<string, number> | null>(null);
   useEffect(() => armSound(), []);
   useEffect(() => {
     if (LIVE && !ov) return;
+    const id = (n: (typeof items)[number]) => (n.n ? `count ${n.href}` : `${n.href} ${n.text}`);
     const now = items.map((n) => `${n.href} ${n.text}`);
-    const news = known.current ? items.filter((n) => !known.current!.has(`${n.href} ${n.text}`)) : [];
-    known.current = new Set([...(known.current ?? []), ...now]);
+    const news = known.current ? items.filter((n) => (known.current!.get(id(n)) ?? 0) < (n.n ?? 1)) : [];
+    // A count that fell (the admin dealt with some) is remembered at its new value, so the next rise is said again.
+    const next = new Map([...(known.current ?? [])].filter(([k]) => !k.startsWith("count ")));
+    for (const n of items) next.set(id(n), n.n ?? 1);
+    known.current = next;
     if (!news.length) return;
     toast(news.length > 1 ? `${news.length} new things need your attention` : news[0]!.text);
     chime(now.join());

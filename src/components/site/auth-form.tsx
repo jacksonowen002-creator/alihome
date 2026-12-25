@@ -19,11 +19,13 @@ function safeNext(next: string | null, mobile: boolean) {
 
 export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const { state } = useStore();
-  const { signIn, toast } = useActions();
+  const { signIn, providerSignIn, toast } = useActions();
   const W = mobile ? "100%" : 440;
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get("next"), mobile);
+  /** A provider asked for a customer account ("Use a customer account"): open that one, not the dashboard again. */
+  const asCustomer = LIVE && params.get("as") === "customer";
 
   // Live: email first (SMS codes start once the SMS account is ready; the demo numbers work by phone).
   const [mode, setMode] = useState<Mode>(LIVE ? "email" : "phone");
@@ -38,17 +40,31 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
   const [busy, setBusy] = useState(false);
   /** Live: the code was right but there is no account yet, so ask for a name on the code step. */
   const [needName, setNeedName] = useState(false);
+  /** Live: the code was right and this phone or email has a provider account and a customer account: ask which. */
+  const [choose, setChoose] = useState(false);
   const codeRef = useRef<HTMLInputElement>(null);
+  /** This form just opened the provider account and is taking them to the dashboard itself. */
+  const opened = useRef(false);
+  const chooseRef = useRef<HTMLHeadingElement>(null);
+  // The question replaces the code box: move focus to it, so a screen reader reads it and the keyboard continues from there.
+  useEffect(() => {
+    if (choose) chooseRef.current?.focus();
+  }, [choose]);
 
   useEffect(() => {
-    if (!state.hydrated) return;
+    if (!state.hydrated || opened.current) return;
     if (state.signedIn) router.replace(next);
-    else if (LIVE && state.providerSignedIn) {
+    else if (LIVE && state.providerSignedIn && !asCustomer) {
       // Sent here from a customer page: say why it didn't open.
-      if (params.get("next")) toast("You're logged in as a provider. Log out to use a customer account.");
+      if (params.get("next")) toast("You're logged in as a provider. To book as a customer, choose \"Use a customer account\" in your account menu.");
       router.replace("/provider");
     }
-  }, [state.hydrated, state.signedIn, state.providerSignedIn, router, next, params, toast]);
+  }, [state.hydrated, state.signedIn, state.providerSignedIn, asCustomer, router, next, params, toast]);
+
+  // Arrived from "Use a customer account": the note for the provider pages' guard has done its job.
+  useEffect(() => {
+    if (asCustomer) sessionStorage.removeItem("alihome:provider-logout");
+  }, [asCustomer]);
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -91,17 +107,32 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
     }
   }
 
-  /** Live: checks the code. A new account needs a name first. */
-  async function verify() {
+  /**
+   * Live: checks the code. One log in for everyone: a provider's phone or email opens the provider dashboard, a
+   * customer's the customer account, and someone with both is asked which (the same code then works for the answer).
+   * A new account needs a name first.
+   */
+  async function verify(account: "any" | "customer" | "provider" = asCustomer ? "customer" : "any") {
     setBusy(true);
     try {
-      const user = await verifyCode(target(), "customer", code, name.trim() || undefined);
-      finish({ name: user.name });
+      const user = await verifyCode(target(), "customer", code, name.trim() || undefined, account);
+      if (user.role !== "provider") return finish({ name: user.name });
+      forgetCodeSent("customer");
+      opened.current = true;
+      providerSignIn();
+      toast(`Welcome back, ${user.name.split(" ")[0]}`);
+      const back = safePath(params.get("next"), "/provider");
+      router.push(back.startsWith("/provider") ? back : "/provider");
     } catch (e) {
-      if (e instanceof ApiError && e.code === "name_required") {
+      if (e instanceof ApiError && e.code === "choose_account") {
+        setChoose(true);
+        setErrors({});
+      } else if (e instanceof ApiError && e.code === "name_required") {
+        setChoose(false);
         setNeedName(true);
         setErrors({ name: "Welcome! Tell us your name to create your account." });
       } else {
+        setChoose(false);
         // An expired or locked code can't work any more: clear it so the next step is Resend.
         if (e instanceof ApiError && (e.code === "code_expired" || e.code === "code_locked")) setCode("");
         setErrors({ code: e instanceof ApiError ? (e.fields.name ?? e.message) : "Couldn't check the code. Try again." });
@@ -128,6 +159,43 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
     router.push(next);
   }
 
+  if (step === "code" && choose) {
+    const contact = mode === "phone" ? `+234 ${phone}` : email;
+    return (
+      <div style={{ width: W, display: "flex", flexDirection: "column", gap: 22 }}>
+        <div>
+          <h1 className="wh2" style={{ outline: "none", ...(mobile ? { fontSize: 26, lineHeight: "34px" } : { fontSize: 32, lineHeight: "40px" }) }} tabIndex={-1} ref={chooseRef}>Which account?</h1>
+          <p className="p" style={{ marginTop: 8, fontSize: 15 }}>
+            <b style={{ color: "#0B1F3A" }}>{contact}</b> has a provider account and a customer account. They are separate: choose the one to open.
+          </p>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <button type="button" className="acct" disabled={busy} onClick={() => void verify("provider")}>
+            <span className="ibox" aria-hidden="true"><Ic n="briefcase" s={22} c="#00A896" /></span>
+            <span>
+              <b>Provider dashboard</b>
+              <span className="small">Your services, requests, jobs and payouts</span>
+            </span>
+            <Ic n="arrowRight" s={18} c="#6B7A90" />
+          </button>
+          <button type="button" className="acct" disabled={busy} onClick={() => void verify("customer")}>
+            <span className="ibox" aria-hidden="true"><Ic n="home" s={22} c="#00A896" /></span>
+            <span>
+              <b>Customer account</b>
+              <span className="small">Book services and follow your bookings</span>
+            </span>
+            <Ic n="arrowRight" s={18} c="#6B7A90" />
+          </button>
+        </div>
+        <p className="small" role="status" style={{ minHeight: 20 }}>{busy ? "Opening your account…" : ""}</p>
+        <button type="button" className="btn g" style={{ alignSelf: "flex-start", padding: 0, height: 24 }} onClick={() => { forgetCodeSent("customer"); setErrors({}); setCode(""); setChoose(false); setStep("details"); }}>
+          <Ic n="arrowLeft" s={18} c="#00A896" />
+          Use a different email or number
+        </button>
+      </div>
+    );
+  }
+
   if (step === "code") {
     const target = mode === "phone" ? `+234 ${phone}` : email;
     return (
@@ -147,7 +215,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
           finish();
         }}
       >
-        <button type="button" className="btn g" style={{ alignSelf: "flex-start", padding: 0, height: 24 }} onClick={() => { forgetCodeSent("customer"); setErrors({}); setCode(""); setStep("details"); }}>
+        <button type="button" className="btn g" style={{ alignSelf: "flex-start", padding: 0, height: 24 }} onClick={() => { forgetCodeSent("customer"); setErrors({}); setCode(""); setChoose(false); setStep("details"); }}>
           <Ic n="arrowLeft" s={18} c="#00A896" />
           Back
         </button>
@@ -213,14 +281,17 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
         setSeconds(LIVE ? 60 : 30);
         setCode("");
         setNeedName(false);
+        setChoose(false);
         setErrors({});
       }}
     >
       <div>
         <h1 className="wh2" style={mobile ? { fontSize: 26, lineHeight: "34px" } : { fontSize: 32, lineHeight: "40px" }}>
-          {params.get("mode") === "signup" ? "Create your Alihome account" : "Welcome to Alihome"}
+          {asCustomer ? "Use a customer account" : params.get("mode") === "signup" ? "Create your Alihome account" : "Welcome to Alihome"}
         </h1>
-        <p className="p" style={{ marginTop: 8, fontSize: 15 }}>Log in or create an account to request services.</p>
+        <p className="p" style={{ marginTop: 8, fontSize: 15 }}>
+          {asCustomer ? "Log in or create a customer account to book services. It is separate from your provider account." : LIVE ? "Log in or create an account. Providers log in here too: we open the right dashboard." : "Log in or create an account to request services."}
+        </p>
       </div>
       <div className="seg" role="tablist" aria-label="Sign in with">
         {(LIVE ? (["email", "phone"] as const) : (["phone", "email"] as const)).map((m) => (
@@ -329,9 +400,9 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
       </div>
       </>}
       <p className="small" style={{ textAlign: "center", fontSize: 13 }}>
-        Are you a cleaner?{" "}
-        <Link href="/become-a-provider" style={{ color: "#00A896", fontWeight: 700 }}>
-          Join as a provider
+        {asCustomer ? "Changed your mind? " : LIVE ? "Not a provider yet? " : "Are you a cleaner? "}
+        <Link href={asCustomer ? "/provider/login" : "/become-a-provider"} style={{ color: "#00A896", fontWeight: 700 }}>
+          {asCustomer ? "Back to the provider log in" : "Join as a provider"}
         </Link>
       </p>
     </form>
