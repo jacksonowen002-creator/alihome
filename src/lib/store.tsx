@@ -2,7 +2,8 @@
 
 import { ASK_TO_CONFIRM, ASK_TO_PAY, REMIND_EVERY_MS } from "@/lib/policy";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useIsMobile } from "@/components/device";
 import { getListing, getProvider, restoreLiveProviders } from "@/lib/catalog";
 import { hintFor, writeHint } from "@/lib/session-hint";
 import { ME, PRO, createSeed } from "@/lib/data/seed";
@@ -10,7 +11,7 @@ import { onMessageEvent, onTypingEvent, setTypingSocket } from "@/lib/typing";
 import { AUTO_RELEASE_DAYS, canMove, COMMISSION_RATE } from "@/lib/data/rules";
 import type { Address, Audience, Banner, Booking, BookingStatus, Complaint, DB, DisputeDecision, DisputeWant, Message, Notification, ProviderApplication, ProviderService, ProviderStatus, Review } from "@/lib/data/types";
 import { autoReleaseAt, fmtDayTime, naira, threadId } from "@/lib/data/view";
-import { LIVE, accessToken, onSession, refresh, sessionUser, type Role, signOut } from "@/lib/api/client";
+import { ApiError, LIVE, accessToken, canSwitch, onSession, refresh, sessionUser, type Role, signOut, switchAccount } from "@/lib/api/client";
 import type { AdminLive } from "@/lib/api/admin";
 import { createLiveActions } from "@/lib/api/actions";
 import { loadLive, type LiveSlice } from "@/lib/api/sync";
@@ -456,26 +457,78 @@ export function useRequireProvider() {
     const out = sessionStorage.getItem("alihome:provider-logout");
     if (out) {
       sessionStorage.removeItem("alihome:provider-logout");
-      // "customer": they asked to use a customer account instead (see useSwitchToCustomer).
-      router.replace(out === "customer" ? "/welcome?as=customer" : "/become-a-provider");
+      // "customer": they asked to use a customer account and have to log in to it (see useSwitchToCustomer).
+      // "to:<page>": they moved to their customer account without logging in again (see useSwitchAccount).
+      router.replace(out.startsWith("to:") ? out.slice(3) : out === "customer" ? "/welcome?as=customer" : "/become-a-provider");
     } else router.replace(`/provider/login?next=${encodeURIComponent(pathname + window.location.search)}`);
   }, [state.hydrated, state.providerSignedIn, router, pathname]);
   return state.hydrated && state.providerSignedIn;
 }
 
+const onSessionChange = (changed: () => void) => onSession(() => changed());
+/** Just moved to the provider account: its pages open without the "you're signed in as a provider" note. */
+const SWITCHED = "alihome:switched";
+
 /**
- * Live: a provider who wants to book something needs a customer account. Ends the provider session and opens the
- * customer log in, which then opens (or creates) the customer account instead of going back to the dashboard.
+ * Live: move to the person's other account (a customer to their provider account, a provider to their customer
+ * account) without logging in again. `can` says whether this session may: the server needs an account of the other
+ * kind on the phone or email the log in code was sent to, and makes the customer account when a provider has none.
+ * One account stays open in the browser, as before: the one they moved to.
+ */
+export function useSwitchAccount(from: AppRole) {
+  const can = useSyncExternalStore(onSessionChange, () => LIVE && canSwitch(from), () => false);
+  const { state, toast } = useStore();
+  const { signIn, providerSignIn } = useActions();
+  const router = useRouter();
+  const mobile = useIsMobile();
+  const admin = state.adminSignedIn;
+  const [busy, setBusy] = useState(false);
+  const go = useCallback(async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const user = await switchAccount(from);
+      // Written before the next page is asked for, so the server sends the page of the account now open.
+      writeHint(hintFor({ signedIn: user.role === "customer", providerSignedIn: user.role === "provider", adminSignedIn: admin }));
+      if (user.role === "provider") {
+        sessionStorage.setItem(SWITCHED, String(Date.now()));
+        providerSignIn();
+        toast("You're in your provider account");
+        router.push("/provider");
+      } else {
+        // On a provider page its guard does the move (it runs after this and would win); a public page stays open.
+        const home = mobile ? "/" : "/bookings";
+        const leave = window.location.pathname.startsWith("/provider");
+        if (leave) sessionStorage.setItem("alihome:provider-logout", `to:${home}`);
+        signIn({});
+        toast("You're in your customer account");
+        if (leave) router.push(home);
+      }
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't switch accounts. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }, [busy, from, admin, mobile, signIn, providerSignIn, toast, router]);
+  return { can, busy, go };
+}
+
+/**
+ * Live: a provider who wants to book something needs a customer account. Moves straight to it when the session
+ * allows (see useSwitchAccount). Otherwise ends the provider session and opens the customer log in, which then opens
+ * (or creates) the customer account instead of going back to the dashboard.
  */
 export function useSwitchToCustomer() {
   const { providerSignOut } = useActions();
   const router = useRouter();
+  const { can, go } = useSwitchAccount("provider");
   return useCallback(() => {
+    if (can) return void go();
     providerSignOut();
     // On a provider page its guard does the move (it runs after this and would win); elsewhere the push does.
     sessionStorage.setItem("alihome:provider-logout", "customer");
     router.push("/welcome?as=customer");
-  }, [providerSignOut, router]);
+  }, [can, go, providerSignOut, router]);
 }
 
 /** Admin-only screens. */
@@ -497,7 +550,11 @@ export function useRequireUser() {
   useEffect(() => {
     if (!state.hydrated || state.signedIn) return;
     // A provider's browser: the customer pages aren't theirs. The dashboard says why they landed there.
-    if (LIVE && state.providerSignedIn) return void router.replace("/provider?notice=customer");
+    if (LIVE && state.providerSignedIn) {
+      // Moved to the provider account a moment ago (useSwitchAccount): no note needed.
+      const moved = Date.now() - Number(sessionStorage.getItem(SWITCHED)) < 5000;
+      return void router.replace(moved ? "/provider" : "/provider?notice=customer");
+    }
     // Just after an explicit log out, go home instead of asking them to sign in again. (Only for a few seconds: a
     // log out on a public page leaves the mark behind, and a later visit here should still offer the sign-in.)
     const left = Number(sessionStorage.getItem("alihome:customer-logout"));

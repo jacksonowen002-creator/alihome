@@ -14,7 +14,7 @@ import { AVG_JOB, BENEFITS, FAQ, HOW, REQUIREMENTS, STORIES } from "@/lib/provid
 import { ApiError, LIVE, requestCode, verifyCode, type Target } from "@/lib/api/client";
 import { codeSentTo, forgetCodeSent, haveCodeHint, rememberCodeSent, tooSoon } from "@/lib/api/code-step";
 import { safePath } from "@/lib/safe-path";
-import { useActions, useStore } from "@/lib/store";
+import { useActions, useStore, useSwitchAccount } from "@/lib/store";
 
 /** "Become a provider" — mobile PWA version. */
 export function MBecomeProvider() {
@@ -146,6 +146,8 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
   const [seconds, setSeconds] = useState(0);
   const digits = phone.replace(/\D/g, "");
   const target = (): Target => (mode === "phone" ? { phone: `0${digits}` } : { email: email.trim().toLowerCase() });
+  // Live: a logged-in customer who also has a provider account on the same phone or email needs no new code.
+  const toProvider = useSwitchAccount("customer");
 
   useEffect(() => {
     if (seconds <= 0) return;
@@ -231,6 +233,12 @@ export function ProviderLogin({ desktop = false }: { desktop?: boolean }) {
         <h1 className="h2" style={{ fontSize: 26, lineHeight: "34px" }}>{step === "contact" ? "Provider log in" : "Enter your code"}</h1>
         <p className="p" style={{ marginTop: 6 }}>{step === "contact" ? "Manage requests, quotations, jobs and payouts." : `If ${mode === "phone" ? `+234 ${phone}` : email.trim()} has a provider account, a 6-digit code is on its way.`}</p>
       </div>
+      {step === "contact" && toProvider.can ? (
+        <div style={{ padding: 14, borderRadius: 14, background: "#E6F6F4", display: "flex", flexDirection: "column", gap: 10 }}>
+          <span style={{ font: "500 14px/20px Plus Jakarta Sans", color: "#0B1F3A" }}>You&apos;re already logged in to Alihome. Open your provider account without a new code.</span>
+          <button type="button" className="btn p" disabled={toProvider.busy} aria-busy={toProvider.busy} onClick={() => void toProvider.go()}>{toProvider.busy ? "Switching…" : "Continue as provider"}</button>
+        </div>
+      ) : null}
       {step === "contact" ? (
         <div className="seg" role="tablist" aria-label="Log in with">
           {(LIVE ? (["email", "phone"] as const) : (["phone", "email"] as const)).map((m) => (

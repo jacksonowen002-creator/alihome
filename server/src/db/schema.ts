@@ -80,6 +80,12 @@ export const refreshTokens = pgTable(
     rotatedAt: timestamp("rotated_at", { withTimezone: true }),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     userAgent: varchar("user_agent", { length: 200 }),
+    /**
+     * The phone, or `email:<address>`, that the log in code was sent to. Switching to the person's other account
+     * (customer to provider and back) only reaches an account on this same phone or email. Null: signed in before
+     * this was recorded, so switching asks them to log in again.
+     */
+    proved: varchar("proved", { length: 262 }),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("refresh_token_hash_uq").on(t.tokenHash), index("refresh_family_idx").on(t.familyId)],

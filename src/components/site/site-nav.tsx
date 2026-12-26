@@ -11,7 +11,7 @@ import { Ic, type IconName } from "@/components/design/ic";
 import { InboxLink } from "@/components/design/inbox-link";
 import { LocationModal } from "@/components/site/location-modal";
 import { useWho } from "@/components/who";
-import { ME, useActions, useStore } from "@/lib/store";
+import { ME, useActions, useStore, useSwitchAccount } from "@/lib/store";
 
 const LINKS = [
   { href: "/services", label: "Services" },
@@ -71,6 +71,8 @@ function UserMenu({ name, avatar }: { name: string; avatar?: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  // Live: someone who also has a provider account on the phone or email they logged in with.
+  const toProvider = useSwitchAccount("customer");
 
   useEffect(() => {
     if (!open) return;
@@ -111,6 +113,12 @@ function UserMenu({ name, avatar }: { name: string; avatar?: string }) {
             </Link>
           ))}
           <div className="hr" style={{ margin: "6px 0" }} />
+          {toProvider.can ? (
+            <button type="button" role="menuitem" className="pnav" style={{ height: 40 }} disabled={toProvider.busy} onClick={() => void toProvider.go()}>
+              <Ic n="briefcase" s={18} c="#3B4A60" />
+              {toProvider.busy ? "Switching…" : "Switch to provider"}
+            </button>
+          ) : null}
           <button
             type="button"
             role="menuitem"

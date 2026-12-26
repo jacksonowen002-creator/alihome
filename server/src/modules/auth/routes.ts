@@ -84,7 +84,7 @@ export async function authRoutes(app: FastifyInstance, deps: Deps, auth: AuthSer
     const s = await auth.verifyOtp(body.phone ? { ...body, phone: body.phone, email: undefined } : { ...body, email: body.email!, phone: undefined }, req.headers["user-agent"]);
     // The cookie of the account that was opened: the main log in can open a provider account.
     setRefresh(reply, s.user.role, s.refreshToken, s.refreshTokenExpiresAt);
-    return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt });
+    return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt, canSwitch: s.canSwitch });
   });
 
   // `?role=provider` uses the provider app's cookie; the default is the customer's.
@@ -96,11 +96,23 @@ export async function authRoutes(app: FastifyInstance, deps: Deps, auth: AuthSer
     try {
       const s = await auth.refresh(token, r, req.headers["user-agent"]);
       setRefresh(reply, r, s.refreshToken, s.refreshTokenExpiresAt);
-      return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt });
+      return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt, canSwitch: s.canSwitch });
     } catch (e) {
       reply.clearCookie(REFRESH_COOKIE[r], { path: "/v1/auth", domain: config.COOKIE_DOMAIN || undefined });
       throw e;
     }
+  });
+
+  // From the account in `?role=` to the person's other one (customer to provider, or back), without a new code.
+  app.post("/v1/auth/switch", { config: perSession }, async (req, reply) => {
+    requireAppHeader(req);
+    const { role: r } = parse(roleQuery, req.query);
+    const token = req.cookies[REFRESH_COOKIE[r]];
+    if (!token) throw badRequest("No session");
+    const s = await auth.switchAccount(token, r, req.headers["user-agent"]);
+    reply.clearCookie(REFRESH_COOKIE[r], { path: "/v1/auth", domain: config.COOKIE_DOMAIN || undefined });
+    setRefresh(reply, s.user.role, s.refreshToken, s.refreshTokenExpiresAt);
+    return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt, canSwitch: s.canSwitch });
   });
 
   app.post("/v1/auth/logout", async (req, reply) => {

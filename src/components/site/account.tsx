@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Ic, type IconName } from "@/components/design/ic";
 import { useStates } from "@/lib/live";
 import type { Address } from "@/lib/data/types";
-import { uid, useActions, useRequireUser, useStore } from "@/lib/store";
+import { uid, useActions, useRequireUser, useStore, useSwitchAccount } from "@/lib/store";
 
 const NAV: { id: string; label: string; icon: IconName }[] = [
   { id: "personal", label: "Personal info", icon: "user" },
@@ -73,6 +73,7 @@ export function Account() {
   const [section, setSection] = useState("personal");
   const [addrEdit, setAddrEdit] = useState<string | null>(null);
   const [menu, setMenu] = useState<string | null>(null);
+  const toProvider = useSwitchAccount("customer");
 
   const u = user ?? state.db.customers[0];
   const addresses = state.db.addresses;
@@ -96,6 +97,12 @@ export function Account() {
               {n.label}
             </button>
           ))}
+          {toProvider.can ? (
+            <button type="button" className="pnav" disabled={toProvider.busy} onClick={() => void toProvider.go()}>
+              <Ic n="briefcase" s={18} c="#6B7A90" />
+              {toProvider.busy ? "Switching…" : "Switch to provider"}
+            </button>
+          ) : null}
           <button
             type="button"
             className="pnav "

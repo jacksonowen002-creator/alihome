@@ -20,6 +20,7 @@ export type Target = { phone: string; email?: undefined } | { email: string; pho
 const label = (t: Target) => (t.phone ? { phone: maskPhone(t.phone) } : { email: maskEmail(t.email!) });
 /** Codes, throttles and accounts are keyed by this. Emails can't contain ":" in the local-part we accept, phones never do. */
 const keyOf = (t: Target) => (t.phone ? t.phone : `email:${t.email}`);
+const targetOf = (key: string): Target => (key.startsWith("email:") ? { email: key.slice(6) } : { phone: key });
 
 export type PublicUser = { id: string; role: Role; name: string; phone: string | null; email: string | null; avatarUrl: string | null; prefs: { email: boolean; offers: boolean }; available: boolean; days: boolean[]; since: string };
 export const toPublic = (u: typeof users.$inferSelect): PublicUser => ({
@@ -57,13 +58,28 @@ export function createAuthService(deps: Deps) {
     }
   }
 
-  async function issueSession(user: typeof users.$inferSelect, userAgent: string | undefined, familyId: string = randomUUID(), until?: Date) {
+  /**
+   * Whether this session can move to the person's other account without a new code: a customer to their provider
+   * account when the phone or email they logged in with has one, a provider to their customer account (made on the
+   * way when there is none). Only the phone or email the code was sent to counts: another one saved on the account
+   * was never proved by the person using this session.
+   */
+  async function switchable(user: typeof users.$inferSelect, proved: string | null | undefined) {
+    if (!proved || user.role === "admin") return false;
+    const t = targetOf(proved);
+    // Changed their phone or email since logging in: the proof no longer says anything about this account.
+    if (t.phone ? user.phone !== t.phone : user.email !== t.email || !user.emailVerifiedAt) return false;
+    const other = await userFor(t, user.role === "customer" ? "provider" : "customer");
+    return other ? other.status !== "suspended" : user.role === "provider";
+  }
+
+  async function issueSession(user: typeof users.$inferSelect, userAgent: string | undefined, familyId: string = randomUUID(), until?: Date, proved?: string | null) {
     const refresh = opaqueToken();
     // The admin desk keeps short sessions: sign in again ADMIN_SESSION_HOURS after signing in, however active.
     const expiresAt = until ?? new Date(Date.now() + (user.role === "admin" ? config.ADMIN_SESSION_HOURS * 3_600_000 : config.REFRESH_TOKEN_TTL_DAYS * 86_400_000));
-    await db.insert(refreshTokens).values({ userId: user.id, familyId, tokenHash: hashToken(refresh), expiresAt, userAgent: userAgent?.slice(0, 200) });
+    await db.insert(refreshTokens).values({ userId: user.id, familyId, tokenHash: hashToken(refresh), expiresAt, userAgent: userAgent?.slice(0, 200), proved: proved ?? null });
     const access = await tokens.sign({ id: user.id, role: user.role });
-    return { user: toPublic(user), accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: refresh, refreshTokenExpiresAt: expiresAt };
+    return { user: toPublic(user), accessToken: access.token, accessTokenExpiresAt: access.expiresAt, refreshToken: refresh, refreshTokenExpiresAt: expiresAt, canSwitch: await switchable(user, proved) };
   }
 
   const expired = () => new HttpError(400, "code_expired", "This code has expired or a newer one was sent. Tap Resend to get a new code.");
@@ -199,7 +215,38 @@ export function createAuthService(deps: Deps) {
       }
       if (!user) throw expired();
       if (user.status === "suspended") throw new HttpError(403, "suspended", "This account is suspended. Contact Alihome support.");
-      return issueSession(user, userAgent);
+      return issueSession(user, userAgent, undefined, undefined, role === "admin" ? null : keyOf(t));
+    },
+
+    /**
+     * Moves a signed-in customer to their provider account, or a provider to their customer account, without a new
+     * code: the log in already proved the phone or email, and the main log in would have opened either account with
+     * it. Ends the session it came from (one account at a time in a browser). A provider without a customer account
+     * gets one, as the log in would have made it; a customer without a provider account is told so.
+     */
+    async switchAccount(token: string, role: Role, userAgent?: string) {
+      const again = () => new HttpError(409, "login_again", "Please log in again to switch accounts.");
+      const row = await db.query.refreshTokens.findFirst({ where: eq(refreshTokens.tokenHash, hashToken(token)) });
+      if (!row || row.revokedAt || row.expiresAt <= new Date()) throw unauthorized();
+      // Only the session's newest cookie (or the one before it, for the minute a reload may still send it).
+      if (row.rotatedAt && Date.now() - row.rotatedAt.getTime() >= REFRESH_GRACE_MS) throw unauthorized();
+      const user = await db.query.users.findFirst({ where: eq(users.id, row.userId) });
+      if (!user || user.status === "suspended" || user.role !== role || role === "admin") throw unauthorized();
+      if (!row.proved) throw again();
+      const t = targetOf(row.proved);
+      if (t.phone ? user.phone !== t.phone : user.email !== t.email || !user.emailVerifiedAt) throw again();
+      const to: Role = role === "customer" ? "provider" : "customer";
+      let other = await userFor(t, to);
+      if (!other && to === "provider") throw new HttpError(404, "no_provider_account", `There is no provider account with this ${t.phone ? "number" : "email"}.`);
+      if (!other) {
+        const values = t.phone ? { role: to, phone: t.phone, name: user.name } : { role: to, email: t.email!, emailVerifiedAt: new Date(), name: user.name };
+        [other] = await db.insert(users).values(values).onConflictDoNothing().returning();
+        other ??= await userFor(t, to);
+      }
+      if (!other) throw again();
+      if (other.status === "suspended") throw new HttpError(403, "suspended", `Your ${to} account is suspended. Contact Alihome support.`);
+      await db.update(refreshTokens).set({ revokedAt: new Date() }).where(and(eq(refreshTokens.familyId, row.familyId), isNull(refreshTokens.revokedAt)));
+      return issueSession(other, userAgent, undefined, undefined, row.proved);
     },
 
     /**
@@ -221,7 +268,7 @@ export function createAuthService(deps: Deps) {
       if (!user || user.status === "suspended" || user.role !== role) throw unauthorized();
       // The first use sets the time; a repeat within the minute keeps it, so the minute can't be stretched.
       await db.update(refreshTokens).set({ rotatedAt: new Date() }).where(and(eq(refreshTokens.id, row.id), isNull(refreshTokens.rotatedAt)));
-      return issueSession(user, userAgent, row.familyId, user.role === "admin" ? row.expiresAt : undefined);
+      return issueSession(user, userAgent, row.familyId, user.role === "admin" ? row.expiresAt : undefined, row.proved);
     },
 
     async logout(token: string | undefined) {

@@ -315,3 +315,148 @@ describe("the main log in opens the right account", () => {
     expect(admin.headers.get("set-cookie")).toMatch(/^ah_rt_a=/);
   });
 });
+
+describe("switching between a person's customer and provider accounts", () => {
+  const EMAIL = "cleaner@example.com";
+  const PHONE = "+2348125560193";
+  /** The cookie the answer sets (not the one it clears). */
+  const cookieOf = (r: { headers: Headers }, name: string) => r.headers.getSetCookie().map((c) => c.split(";")[0]!).find((c) => c.startsWith(`${name}=`) && c.length > name.length + 1) ?? null;
+  const cleared = (r: { headers: Headers }, name: string) => r.headers.getSetCookie().some((c) => c.startsWith(`${name}=;`));
+  const byEmail = async (extra: Record<string, unknown>, email = EMAIL) => {
+    expect((await s.call("POST", "/v1/auth/otp/request", { body: { email } })).status).toBe(202);
+    return s.call("POST", "/v1/auth/otp/verify", { body: { email, code: s.mail.last(email)!, ...extra } });
+  };
+  const byPhone = async (extra: Record<string, unknown>, phone = "08125560193") => {
+    expect((await s.call("POST", "/v1/auth/otp/request", { body: { phone } })).status).toBe(202);
+    return s.call("POST", "/v1/auth/otp/verify", { body: { phone, code: s.sms.last(`+234${phone.slice(1)}`), ...extra } });
+  };
+  const switchFrom = (role: "customer" | "provider" | "admin", cookie: string, headers: Record<string, string> = H) => s.call("POST", `/v1/auth/switch?role=${role}`, { headers: { ...headers, cookie } });
+  const count = async (role: string) => (await sql("select count(*)::int as n from users where role = $1", [role]))[0].n as number;
+
+  it("a customer with a provider account on the same email moves to it and back without a new code", async () => {
+    const id = await createProvider();
+    await sql("update users set email = $2, email_verified_at = now() where id = $1", [id, EMAIL]);
+    const c = await byEmail({ account: "customer", name: "Cleaner As Customer" });
+    expect(c.body.user.role).toBe("customer");
+    expect(c.body.canSwitch).toBe(true);
+    const cCookie = cookieOf(c, "ah_rt")!;
+    const codes = s.mail.sent.length;
+
+    const p = await switchFrom("customer", cCookie);
+    expect(p.status).toBe(200);
+    expect(p.body.user).toMatchObject({ id, role: "provider" });
+    expect(p.body.canSwitch).toBe(true);
+    expect(cleared(p, "ah_rt")).toBe(true);
+    const pCookie = cookieOf(p, "ah_rt_p")!;
+    expect(pCookie).toBeTruthy();
+    // The provider session is real, and the customer one it came from is over.
+    expect((await s.call("GET", "/v1/provider/listings", { token: p.body.accessToken })).status).toBe(200);
+    expect((await s.call("POST", "/v1/auth/refresh", { headers: { ...H, cookie: cCookie } })).status).toBe(401);
+
+    // After a refresh the new session still knows how the person logged in.
+    const r = await s.call("POST", "/v1/auth/refresh?role=provider", { headers: { ...H, cookie: pCookie } });
+    expect(r.body.canSwitch).toBe(true);
+    const back = await switchFrom("provider", cookieOf(r, "ah_rt_p")!);
+    expect(back.body.user).toMatchObject({ id: c.body.user.id, role: "customer" });
+    expect(cleared(back, "ah_rt_p")).toBe(true);
+    expect(cookieOf(back, "ah_rt")).toBeTruthy();
+    expect(await count("customer")).toBe(1);
+    expect(await count("provider")).toBe(1);
+    expect(s.mail.sent.length).toBe(codes);
+  });
+
+  it("a customer with no provider account is told so and stays signed in", async () => {
+    const c = await byEmail({ account: "any", name: "Ada Okafor" }, "ada@example.com");
+    expect(c.body.canSwitch).toBe(false);
+    const cookie = cookieOf(c, "ah_rt")!;
+    const r = await switchFrom("customer", cookie);
+    expect(r.status).toBe(404);
+    expect(r.body.error.code).toBe("no_provider_account");
+    expect(r.headers.getSetCookie()).toHaveLength(0);
+    expect((await s.call("POST", "/v1/auth/refresh", { headers: { ...H, cookie } })).status).toBe(200);
+    expect(await count("provider")).toBe(0);
+  });
+
+  it("a provider without a customer account gets one with their name and the phone they logged in with", async () => {
+    const id = await createProvider();
+    const p = await byPhone({ account: "any" });
+    expect(p.body.user).toMatchObject({ id, role: "provider" });
+    expect(p.body.canSwitch).toBe(true);
+    const c = await switchFrom("provider", cookieOf(p, "ah_rt_p")!);
+    expect(c.status).toBe(200);
+    expect(c.body.user).toMatchObject({ role: "customer", name: "Emeka Nwosu", phone: PHONE });
+    expect(await count("customer")).toBe(1);
+    // And it is the account the same phone opens at the log in.
+    s.close();
+    s = await startServer();
+    const again = await byPhone({ account: "customer" });
+    expect(again.body.user.id).toBe(c.body.user.id);
+  });
+
+  it("only reaches an account on the phone or email the code was sent to, never one that merely shares another detail", async () => {
+    // A provider whose row carries someone else's email (typed on the application, never proved by them).
+    const id = await createProvider();
+    await sql("update users set email = 'victim@example.com', email_verified_at = now() where id = $1", [id]);
+    const victim = await byEmail({ account: "customer", name: "The Victim" }, "victim@example.com");
+    const p = await byPhone({ account: "any" });
+    expect(p.body.user.id).toBe(id);
+    const c = await switchFrom("provider", cookieOf(p, "ah_rt_p")!);
+    expect(c.status).toBe(200);
+    expect(c.body.user.id).not.toBe(victim.body.user.id);
+    expect(c.body.user).toMatchObject({ role: "customer", phone: PHONE, email: null });
+
+    // The other way round: a customer whose row has an unproved email can't reach the provider account that uses it.
+    s.close();
+    s = await startServer();
+    await resetDb();
+    const other = await createProvider("+2348090000001", "Someone Else");
+    await sql("update users set email = 'pro@example.com', email_verified_at = now() where id = $1", [other]);
+    const ada = await byPhone({ name: "Ada Okafor" }, "08034127790");
+    await sql("update users set email = 'pro@example.com' where id = $1", [ada.body.user.id]);
+    const r = await switchFrom("customer", cookieOf(ada, "ah_rt")!);
+    expect(r.status).toBe(404);
+  });
+
+  it("does not open a suspended account, and leaves the current session alone", async () => {
+    const id = await createProvider();
+    await sql("update users set email = $2, email_verified_at = now() where id = $1", [id, EMAIL]);
+    const c = await byEmail({ account: "customer", name: "Cleaner As Customer" });
+    await sql("update users set status = 'suspended' where id = $1", [id]);
+    const cookie = cookieOf(c, "ah_rt")!;
+    const r = await switchFrom("customer", cookie);
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe("suspended");
+    const still = await s.call("POST", "/v1/auth/refresh", { headers: { ...H, cookie } });
+    expect(still.status).toBe(200);
+    expect(still.body.canSwitch).toBe(false);
+  });
+
+  it("asks for a new log in when it can't tell how the person logged in, and refuses everyone else", async () => {
+    const id = await createProvider();
+    await sql("update users set email = $2, email_verified_at = now() where id = $1", [id, EMAIL]);
+    const c = await byEmail({ account: "customer", name: "Cleaner As Customer" });
+    const cookie = cookieOf(c, "ah_rt")!;
+    // No app header (a form on another site), no cookie, the wrong role's cookie name.
+    expect((await switchFrom("customer", cookie, {})).status).toBe(403);
+    expect((await s.call("POST", "/v1/auth/switch", { headers: H })).status).toBe(400);
+    expect((await switchFrom("provider", cookie.replace("ah_rt=", "ah_rt_p="))).status).toBe(401);
+    // A session from before the log in detail was recorded.
+    await sql("update refresh_tokens set proved = null");
+    const old = await switchFrom("customer", cookie);
+    expect(old.status).toBe(409);
+    expect(old.body.error.code).toBe("login_again");
+    // The email on the account changed after logging in: the proof is about another address.
+    await sql("update refresh_tokens set proved = 'email:before@example.com'");
+    expect((await switchFrom("customer", cookie)).body.error.code).toBe("login_again");
+    expect((await s.call("POST", "/v1/auth/refresh", { headers: { ...H, cookie } })).body.canSwitch).toBe(false);
+  });
+
+  it("is not for the admin desk", async () => {
+    await sql("insert into users (role, email, email_verified_at, name) values ('admin', 'boss@example.com', now(), 'Boss'), ('provider', 'boss@example.com', now(), 'Boss Pro')");
+    await s.call("POST", "/v1/auth/otp/request", { body: { email: "boss@example.com", role: "admin" } });
+    const a = await s.call("POST", "/v1/auth/otp/verify", { body: { email: "boss@example.com", role: "admin", code: s.mail.last("boss@example.com")! } });
+    expect(a.status).toBe(200);
+    expect(a.body.canSwitch).toBe(false);
+    expect((await switchFrom("admin", cookieOf(a, "ah_rt_a")!)).status).toBe(401);
+  });
+});

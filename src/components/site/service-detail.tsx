@@ -160,7 +160,7 @@ export function DetailActions({ slug, providerId, first }: { slug: string; provi
       <>
         <div className="note" role="status"><Ic n="info" s={18} c="#C98A00" /><span>You&apos;re signed in as a provider. This is how customers see a service. To book one yourself, use a customer account: it is separate from your provider account.</span></div>
         <Link href="/provider" className="btn o l pbtn">Back to my dashboard</Link>
-        <button type="button" className="btn g" style={{ alignSelf: "center" }} onClick={toCustomer}>Use a customer account</button>
+        <button type="button" className="btn g" style={{ alignSelf: "center" }} onClick={toCustomer}>Switch to customer</button>
       </>
     );
   return (

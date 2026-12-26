@@ -56,7 +56,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
     if (state.signedIn) router.replace(next);
     else if (LIVE && state.providerSignedIn && !asCustomer) {
       // Sent here from a customer page: say why it didn't open.
-      if (params.get("next")) toast("You're logged in as a provider. To book as a customer, choose \"Use a customer account\" in your account menu.");
+      if (params.get("next")) toast("You're logged in as a provider. To book as a customer, choose \"Switch to customer\" in your account menu.");
       router.replace("/provider");
     }
   }, [state.hydrated, state.signedIn, state.providerSignedIn, asCustomer, router, next, params, toast]);

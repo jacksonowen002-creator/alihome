@@ -25,7 +25,8 @@ export class ApiError extends Error {
   }
 }
 
-type Session = { token: string; expiresAt: number; user: ApiUser };
+type Session = { token: string; expiresAt: number; user: ApiUser; canSwitch: boolean };
+type SessionBody = { accessToken: string; accessTokenExpiresAt: string; user: ApiUser; canSwitch?: boolean };
 const sessions: Partial<Record<Role, Session>> = {};
 const refreshing: Partial<Record<Role, Promise<Session | null>>> = {};
 const listeners = new Set<(role: Role, user: ApiUser | null) => void>();
@@ -49,8 +50,8 @@ export function dropSession(role: Role) {
   emit(role, null);
 }
 
-function keep(role: Role, body: { accessToken: string; accessTokenExpiresAt: string; user: ApiUser }) {
-  sessions[role] = { token: body.accessToken, expiresAt: new Date(body.accessTokenExpiresAt).getTime(), user: body.user };
+function keep(role: Role, body: SessionBody) {
+  sessions[role] = { token: body.accessToken, expiresAt: new Date(body.accessTokenExpiresAt).getTime(), user: body.user, canSwitch: body.canSwitch === true };
   return sessions[role]!;
 }
 
@@ -94,7 +95,7 @@ async function raw(method: string, path: string, body?: unknown, token?: string)
 export function refresh(role: Role): Promise<Session | null> {
   refreshing[role] ??= (async () => {
     try {
-      const body = (await raw("POST", `/v1/auth/refresh?role=${role}`)) as { accessToken: string; accessTokenExpiresAt: string; user: ApiUser };
+      const body = (await raw("POST", `/v1/auth/refresh?role=${role}`)) as SessionBody;
       const s = keep(role, body);
       emit(role, s.user);
       return s;
@@ -184,10 +185,31 @@ export async function requestCode(target: Target, role: Role) {
  * account was opened; its session is kept under that role.
  */
 export async function verifyCode(target: Target, role: Role, code: string, name?: string, account?: "any" | "customer" | "provider") {
-  const body = (await raw("POST", "/v1/auth/otp/verify", { ...target, role, code, ...(name ? { name } : {}), ...(account ? { account } : {}) })) as { accessToken: string; accessTokenExpiresAt: string; user: ApiUser };
+  const body = (await raw("POST", "/v1/auth/otp/verify", { ...target, role, code, ...(name ? { name } : {}), ...(account ? { account } : {}) })) as SessionBody;
   const opened = account ? body.user.role : role;
   const s = keep(opened, body);
   emit(opened, s.user);
+  return s.user;
+}
+
+/**
+ * Whether this session can move to the person's other account (customer to provider, or back) without logging in
+ * again. The server decides: it needs an account of the other kind on the phone or email the code was sent to (a
+ * provider gets a customer account made on the way).
+ */
+export const canSwitch = (role: Role) => sessions[role]?.canSwitch ?? false;
+
+/**
+ * Moves from one account to the person's other one. The server ends the session it came from and starts the other;
+ * the caller then updates the screens (see `useSwitchAccount`), which also tells listeners the old session is over.
+ */
+export async function switchAccount(from: "customer" | "provider") {
+  // While the session still works: this device stops getting the old account's push notifications.
+  await import("@/lib/push").then((m) => m.dropPush(from)).catch(() => undefined);
+  const body = (await raw("POST", `/v1/auth/switch?role=${from}`)) as SessionBody;
+  delete sessions[from];
+  const s = keep(body.user.role, body);
+  emit(body.user.role, s.user);
   return s.user;
 }
 

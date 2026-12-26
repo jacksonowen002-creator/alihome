@@ -29,7 +29,7 @@ import { FirstAddress } from "@/components/site/first-address";
 import { LIVE } from "@/lib/api/client";
 import { useAcceptQuote } from "@/components/site/accept-quote";
 import { usePaymentReturn } from "@/lib/api/payment-return";
-import { ME, uid, useActions, useRequireUser, useStore } from "@/lib/store";
+import { ME, uid, useActions, useRequireUser, useStore, useSwitchAccount } from "@/lib/store";
 
 /** Shared guard: wait for storage, require sign-in, then render. */
 function useCustomer() {
@@ -1049,6 +1049,7 @@ export function MProfile() {
   const [addr, setAddr] = useState<null | { id?: string; label: string; line: string; area: string }>(params.get("add") ? { label: "", line: "", area: "Lekki" } : null);
   const [list, setList] = useState(false);
   const PROFILE_AREAS = useAreas();
+  const toProvider = useSwitchAccount("customer");
   if (!ready || !me) return <MLoading tabs="customer" />;
   const mine = db.bookings.filter((b) => b.customerId === ME);
   const reviewsCount = mine.filter((b) => b.review).length;
@@ -1114,7 +1115,11 @@ export function MProfile() {
           <Row icon="chat" title="Contact support" href="/support" />
           <Row icon="lock" title="Privacy & security" sub="Sign out everywhere, delete account" onClick={() => setSafety(true)} />
           <Row icon="file" title="Terms & privacy policy" href="/terms" />
-          <Row icon="briefcase" title="Become a provider" sub="Earn with Alihome · provider log in" href="/become-a-provider" />
+          {toProvider.can ? (
+            <Row icon="briefcase" title={toProvider.busy ? "Switching…" : "Switch to provider"} sub="Open your provider account. No new code needed." onClick={() => void toProvider.go()} />
+          ) : (
+            <Row icon="briefcase" title="Become a provider" sub="Earn with Alihome · provider log in" href="/become-a-provider" />
+          )}
           {LIVE ? null : <Row icon="refresh" title="Reset demo data" sub="Restore the sample bookings and chats" onClick={() => { resetDemo(); toast("Demo data restored"); }} />}
           <Row icon="logout" title="Log out" danger onClick={() => { signOut(); toast("You are signed out"); router.push("/"); }} />
         </div>

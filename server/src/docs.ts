@@ -43,6 +43,14 @@ const ops: Record<string, Op> = {
     body: obj({ role, email: str({ format: "email" }), phone: str(), code: str({ pattern: "^\\d{6}$" }), name: str({ minLength: 2, maxLength: 80 }), account: str({ enum: ["any", "customer", "provider"] }) }, ["code"]),
   },
   "POST /v1/auth/refresh": { tag: "Sign-in", who: "public", summary: "New access token from the refresh cookie", notes: "Needs header `x-requested-with: alihome`. Customer, provider and admin sessions use separate cookies. Admin sessions end 12 hours after signing in.", query: roleQuery },
+  "POST /v1/auth/switch": {
+    tag: "Sign-in",
+    who: "public",
+    summary: "Move to the person's other account (customer to provider, or back) without a new code",
+    notes:
+      "Needs header `x-requested-with: alihome` and the refresh cookie of the account in `role`. Opens the account of the other kind on the phone or email the log in code was sent to, ends the session it came from, clears its cookie and sets the other one. A provider without a customer account gets one; a customer without a provider account gets 404 `no_provider_account`. 409 `login_again` when the session can't say how the person logged in. Sign-in, refresh and this route answer `canSwitch`: whether the move would work.",
+    query: roleQuery,
+  },
   "POST /v1/auth/logout": { tag: "Sign-in", who: "public", summary: "Sign out (ends the session and clears its cookie)", notes: "Needs header `x-requested-with: alihome`.", query: roleQuery },
   "GET /v1/me": { tag: "Sign-in", who: "customer|provider", summary: "The signed-in account" },
 

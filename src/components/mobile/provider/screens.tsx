@@ -907,7 +907,7 @@ export function PProfile() {
           <Row icon="chat" title="Contact support" href="/provider/support" />
           <Row icon="file" title="Terms & privacy policy" href="/terms" />
           {/* Live, a browser is signed in to one account at a time: using the customer account ends this session. */}
-          {LIVE ? <Row icon="home" title="Use a customer account" sub="To book services. Logs you out of the provider app." onClick={toCustomer} /> : <Row icon="home" title="Switch to customer app" href="/" />}
+          {LIVE ? <Row icon="home" title="Switch to customer" sub="To book services. Your provider account stays as it is." onClick={toCustomer} /> : <Row icon="home" title="Switch to customer app" href="/" />}
           <Row icon="logout" title="Log out" danger onClick={() => { providerSignOut(); toast("Signed out of the provider app"); router.push("/become-a-provider"); }} />
         </div>
         <section className="m-card" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 10 }} aria-label="Privacy and security">

@@ -65,7 +65,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
   // Sent here from a customer page (bookings, quote form, checkout): say why, once.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("notice") !== "customer") return;
-    toast("You're signed in as a provider. To book a service, choose \"Use a customer account\" in your account menu.");
+    toast("You're signed in as a provider. To book a service, choose \"Switch to customer\" in your account menu.");
     router.replace(pathname);
   }, [pathname, router, toast]);
   const logOut = () => {
@@ -162,7 +162,7 @@ export function ProviderShell({ children }: { children: React.ReactNode }) {
             {LIVE ? (
               <button type="button" className="pnav" onClick={toCustomer}>
                 <Ic n="home" s={18} c="#3B4A60" />
-                Use a customer account
+                Switch to customer
               </button>
             ) : null}
             <button type="button" className="pnav" style={{ color: "#D13438" }} onClick={logOut}>
