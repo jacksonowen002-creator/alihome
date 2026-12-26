@@ -352,7 +352,7 @@ export function AuthForm({ mobile = false }: { mobile?: boolean }) {
           <p id="contact-help" className="err-text">{errors.contact}</p>
         ) : (
           <p id="contact-help" className="small" style={{ marginTop: 8 }}>
-            {mode === "phone" ? (LIVE ? "SMS codes start soon. For now please use Email (demo numbers still work here)." : "We'll send a 6-digit code by SMS to verify your number.") : "We'll email you a 6-digit code to verify your address."}
+            {mode === "phone" ? (LIVE ? "SMS codes start soon. For now please use Email." : "We'll send a 6-digit code by SMS to verify your number.") : "We'll email you a 6-digit code to verify your address."}
           </p>
         )}
       </div>

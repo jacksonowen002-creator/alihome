@@ -86,6 +86,8 @@ export function createAuthService(deps: Deps) {
 
   /** Says so when the server can't send to this target yet, instead of a code that never arrives. */
   function assertCanSend(t: Target) {
+    // Launched without an SMS account: codes go by email only, in production too.
+    if (t.phone && config.SMS_PROVIDER === "off") throw new HttpError(503, "sms_unavailable", "Codes by SMS aren't switched on yet. Please use your email.");
     if (config.APP_ENV !== "staging") return;
     if (t.phone && config.SMS_PROVIDER === "console") throw new HttpError(503, "sms_unavailable", "Codes by SMS aren't switched on yet. Please use your email.");
     if (t.email && config.MAIL_PROVIDER === "console") throw new HttpError(503, "email_unavailable", "Codes by email are being set up. Please try again later.");

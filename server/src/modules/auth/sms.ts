@@ -38,6 +38,14 @@ export class TermiiSms implements SmsSender {
   }
 }
 
+/** No SMS account: nothing is ever sent. Asking for a code by phone is refused before it gets here. */
+export class NoSms implements SmsSender {
+  async sendOtp(): Promise<void> {
+    throw new Error("SMS is switched off (SMS_PROVIDER=off)");
+  }
+}
+
 export function createSms(config: Config, log: FastifyBaseLogger): SmsSender {
+  if (config.SMS_PROVIDER === "off") return new NoSms();
   return config.SMS_PROVIDER === "termii" ? new TermiiSms(config) : new ConsoleSms(log);
 }

@@ -126,6 +126,22 @@ describe("staging without SMS or email accounts", () => {
   });
 });
 
+describe("launched with email codes only (no SMS account)", () => {
+  it("tells a phone number to use email, sends nothing, and email sign-in works as usual", async () => {
+    s.close();
+    s = await startServer({ SMS_PROVIDER: "off" });
+    const sms = await s.call("POST", "/v1/auth/otp/request", { body: { phone: "09031112233" } });
+    expect(sms.status).toBe(503);
+    expect(sms.body.error).toMatchObject({ code: "sms_unavailable", message: "Codes by SMS aren't switched on yet. Please use your email." });
+    expect((await sql("select count(*)::int as n from otp_codes"))[0].n).toBe(0);
+    // The same for a provider's phone: nothing about the account is told, and no code is stored.
+    await createProvider();
+    expect((await s.call("POST", "/v1/auth/otp/request", { body: { phone: "08125560193", role: "provider" } })).status).toBe(503);
+    const ok = await s.signInEmail("ada@example.com", "Ada Okafor");
+    expect(ok.user).toMatchObject({ role: "customer", email: "ada@example.com" });
+  });
+});
+
 describe("sign-in limits behind a shared proxy", () => {
   it("counts session refreshes per session, so one busy visitor can't sign others out", async () => {
     const ada = await s.signInEmail("ada@example.com", "Ada Okafor");

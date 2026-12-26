@@ -251,6 +251,15 @@ describe("Flutterwave settings", () => {
     expect(() => loadConfig({ ...base, APP_ENV: "staging", FLUTTERWAVE_SECRET_KEY: FLW_KEY })).not.toThrow();
     expect(() => loadConfig({ ...real, FLUTTERWAVE_SECRET_KEY: FLW_KEY })).toThrow(/test Flutterwave key/);
     expect(() => loadConfig({ ...real, FLUTTERWAVE_SECRET_KEY: live })).not.toThrow();
+    // The shape Flutterwave gives live keys: two parts with a hyphen between them.
+    const live2 = "FLWSECK-" + "0123456789abcdef".repeat(2) + "-" + "1a2b3c4d5e6fvt" + "-X";
+    expect(() => loadConfig({ ...real, FLUTTERWAVE_SECRET_KEY: live2 })).not.toThrow();
+    expect(() => loadConfig({ ...base, APP_ENV: "staging", FLUTTERWAVE_SECRET_KEY: live2 })).toThrow(/live Flutterwave key/);
+    expect(() => loadConfig({ ...real, FLUTTERWAVE_SECRET_KEY: live2 + " " })).toThrow(/FLWSECK/);
+    // Launching with email codes only: no SMS account is needed, and demo numbers are still refused.
+    expect(() => loadConfig({ ...real, SMS_PROVIDER: "off", TERMII_API_KEY: undefined, TERMII_SENDER_ID: undefined, FLUTTERWAVE_SECRET_KEY: live2 })).not.toThrow();
+    expect(() => loadConfig({ ...real, SMS_PROVIDER: "console", FLUTTERWAVE_SECRET_KEY: live2 })).toThrow(/SMS_PROVIDER=console is not allowed/);
+    expect(() => loadConfig({ ...real, SMS_PROVIDER: "off", FLUTTERWAVE_SECRET_KEY: live2, DEMO_PHONES: "08034127790", DEMO_CODE: "482913" })).toThrow(/only with APP_ENV=staging/);
     expect(() => loadConfig({ ...base, APP_ENV: "staging", FLUTTERWAVE_SECRET_KEY: FLW_KEY, FLUTTERWAVE_WEBHOOK_HASH: "" })).toThrow(/FLUTTERWAVE_WEBHOOK_HASH is required/);
     expect(() => loadConfig({ ...base, APP_ENV: "staging", FLUTTERWAVE_SECRET_KEY: "FLWPUBK_TEST-abc-X" })).toThrow(/FLWSECK/);
   });

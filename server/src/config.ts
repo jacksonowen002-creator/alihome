@@ -40,8 +40,11 @@ const schema = z.object({
    */
   COOKIE_SAMESITE: z.enum(["lax", "strict", "none"]).default("lax"),
 
-  /** console: log codes (development only). termii: send real SMS. */
-  SMS_PROVIDER: z.enum(["console", "termii"]).default("console"),
+  /**
+   * console: log codes (development and staging only). termii: send real SMS. off: there is no SMS account, so
+   * sign-in codes go by email only and a phone number is told to use an email (allowed in production).
+   */
+  SMS_PROVIDER: z.enum(["console", "termii", "off"]).default("console"),
   TERMII_API_KEY: z.string().optional(),
   TERMII_SENDER_ID: z.string().optional(),
   TERMII_BASE_URL: z.string().url().default("https://api.ng.termii.com"),
@@ -70,8 +73,11 @@ const schema = z.object({
   PAYSTACK_BASE_URL: z.string().url().default("https://api.paystack.co"),
   /** The site page Paystack returns the customer to, e.g. https://www.alihome.ng/checkout. It calls /v1/payments/verify. */
   PAYSTACK_CALLBACK_URL: z.string().url().optional(),
-  /** Flutterwave v3 secret key. FLWSECK_TEST-… on staging, FLWSECK-… in production. Unset: checkout answers 503 "not switched on". */
-  FLUTTERWAVE_SECRET_KEY: z.string().regex(/^FLWSECK(_TEST)?-[A-Za-z0-9]{16,}-X$/, "FLUTTERWAVE_SECRET_KEY must look like FLWSECK_TEST-…-X or FLWSECK-…-X").optional(),
+  /**
+   * Flutterwave v3 secret key. FLWSECK_TEST-… on staging, FLWSECK-… in production. Unset: checkout answers 503 "not
+   * switched on". Live keys have two parts with a hyphen between them (FLWSECK-<32 characters>-<more>-X).
+   */
+  FLUTTERWAVE_SECRET_KEY: z.string().regex(/^FLWSECK(_TEST)?-[A-Za-z0-9]{16,}(-[A-Za-z0-9]+)*-X$/, "FLUTTERWAVE_SECRET_KEY must look like FLWSECK_TEST-…-X or FLWSECK-…-X").optional(),
   /** The "secret hash" typed into Flutterwave's dashboard (Settings, Webhooks). Flutterwave sends it with every webhook call. */
   FLUTTERWAVE_WEBHOOK_HASH: z.string().min(24, "FLUTTERWAVE_WEBHOOK_HASH must be at least 24 characters").max(200).optional(),
   FLUTTERWAVE_BASE_URL: z.string().url().default("https://api.flutterwave.com/v3"),
