@@ -1,14 +1,13 @@
 import type { FastifyBaseLogger } from "fastify";
 import nodemailer from "nodemailer";
 import type { Config } from "../../config.js";
+import { noticeEmail, otpEmail } from "./mail-template.js";
 
 export interface MailSender {
   sendOtp(email: string, code: string): Promise<void>;
   /** A plain notice (application approved or rejected). Optional: senders without it skip notices. */
   sendNotice?(email: string, subject: string, text: string): Promise<void>;
 }
-
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /** e.g. ad•••@gmail.com, for logs. */
 export const maskEmail = (email: string) => {
@@ -46,30 +45,10 @@ export class SmtpMail implements MailSender {
     });
   }
   async sendOtp(email: string, code: string) {
-    await this.transport.sendMail({
-      from: this.config.MAIL_FROM,
-      to: email,
-      subject: `${code} is your Alihome code`,
-      text: `Your Alihome sign-in code is ${code}.\n\nIt expires in 10 minutes. Never share it with anyone, including Alihome staff.\n\nIf you didn't ask for it, you can ignore this email.`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1a1a1a;max-width:480px">
-<p>Your Alihome sign-in code is</p>
-<p style="font-size:30px;font-weight:bold;letter-spacing:6px;margin:12px 0">${code}</p>
-<p>It expires in 10 minutes. Never share it with anyone, including Alihome staff.</p>
-<p style="color:#666;font-size:13px">If you didn't ask for it, you can ignore this email.</p>
-</div>`,
-    });
+    await this.transport.sendMail({ from: this.config.MAIL_FROM, to: email, ...otpEmail(code, this.config.SITE_URL) });
   }
   async sendNotice(email: string, subject: string, text: string) {
-    await this.transport.sendMail({
-      from: this.config.MAIL_FROM,
-      to: email,
-      subject,
-      text,
-      html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#1a1a1a;max-width:520px">${text
-        .split("\n\n")
-        .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
-        .join("")}</div>`,
-    });
+    await this.transport.sendMail({ from: this.config.MAIL_FROM, to: email, ...noticeEmail(subject, text, this.config.SITE_URL) });
   }
 }
 
