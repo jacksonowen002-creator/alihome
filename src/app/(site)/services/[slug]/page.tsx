@@ -9,10 +9,10 @@ import { MServiceDetail } from "@/components/mobile/customer/public";
 import { DetailActions, Gallery, ListingStats, ProviderRating, ReviewList } from "@/components/site/service-detail";
 import { PreviousWork } from "@/components/site/previous-work";
 import { JsonLd, WebPage } from "@/components/site/web-page";
-import { SITE, getListing, getProvider, listings, reviews } from "@/lib/catalog";
+import { SITE, getProvider, getPublicListing, listings, reviews } from "@/lib/catalog";
 import { LIVE } from "@/lib/mode";
 import { CatalogSeed } from "@/components/site/catalog-seed";
-import { loadLiveCatalog } from "@/lib/live-catalog";
+import { loadLiveService } from "@/lib/live-catalog";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -22,8 +22,8 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  await loadLiveCatalog(slug);
-  const l = getListing(slug);
+  await loadLiveService(slug);
+  const l = getPublicListing(slug);
   if (!l) return {};
   const p = getProvider(l.providerId);
   const title = `${l.title} in ${l.areas.slice(0, 2).join(" & ")}, Lagos · ${p.name}`;
@@ -40,8 +40,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function Page({ params }: Props) {
   const { slug } = await params;
-  const live = await loadLiveCatalog(slug);
-  const l = getListing(slug);
+  const { listing: live, answered } = await loadLiveService(slug);
+  const l = getPublicListing(slug);
+  // Couldn't ask the API and nothing is known about this service: the "try again" page, where "not found" would
+  // tell visitors and search engines that a real service is gone.
+  if (!l && LIVE && !answered) throw new Error("The service catalog could not be loaded");
   if (!l) notFound();
   const p = getProvider(l.providerId);
   const first = p.name.split(" ")[0];

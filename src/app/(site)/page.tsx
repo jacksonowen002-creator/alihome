@@ -5,13 +5,16 @@ import { MHome } from "@/components/mobile/customer/public";
 import { Landing } from "@/components/site/landing";
 import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, listings } from "@/lib/catalog";
+import { CatalogSeed } from "@/components/site/catalog-seed";
+import { loadLiveService } from "@/lib/live-catalog";
 
 export const metadata: Metadata = {
   title: { absolute: "Alihome · Trusted home cleaners in Lagos | Free quotes, protected payments" },
   alternates: { canonical: "/" },
 };
 
-export default function Page() {
+export default async function Page() {
+  const { all } = await loadLiveService();
   return (
     <>
       <JsonLd
@@ -47,14 +50,16 @@ export default function Page() {
         }}
       />
       <GoToDashboard />
-      <Adaptive
-        mobile={<MHome />}
-        desktop={
-          <WebPage footer>
-            <Landing />
-          </WebPage>
-        }
-      />
+      <CatalogSeed all={all}>
+        <Adaptive
+          mobile={<MHome />}
+          desktop={
+            <WebPage footer>
+              <Landing />
+            </WebPage>
+          }
+        />
+      </CatalogSeed>
     </>
   );
 }

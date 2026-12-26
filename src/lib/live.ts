@@ -10,7 +10,7 @@ import type { IconName } from "@/components/design/ic";
 import { LIVE, api } from "@/lib/api/client";
 import { AREA_COUNTS, LAGOS_AREAS, type Area, categories as CATALOG_CATEGORIES, getProvider, listings as CATALOG_LISTINGS, popular as CATALOG_POPULAR, providers as CATALOG_PROVIDERS, reviews as CATALOG_REVIEWS, topProviders as CATALOG_TOP } from "@/lib/catalog";
 import { fmtAgo } from "@/lib/data/view";
-import { ME, PRO, useStore } from "@/lib/store";
+import { ME, useStore } from "@/lib/store";
 
 export function useStates() {
   return useStore().state.db.settings.states;
@@ -42,7 +42,11 @@ export function useUnavailableProviders(): Set<string> {
   const list = state.db.admin.providers;
   const live = state.liveProviders;
   return useMemo(() => {
-    if (LIVE) return new Set(CATALOG_PROVIDERS.map((p) => p.id).filter((id) => !(live ?? [PRO]).includes(id)));
+    if (LIVE) {
+      // Until the browser has its own answer from the API: the providers of the services the page came with.
+      const on = live ?? [...new Set(CATALOG_LISTINGS.filter((l) => l.hidden === false).map((l) => l.providerId))];
+      return new Set(CATALOG_PROVIDERS.map((p) => p.id).filter((id) => !on.includes(id)));
+    }
     return new Set(list.filter((p) => p.status === "suspended" || p.status === "rejected").map((p) => p.id));
   }, [list, live]);
 }

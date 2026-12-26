@@ -5,7 +5,8 @@ import { MServices } from "@/components/mobile/customer/public";
 import { ServicesBrowser } from "@/components/site/services-browser";
 import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, getProvider, listings } from "@/lib/catalog";
-import { loadLiveCatalog } from "@/lib/live-catalog";
+import { CatalogSeed } from "@/components/site/catalog-seed";
+import { loadLiveService } from "@/lib/live-catalog";
 
 /** Rendered per request so filters/query from the URL are in the server HTML (crawlable). */
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  await loadLiveCatalog();
+  const { all } = await loadLiveService();
   return (
     <>
       <JsonLd
@@ -54,16 +55,18 @@ export default async function Page() {
           ],
         }}
       />
-      <Suspense>
-        <Adaptive
-          mobile={<MServices />}
-          desktop={
-            <WebPage>
-              <ServicesBrowser />
-            </WebPage>
-          }
-        />
-      </Suspense>
+      <CatalogSeed all={all}>
+        <Suspense>
+          <Adaptive
+            mobile={<MServices />}
+            desktop={
+              <WebPage>
+                <ServicesBrowser />
+              </WebPage>
+            }
+          />
+        </Suspense>
+      </CatalogSeed>
     </>
   );
 }

@@ -196,6 +196,14 @@ export const listings: Listing[] = [
 
 export const getListing = (slug: string) => listings.find((l) => l.slug === slug) ?? null;
 /**
+ * A service that has a page of its own. Live mode: only one the API has confirmed. The built-in sample services
+ * (and one whose provider was removed) have no page, so an old link can't show a person who isn't on Alihome.
+ */
+export const getPublicListing = (slug: string) => {
+  const l = getListing(slug);
+  return l && (!LIVE || l.hidden === false) ? l : null;
+};
+/**
  * Never empty: a saved booking or chat can name a provider this page hasn't heard about yet (they come from the API a
  * moment after the page opens), and a screen that reads `.name` from nothing takes the whole page down. The stand-in
  * is replaced by the real person as soon as the API answers.
@@ -406,9 +414,10 @@ function addLiveListing(x: LiveListing) {
   });
 }
 // Live mode starts from zero (shown as "New") until the API says otherwise, so no made-up numbers
-// flash on first paint or on the server render.
+// flash on first paint or on the server render. The built-in sample services stay out of sight until the API
+// lists a service with the same link.
 if (LIVE) {
-  for (const l of listings) Object.assign(l, { rating: 0, reviews: 0 });
+  for (const l of listings) Object.assign(l, { rating: 0, reviews: 0, hidden: true });
   for (const p of providers) Object.assign(p, { rating: 0, jobs: 0 });
 }
 
