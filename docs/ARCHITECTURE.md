@@ -1,5 +1,9 @@
 # Alihome backend architecture
 
+> **Status:** all milestones are built and live. This is the original design; some services named below were replaced or not
+> added. As it runs today: the website and the API are on one VPS, payments go through Flutterwave, email through SMTP,
+> push notifications through the browsers' own push service, photos are stored on the VPS, and SMS is switched off.
+
 How the API is built, what protects it, and the order it is delivered in. Business rules are in
 [BACKEND.md](BACKEND.md); setup steps are in [server/README.md](../server/README.md).
 

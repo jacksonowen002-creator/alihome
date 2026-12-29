@@ -1,5 +1,8 @@
 # Alihome backend handoff
 
+> **Status:** the server described here is built and live (see [server/README.md](../server/README.md)). This document was
+> written before that work started. The business rules still apply; where the plan differs from the code, the code is right.
+
 The frontend milestone is complete and runs entirely on mock data in the browser. This document
 tells the backend team exactly what to build so the frontend can switch over with small, local changes.
 
