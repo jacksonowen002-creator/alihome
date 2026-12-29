@@ -93,6 +93,13 @@ export function createAuthService(deps: Deps) {
     if (t.email && config.MAIL_PROVIDER === "console") throw new HttpError(503, "email_unavailable", "Codes by email are being set up. Please try again later.");
   }
 
+  /** The mail server can't be reached: say what to do, instead of "something went wrong". */
+  const emailCode = (email: string, code: string) =>
+    mail.sendOtp(email, code).catch((err) => {
+      log.error({ err, email: maskEmail(email) }, "Sign-in email failed");
+      throw new HttpError(503, "email_unavailable", "We couldn't send the email just now. Please try again in a minute.");
+    });
+
   /** Stores a code; only the newest one works. */
   const storeCode = (t: Target, role: Role, codeHash: string) =>
     db.transaction(async (tx) => {
@@ -137,7 +144,7 @@ export function createAuthService(deps: Deps) {
       const code = otpCode();
       await storeCode(t, user.role, hashCode(t, user.role, code, `contact:${user.id}`));
       if (t.phone) await sms.sendOtp(t.phone, code);
-      else await mail.sendOtp(t.email!, code);
+      else await emailCode(t.email!, code);
     },
 
     async verifyContact(user: { id: string; role: Role }, t: Target, code: string) {
@@ -181,7 +188,7 @@ export function createAuthService(deps: Deps) {
       if (unknown) return;
       if (demo) log.info(label(t), "Demo number: fixed code, no SMS");
       else if (t.phone) await sms.sendOtp(t.phone, code);
-      else await mail.sendOtp(t.email!, code);
+      else await emailCode(t.email!, code);
     },
 
     /**

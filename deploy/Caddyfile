@@ -1,7 +1,35 @@
 # WebSockets (chat) are proxied automatically. Caddy replaces any X-Forwarded-For sent by the client,
 # so TRUST_PROXY=1 in the API sees the real client IP for rate limits.
-{$API_DOMAIN} {
+
+# One address serves both: the API's paths go to the API, everything else to the website.
+(alihome) {
 	encode zstd gzip
 	header -Server
-	reverse_proxy api:4000
+	@api path /v1/* /realtime /realtime/* /health /ready /docs /docs/*
+	handle @api {
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# The server's own name. Always on.
+{$API_DOMAIN} {
+	import alihome
+}
+
+# The website's domain (WEB_SITE=www.alihome.ng). Until it is set this is a plain-HTTP name nobody asks for,
+# so no certificate is requested before the domain's DNS points here.
+{$WEB_SITE:http://web.internal} {
+	# Visitors reach this address directly, not through Vercel: a header that claims to come from Vercel is made up,
+	# and the API would count its log in limits by it (CLIENT_IP_HEADER).
+	request_header -X-Vercel-Forwarded-For
+	import alihome
+}
+
+# The bare domain (WEB_APEX=alihome.ng) sends visitors to the website's domain.
+{$WEB_APEX:http://apex.internal} {
+	header -Server
+	redir https://www.alihome.ng{uri} 308
 }

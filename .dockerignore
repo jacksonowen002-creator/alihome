@@ -1,0 +1,11 @@
+# For the website image (deploy/web.Dockerfile). The API has its own in server/.
+.git
+node_modules
+.next
+server
+deploy
+docs
+*.md
+tsconfig.tsbuildinfo
+.env
+.env.*

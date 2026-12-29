@@ -1,6 +1,7 @@
-# Deploying the API to a VPS
+# Deploying Alihome to a VPS
 
-One VPS runs the API, PostgreSQL and Redis in Docker, with Caddy serving HTTPS. The site stays on Vercel.
+One VPS runs the website, the API, PostgreSQL and Redis in Docker, with Caddy serving HTTPS. Caddy sends `/v1` and
+`/realtime` to the API and everything else to the website. The website can also run on Vercel, which forwards the same paths here.
 Design notes: [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
 
 ## Once per server
@@ -25,6 +26,14 @@ docker compose up -d --build                    # migrations run automatically w
 docker compose exec api node dist/db/seed.js    # staging only, once: demo accounts and categories
 curl -s https://$API_DOMAIN/ready               # {"ok":true}
 ```
+
+Only the website changed: `docker compose build web && docker compose up -d --no-deps web`.
+
+## The website's domain
+
+In the domain's DNS set two A records to the VPS address: `@` and `www` (remove the old CNAME for `www`; leave the MX and
+TXT records, they are for email). Then run `./connect-domain.sh`: it waits for the DNS, switches the domain on and checks HTTPS.
+Before that, the website can be opened at `https://$API_DOMAIN`.
 
 Logs: `docker compose logs -f api` (sign-in codes appear here while `SMS_PROVIDER=console`).
 

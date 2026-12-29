@@ -1,4 +1,4 @@
-# Alihome API on one VPS: API + PostgreSQL + Redis, with Caddy for HTTPS.
+# Alihome on one VPS: website + API + PostgreSQL + Redis, with Caddy for HTTPS.
 # Usage (on the server, in this folder): cp .env.example .env, fill it, then `docker compose up -d --build`.
 name: alihome
 
@@ -98,6 +98,27 @@ services:
       options: { max-size: "20m", max-file: "5" }
     networks: [backend, edge]
 
+  # The website (Next.js). Caddy sends it every request that is not for the API.
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    image: alihome-web
+    restart: unless-stopped
+    depends_on: [api]
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      retries: 6
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+    networks: [edge]
+
   # HTTPS with automatic Let's Encrypt certificates. Leave out (COMPOSE_PROFILES=) if the VPS already runs nginx on 80/443.
   caddy:
     image: caddy:2-alpine
@@ -106,6 +127,9 @@ services:
     depends_on: [api]
     environment:
       API_DOMAIN: ${API_DOMAIN:?set API_DOMAIN in .env}
+      # The website's own domain and the bare domain that redirects to it. Empty until their DNS points at this VPS.
+      WEB_SITE: ${WEB_SITE:-http://web.internal}
+      WEB_APEX: ${WEB_APEX:-http://apex.internal}
     ports:
       - "80:80"
       - "443:443"

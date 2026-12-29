@@ -47,6 +47,15 @@ describe("email sign-in", () => {
     expect(me.body.user).toMatchObject({ id: ada.user.id, name: "Ada Okafor", phone: "+2348034127790" });
   });
 
+  it("says the email couldn't be sent when the mail server is down", async () => {
+    s.mail.sendOtp = async () => {
+      throw Object.assign(new Error("Timeout"), { code: "ETIMEDOUT" });
+    };
+    const r = await s.call("POST", "/v1/auth/otp/request", { body: { email: "ada@example.com" } });
+    expect(r.status).toBe(503);
+    expect(r.body.error).toMatchObject({ code: "email_unavailable", message: expect.stringContaining("try again in a minute") });
+  });
+
   it("sends nothing to an email with no provider account, and the answer looks the same", async () => {
     const r = await s.call("POST", "/v1/auth/otp/request", { body: { email: "nobody@example.com", role: "provider" } });
     expect(r.status).toBe(202);

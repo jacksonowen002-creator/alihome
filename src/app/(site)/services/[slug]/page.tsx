@@ -40,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function Page({ params }: Props) {
   const { slug } = await params;
-  const { listing: live, answered } = await loadLiveService(slug);
+  const { listing: live, answered, all } = await loadLiveService(slug);
   const l = getPublicListing(slug);
   // Couldn't ask the API and nothing is known about this service: the "try again" page, where "not found" would
   // tell visitors and search engines that a real service is gone.
@@ -81,7 +81,7 @@ export default async function Page({ params }: Props) {
           ],
         }}
       />
-      <CatalogSeed listing={live}>
+      <CatalogSeed all={all} listing={live}>
       <Adaptive
         mobile={<MServiceDetail slug={l.slug} />}
         desktop={

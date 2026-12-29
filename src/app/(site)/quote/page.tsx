@@ -7,7 +7,7 @@ import { QuoteForm } from "@/components/site/quote-form";
 import { CatalogSeed } from "@/components/site/catalog-seed";
 import { WebPage } from "@/components/site/web-page";
 import { getPublicListing } from "@/lib/catalog";
-import { loadLiveCatalog } from "@/lib/live-catalog";
+import { loadLiveService } from "@/lib/live-catalog";
 import { LIVE } from "@/lib/mode";
 
 export const metadata: Metadata = {
@@ -26,12 +26,12 @@ export const dynamic = "force-dynamic";
 export default async function Page({ searchParams }: { searchParams: Promise<{ service?: string }> }) {
   const { service } = await searchParams;
   const slug = typeof service === "string" ? service : "";
-  const live = await loadLiveCatalog(slug || undefined);
+  const { listing: live, all } = await loadLiveService(slug || undefined);
   // Live mode: a quote is asked from a real provider. No service picked, or one that isn't offered (any more):
   // the visitor chooses one from the list.
   if (LIVE && !getPublicListing(slug)) redirect("/services");
   return (
-    <CatalogSeed listing={live}>
+    <CatalogSeed all={all} listing={live}>
       <Suspense>
         <Adaptive
           mobile={<MQuote />}

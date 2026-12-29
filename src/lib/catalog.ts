@@ -363,7 +363,7 @@ export function registerLiveProvider(x: { id: string; name?: string; avatarUrl?:
 export function applyLiveListing(x: LiveListing) {
   addLiveListing(x);
   const l = listings.find((y) => y.slug === x.slug);
-  if (l) l.hidden = false;
+  if (l) Object.assign(l, { hidden: false, rating: x.reviews ? x.rating : 0, reviews: x.reviews });
 }
 
 /** The provider's latest words, areas and photos. What the API leaves empty keeps the catalog's copy. */
