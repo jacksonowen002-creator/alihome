@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import sharp from "sharp";
 import type { Deps } from "../../deps.js";
 import { adminLog, appSettings, bankAccounts, complaints, listings, messages, payments, providerApplications, refreshTokens, tickets, users, walletEntries } from "../../db/schema.js";
 import { badRequest, conflict, HttpError, notFound } from "../../lib/errors.js";
@@ -14,6 +15,8 @@ const naira = (n: number) => `₦${n.toLocaleString("en-NG")}`;
 const LAGOS_MONTH = sql`date_trunc('month', now() at time zone 'Africa/Lagos')`;
 
 const APPLICATIONS_PER_DAY = 300;
+/** Longest side of an ID photo on the desk: small print stays readable. */
+const DOC_SIDE = 2000;
 const ANNOUNCEMENTS_PER_DAY = 5;
 
 export type SiteSettings = {
@@ -57,6 +60,12 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
     if (!email || !mail.sendNotice) return;
     void mail.sendNotice(email, subject, text).catch((err) => log.error({ err }, "Notice email failed"));
   };
+
+  /** Straight from the database (null: nothing saved yet). */
+  async function savedSettings() {
+    const row = await db.query.appSettings.findFirst({ where: eq(appSettings.key, "site") });
+    return (row?.value as SiteSettings | undefined) ?? null;
+  }
 
   return {
     record,
@@ -162,10 +171,20 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
       }));
     },
 
-    async applicationDocuments(id: string) {
+    async applicationDocument(id: string, kind: "nin" | "address") {
       const a = await db.query.providerApplications.findFirst({ where: eq(providerApplications.id, id), columns: { documents: true } });
       if (!a) throw notFound("Application not found");
-      return a.documents;
+      const [, type, data] = /^data:([^;]+);base64,(.+)$/s.exec(a.documents[kind] ?? "") ?? [];
+      if (!type || !data) throw notFound("This document wasn't uploaded");
+      const original = Buffer.from(data, "base64");
+      if (!type.startsWith("image/")) return { type, body: original };
+      try {
+        const small = await sharp(original, { limitInputPixels: 50_000_000 }).rotate().resize({ width: DOC_SIDE, height: DOC_SIDE, fit: "inside", withoutEnlargement: true }).webp({ quality: 80 }).toBuffer();
+        if (small.length < original.length) return { type: "image/webp", body: small };
+      } catch (err) {
+        log.warn({ err, application: id }, "Document photo can't be resized: sending the original");
+      }
+      return { type, body: original };
     },
 
     /** Someone applies to become a provider (public form). One open application per phone number. */
@@ -323,11 +342,9 @@ export function createAdminService(deps: Deps, notes: NotificationService) {
 
     /** Saved site settings, or null when the desk hasn't saved any yet (the site uses its defaults). */
     getSettings() {
-      return cache.wrap(SETTINGS_KEY, 300, async () => {
-        const row = await db.query.appSettings.findFirst({ where: eq(appSettings.key, "site") });
-        return (row?.value as SiteSettings | undefined) ?? null;
-      });
+      return cache.wrap(SETTINGS_KEY, 300, savedSettings);
     },
+    savedSettings,
 
     async saveSettings(admin: AuthUser, value: SiteSettings) {
       const who = await adminName(admin);

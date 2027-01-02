@@ -9,13 +9,12 @@ import { Ic } from "@/components/design/ic";
 import { Photo } from "@/components/design/photo";
 import { PageHead } from "@/components/provider/provider-shell";
 import { WorkEditor, workError } from "@/components/provider/work-editor";
-import { useCategories } from "@/lib/live";
+import { useCategories, useServiceAreas } from "@/lib/live";
 import type { ProviderService, Work } from "@/lib/data/types";
 import Link from "next/link";
 import { readImages } from "@/lib/files";
 import { uid, useActions, useStore } from "@/lib/store";
 
-const AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ajah", "Ikeja", "Yaba", "Surulere"];
 const SHORT: Record<string, string> = { "Victoria Island": "V.I." };
 const MAX = 8;
 const toLines = (s: string) => s.split("\n").map((x) => x.trim().slice(0, 80)).filter((x) => x.length > 1).slice(0, 12);
@@ -37,7 +36,10 @@ export function AddService() {
   const [saving, setSaving] = useState(false);
   const [pics, setPics] = useState<string[]>([]);
   const [work, setWork] = useState<Work[]>([]);
-  const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
+  // Until the provider picks: the areas on their profile.
+  const [picked, setAreas] = useState<string[] | null>(null);
+  const areas = picked ?? p.areas;
+  const AREAS = useServiceAreas(areas);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [drag, setDrag] = useState(false);
   const file = useRef<HTMLInputElement>(null);
@@ -147,7 +149,7 @@ export function AddService() {
             <div className="chips" role="group" aria-labelledby="s-areas">
               {AREAS.map((a) => {
                 const on = areas.includes(a);
-                return <button key={a} type="button" className={`fchip ${on ? "t" : ""}`} aria-pressed={on} onClick={() => setAreas((c) => (on ? c.filter((x) => x !== a) : [...c, a]))}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>;
+                return <button key={a} type="button" className={`fchip ${on ? "t" : ""}`} aria-pressed={on} onClick={() => setAreas(on ? areas.filter((x) => x !== a) : [...areas, a])}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>;
               })}
             </div>
             {errors.areas ? <p className="err-text">{errors.areas}</p> : null}

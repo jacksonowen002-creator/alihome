@@ -3,10 +3,11 @@
  * customer confirms, 3 days to answer). A lawyer should review them before launch; change the date when they change.
  */
 import { PAY_NAME, REFUND_WAIT } from "@/lib/pay-provider";
+import { PIXELS } from "@/lib/pixels";
 import { COMMISSION_RATE, AUTO_RELEASE_DAYS } from "@/lib/data/rules";
 
 export type Legal = { slug: string; title: string; description: string; sections: { h: string; p: string[] }[] };
-export const LEGAL_UPDATED = "16 December 2026";
+export const LEGAL_UPDATED = "2 January 2027";
 const PCT = `${COMMISSION_RATE * 100}%`;
 
 export const LEGAL: Legal[] = [
@@ -33,7 +34,10 @@ export const LEGAL: Legal[] = [
       { h: "What we collect", p: ["Your name, phone number and email; the addresses you save; your bookings, messages, photos and reviews; and, for providers, identity documents and bank account details.", `Card details go straight to ${PAY_NAME}. Alihome never sees or stores them.`] },
       { h: "Why we use it", p: ["To run your bookings and payments, to check providers, to answer you, to settle disputes, and to keep the service safe. Offers are sent only while you have them switched on."] },
       { h: "Who sees it", p: ["The provider you request sees your name, the job details and the job address. Customers see a provider's name, photo, services and reviews.", "Messages are checked automatically for phone numbers, bank details and requests to pay outside Alihome. Alihome staff can read bookings and conversations to help you, settle a dispute or prevent fraud. Each time staff open a conversation from chat monitoring, or a provider's identity documents, it is recorded.", `We share data with ${PAY_NAME} for payments, with our hosting and email services, and with authorities when the law requires it. We do not sell personal data.`] },
-      { h: "Cookies", p: ["We use one necessary cookie that keeps you signed in, and storage in your browser for your settings. There are no advertising cookies."] },
+      { h: "Cookies", p: [
+        "We use one necessary cookie that keeps you signed in, and storage in your browser for your settings.",
+        ...(PIXELS ? ["To see which of our ads work, we use the Meta (Facebook and Instagram) and TikTok pixels, which set advertising cookies. They learn which pages you open, that you created an account, and that you paid for a booking and the amount, together with your IP address and browser details. We do not send them your name, phone number, email, address or messages. You can block them with your browser's cookie settings, and manage ads in your Facebook, Instagram and TikTok settings."] : ["There are no advertising cookies."]),
+      ] },
       { h: "How long we keep it", p: ["As long as you have an account. When you delete it, your name, contacts, addresses and photo are removed. Payment and booking records stay, without your name, for as long as Nigerian tax and accounting law requires."] },
       { h: "Your rights", p: ["Under the Nigeria Data Protection Act 2023 you can ask for a copy of your data, correct it, delete it, or object to how it is used. Change your details or delete your account in the app under Account, or write to us from the support page. You can also complain to the Nigeria Data Protection Commission."] },
     ],

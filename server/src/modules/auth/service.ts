@@ -215,16 +215,18 @@ export function createAuthService(deps: Deps) {
       // Ask for a name before using up the code, so a new customer can retry with it.
       if (!user && !input.name) throw new HttpError(400, "name_required", "Tell us your name to create your account.");
       await useCode(codeId);
+      let created = false;
       if (!user) {
         if (role !== "customer") throw expired();
         // The code proves the email, so the new account's email is verified.
         const values = t.phone ? { role, phone: t.phone, name: input.name! } : { role, email: t.email!, emailVerifiedAt: new Date(), name: input.name! };
         [user] = await db.insert(users).values(values).onConflictDoNothing().returning();
+        created = !!user;
         user ??= await userFor(t, role);
       }
       if (!user) throw expired();
       if (user.status === "suspended") throw new HttpError(403, "suspended", "This account is suspended. Contact Alihome support.");
-      return issueSession(user, userAgent, undefined, undefined, role === "admin" ? null : keyOf(t));
+      return { ...(await issueSession(user, userAgent, undefined, undefined, role === "admin" ? null : keyOf(t))), created };
     },
 
     /**

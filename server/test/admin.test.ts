@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fakePaystack, PAYSTACK_KEY } from "./fake-paystack.js";
 import { createProvider, resetDb, sql, startServer } from "./helpers.js";
@@ -110,8 +112,24 @@ describe("provider applications", () => {
     expect(list.applications).toHaveLength(1);
     expect(list.applications[0]).toMatchObject({ name: "Tunde Bakare", status: "submitted", documents: ["nin", "address"] });
     expect(list.applications[0].nin).toBeUndefined();
-    const docs = await as("GET", `/v1/admin/applications/${a.body.application.id}/documents`);
-    expect(docs.body.documents.nin).toBe(PNG);
+    // Each document is its own file; a big photo is made small enough for a slow connection.
+    const docs = `/v1/admin/applications/${a.body.application.id}/documents`;
+    const open = (path: string, token?: string) => s.app.inject({ method: "GET", url: path, headers: token ? { authorization: `Bearer ${token}` } : {} });
+    const nin = await open(`${docs}/nin`, boss.token);
+    expect(nin.statusCode).toBe(200);
+    expect(nin.headers["content-type"]).toMatch(/^image\//);
+    expect(nin.headers["cache-control"]).toBe("no-store");
+    expect((await open(`${docs}/nin`)).statusCode).toBe(401);
+    expect((await open(`${docs}/nin`, emeka.token)).statusCode).toBe(403);
+    expect((await open(`${docs}/other`, boss.token)).statusCode).toBe(400);
+    const big = await sharp(randomBytes(2400 * 1000 * 3), { raw: { width: 2400, height: 1000, channels: 3 } }).jpeg({ quality: 60 }).toBuffer();
+    await sql(`update provider_applications set documents = jsonb_build_object('nin', 'data:image/jpeg;base64,${big.toString("base64")}', 'address', 'data:application/pdf;base64,JVBERi0xLjQ=')`);
+    const small = await open(`${docs}/nin`, boss.token);
+    expect(small.headers["content-type"]).toBe("image/webp");
+    expect((await sharp(small.rawPayload).metadata()).width).toBe(2000);
+    const pdf = await open(`${docs}/address`, boss.token);
+    expect(pdf.headers["content-type"]).toBe("application/pdf");
+    expect(pdf.rawPayload.toString()).toBe("%PDF-1.4");
 
     expect((await as("POST", `/v1/admin/applications/${a.body.application.id}/decision`, { approve: true })).status).toBe(200);
     expect((await as("POST", `/v1/admin/applications/${a.body.application.id}/decision`, { approve: true })).status).toBe(409);
@@ -252,6 +270,17 @@ describe("site settings", () => {
     expect((await as("PUT", "/v1/admin/settings", { ...value, banners: [{ ...value.banners[0], image: "data:image/svg+xml;base64,PHN2Zz4=" }] })).status).toBe(400);
     expect((await as("PUT", "/v1/admin/settings", value)).status).toBe(200);
     expect((await s.call("GET", "/v1/catalog/settings")).body.settings).toEqual(value);
+
+    // A second change shows at once, for visitors and for the desk; no browser may keep the copy from before it.
+    const more = { ...value, states: [...value.states, { name: "Kano", live: false, areas: [] }], categories: [...value.categories, { name: "Barbing", icon: "grid", live: true }] };
+    expect((await as("PUT", "/v1/admin/settings", more)).status).toBe(200);
+    const pub = await s.call("GET", "/v1/catalog/settings");
+    expect(pub.body.settings).toEqual(more);
+    expect(pub.headers.get("cache-control")).toBe("no-cache");
+    const desk = await as("GET", "/v1/admin/settings");
+    expect(desk.body.settings).toEqual(more);
+    expect(desk.headers.get("cache-control")).toBe("no-store");
+    expect((await s.call("GET", "/v1/admin/settings", { token: ada.token })).status).toBe(403);
   });
 });
 

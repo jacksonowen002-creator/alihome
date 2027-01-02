@@ -9,6 +9,7 @@ import { AdminHead } from "@/components/admin/admin-shell";
 import { listings } from "@/lib/catalog";
 import { uid } from "@/lib/store";
 import { useAdminActions, useAdminDb } from "@/lib/admin-store";
+import { LIVE } from "@/lib/mode";
 
 const ROW = { display: "flex", alignItems: "center", gap: 10, padding: "12px 0", borderBottom: "1px solid #EEF2F6" } as const;
 
@@ -163,7 +164,7 @@ export function AdminLocations() {
               </div>
               <div style={{ flex: 1 }}>
                 <b style={{ font: "600 14px/18px Plus Jakarta Sans" }}>{c.name}</b>
-                <div className="small">{c.name === "Cleaning" ? `${178 + verified} providers · ${listed} listed` : c.live ? "Live · no providers yet" : "Coming soon"}</div>
+                <div className="small">{!c.live ? "Coming soon" : LIVE ? "Live in the app" : c.name === "Cleaning" ? `${178 + verified} providers · ${listed} listed` : "Live · no providers yet"}</div>
               </div>
               {c.live ? <span className="badge b-teal"><i />Live</span> : <span className="badge b-gray">Hidden</span>}
               <Switch
@@ -220,7 +221,7 @@ export function AdminLocations() {
                     >
                       <label className="inp" style={{ height: 34, borderRadius: 10, padding: "0 10px" }}>
                         <span className="sr-only">Banner tag</span>
-                        <input value={draft.tag} maxLength={48} onChange={(e) => setDraft({ ...draft, tag: e.target.value })} placeholder="Tag" />
+                        <input value={draft.tag} maxLength={40} onChange={(e) => setDraft({ ...draft, tag: e.target.value })} placeholder="Tag" />
                       </label>
                       <label className="inp" style={{ height: 34, borderRadius: 10, padding: "0 10px" }}>
                         <span className="sr-only">Banner title</span>

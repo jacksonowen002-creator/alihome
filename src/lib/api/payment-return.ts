@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { syncLive, useActions } from "@/lib/store";
+import { booked } from "@/lib/pixels";
 import { ApiError, LIVE, api } from "./client";
 
 /**
@@ -23,8 +24,9 @@ export function usePaymentReturn() {
     done.current = reference;
     // Flutterwave's own id for the charge is only a hint: the API checks that it belongs to this payment.
     const hint = tx && /^\d{1,20}$/.test(tx) ? `?tx=${tx}` : "";
-    api<{ booking: { id: string; status: string } }>("customer", "GET", `/v1/payments/verify/${encodeURIComponent(reference)}${hint}`)
+    api<{ booking: { id: string; status: string; payment?: { amount: number } } }>("customer", "GET", `/v1/payments/verify/${encodeURIComponent(reference)}${hint}`)
       .then(({ booking }) => {
+        if (booking.status === "scheduled" && booking.payment) booked(reference, booking.payment.amount);
         toast(
           booking.status === "scheduled"
             ? "Payment received. Your job is booked."

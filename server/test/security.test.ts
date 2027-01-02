@@ -84,7 +84,7 @@ describe("caching", () => {
     await sql("insert into categories (name, icon, live, sort) values ('Cleaning', 'sparkles', true, 0)");
     const a = await s.call("GET", "/v1/catalog/categories");
     expect(a.body.categories).toEqual([{ name: "Cleaning", icon: "sparkles", live: true }]);
-    expect(a.headers.get("cache-control")).toContain("s-maxage=300");
+    expect(a.headers.get("cache-control")).toBe("no-cache");
     await sql("update categories set live = false");
     expect((await s.call("GET", "/v1/catalog/categories")).body.categories[0].live).toBe(true); // cached
     await s.deps.cache.invalidate(CATEGORIES_KEY);

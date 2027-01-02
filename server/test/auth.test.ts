@@ -30,6 +30,7 @@ describe("OTP sign-in", () => {
     const ok = await s.call("POST", "/v1/auth/otp/verify", { body: { phone: "08034127790", code, name: "Ada Okafor" } });
     expect(ok.status).toBe(200);
     expect(ok.body.user).toMatchObject({ name: "Ada Okafor", role: "customer", phone: "+2348034127790" });
+    expect(ok.body.created).toBe(true);
     const cookie = ok.headers.get("set-cookie")!;
     expect(cookie).toMatch(/^ah_rt=/);
     expect(cookie).toMatch(/HttpOnly/i);

@@ -26,13 +26,11 @@ import { Ic } from "@/components/design/ic";
 import { InboxLink } from "@/components/design/inbox-link";
 import { AppBar, Avatar, Badge, Empty, IconBtn, MLoading, MScreen, Row, Sheet } from "@/components/mobile/kit";
 import { NotificationList } from "@/components/mobile/customer/private";
-import { useCategories } from "@/lib/live";
+import { useCategories, useServiceAreas, useStates } from "@/lib/live";
 import type { Booking, ProviderService, Work } from "@/lib/data/types";
 import { COMMISSION, PROVIDER_STATUS, autoReleaseAt, jobDate, providerNet, customerOf, fmtAgo, fmtClock, fmtDay, fmtShort, fmtTime, fmtWhen, joinDateTime, naira, threadId, rate } from "@/lib/data/view";
 import { readFiles } from "@/lib/files";
 import { PRO, uid, useActions, useStore, useSwitchToCustomer, walletSummary } from "@/lib/store";
-
-const AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ajah", "Ikeja", "Yaba", "Surulere"];
 
 function useProviderData() {
   const { state } = useStore();
@@ -478,7 +476,10 @@ export function PAddService() {
   const [saving, setSaving] = useState(false);
   const [photos, setPhotos] = useState<string[]>([]);
   const [work, setWork] = useState<Work[]>([]);
-  const [areas, setAreas] = useState<string[]>(["Lekki", "Ikoyi", "Victoria Island"]);
+  // Until the provider picks: the areas on their profile.
+  const [picked, setAreas] = useState<string[] | null>(null);
+  const areas = picked ?? p.areas;
+  const AREAS = useServiceAreas(areas);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const file = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -568,7 +569,7 @@ export function PAddService() {
           <div className="chips">
             {AREAS.map((a) => {
               const on = areas.includes(a);
-              return <button key={a} type="button" aria-pressed={on} className={`fchip ${on ? "t" : ""}`} onClick={() => setAreas((x) => (on ? x.filter((y) => y !== a) : [...x, a]))}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>;
+              return <button key={a} type="button" aria-pressed={on} className={`fchip ${on ? "t" : ""}`} onClick={() => setAreas(on ? areas.filter((y) => y !== a) : [...areas, a])}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>;
             })}
           </div>
           {errors.areas ? <p className="err-text">{errors.areas}</p> : null}
@@ -928,6 +929,8 @@ export function PNotifications() {
 /* ================= P01 Become a provider + P02 Verification ================= */
 
 const CITIES = ["Lagos Island", "Lagos Mainland", "Ikeja"];
+/** Lagos has its own list; elsewhere the places the admin added for the state. */
+const citiesOf = (s?: { name: string; areas: string[] }) => (!s || s.name === "Lagos" ? CITIES : s.areas);
 const EXPERIENCE = ["Less than 1 year", "1–3 years", "3–5 years", "5+ years"];
 const DOC_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const DOC_MAX = 3 * 1024 * 1024;
@@ -961,6 +964,20 @@ export function PJoin() {
   const [form, setForm] = useState({ name: "", business: "", phone: "", email: "", category: "Cleaning", experience: "1–3 years" });
   const [areas, setAreas] = useState<string[]>([]);
   const [city, setCity] = useState("Lagos Island");
+  // States and areas come from the admin desk. A provider who already has areas starts in the state of the first one.
+  const states = useStates();
+  const [chosen, setChosen] = useState<string | null>(null);
+  const st = states.find((s) => s.name === chosen) ?? states.find((s) => s.live && s.areas.includes(areas[0] ?? "")) ?? states.find((s) => s.live);
+  const cities = citiesOf(st);
+  const areaChoices = [...new Set([...(st?.areas ?? []), ...areas])];
+  const pickState = (name: string) => {
+    const to = states.find((s) => s.name === name);
+    if (!to?.live) return;
+    setChosen(name);
+    setCity(citiesOf(to)[0] ?? name);
+    if (!editing) setAreas([]);
+    setErr("");
+  };
   const [docs, setDocs] = useState<{ nin?: string; address?: string }>({});
   // Live mode: the files themselves (docs holds the names shown on screen).
   const [docData, setDocData] = useState<{ nin?: string; address?: string }>({});
@@ -982,6 +999,7 @@ export function PJoin() {
       if (app.status === "submitted" || app.status === "approved") router.replace("/provider/verification");
       setForm({ name: app.name, business: app.business, phone: app.phone, email: app.email, category: app.category, experience: app.experience });
       setAreas(app.areas);
+      setChosen(app.state);
       setCity(app.city);
       setDocs(app.documents);
     }
@@ -1022,14 +1040,14 @@ export function PJoin() {
         phone: form.phone,
         email: form.email.trim(),
         category: form.category,
-        state: "Lagos",
+        state: st?.name ?? "Lagos",
         city,
         areas,
         experience: form.experience,
         documents: { nin: docData.nin, address: docData.address },
       })
         .then(({ application }) => {
-          saveApplication({ id: application.id, areas, city, documents: docs, status: "submitted", submittedAt: application.submittedAt, note: undefined });
+          saveApplication({ id: application.id, areas, state: st?.name ?? "Lagos", city, documents: docs, status: "submitted", submittedAt: application.submittedAt, note: undefined });
           toast("Application submitted for verification");
           router.push("/provider/verification");
         })
@@ -1037,7 +1055,7 @@ export function PJoin() {
         .finally(() => setBusy(false));
       return;
     }
-    saveApplication({ areas, city, documents: docs, status: "draft" });
+    saveApplication({ areas, state: st?.name ?? "Lagos", city, documents: docs, status: "draft" });
     submitApplication();
     toast("Application submitted for verification");
     router.push("/provider/verification");
@@ -1097,18 +1115,18 @@ export function PJoin() {
               <p className="small" style={{ fontSize: 13, marginTop: 4 }}>Customers in these areas will see your services.</p>
             </div>
             <div style={{ display: "flex", gap: 12 }}>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <label className="m-label" htmlFor="pj-state">State</label>
-                <div className="inp"><Ic n="pin" s={18} c="#00A896" /><select id="pj-state" value="Lagos" onChange={(e) => toast(`${e.target.value} opens soon`)}><option>Lagos</option><option>Abuja (FCT)</option><option>Rivers</option></select><Ic n="chevronDown" s={16} c="#6B7A90" /></div>
+                <div className="inp"><Ic n="pin" s={18} c="#00A896" /><select id="pj-state" style={{ minWidth: 0, textOverflow: "ellipsis" }} value={st?.name ?? ""} onChange={(e) => pickState(e.target.value)}>{states.map((s) => <option key={s.name} value={s.name} disabled={!s.live}>{s.live ? s.name : `${s.name} (soon)`}</option>)}</select><Ic n="chevronDown" s={16} c="#6B7A90" /></div>
               </div>
-              <div style={{ flex: 1 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
                 <label className="m-label" htmlFor="pj-city">City</label>
-                <div className="inp"><select id="pj-city" value={city} onChange={(e) => setCity(e.target.value)}>{CITIES.map((c) => <option key={c}>{c}</option>)}</select><Ic n="chevronDown" s={16} c="#6B7A90" /></div>
+                <div className="inp"><select id="pj-city" style={{ minWidth: 0, textOverflow: "ellipsis" }} value={city} onChange={(e) => setCity(e.target.value)}>{(cities.includes(city) ? cities : [city, ...cities]).map((c) => <option key={c}>{c}</option>)}</select><Ic n="chevronDown" s={16} c="#6B7A90" /></div>
               </div>
             </div>
             <div>
               <span className="m-label">Areas served <span style={{ color: "#98A4B5", fontWeight: 400 }}>({areas.length} selected)</span></span>
-              <div className="chips">{AREAS.map((a) => { const on = areas.includes(a); return <button key={a} type="button" aria-pressed={on} className={`fchip ${on ? "t" : ""}`} onClick={() => { setAreas((x) => (on ? x.filter((y) => y !== a) : [...x, a])); setErr(""); }}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>; })}</div>
+              <div className="chips">{areaChoices.map((a) => { const on = areas.includes(a); return <button key={a} type="button" aria-pressed={on} className={`fchip ${on ? "t" : ""}`} onClick={() => { setAreas((x) => (on ? x.filter((y) => y !== a) : [...x, a])); setErr(""); }}>{on ? <Ic n="check" s={14} c="#00877A" w={2.2} /> : null}{a}</button>; })}</div>
             </div>
             <div>
               <span className="m-label">Verification documents</span>

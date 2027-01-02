@@ -16,6 +16,11 @@ let reload: () => Promise<void> = async () => undefined;
 /** Reloads the desk's shared data (counts, lists) after a change made outside useAdminActions. */
 export const reloadDesk = () => reload();
 
+/** Locations, categories and banners as last changed here, until the server has them: a reload must not bring back the older copy. */
+let unsaved: DB["settings"] | null = null;
+/** Settings are saved whole, so saves go one after the other: the last change always arrives last. */
+let saving: Promise<unknown> = Promise.resolve();
+
 /** Loads the desk in live mode: restores the admin session, then reloads every 30 seconds while visible. */
 export function useAdminSync() {
   const { state, dispatch } = useStore();
@@ -26,7 +31,8 @@ export function useAdminSync() {
     busy.current ??= (async () => {
       try {
         if (!sessionUser("admin") && !(await refresh("admin"))) return;
-        dispatch({ type: "admin", live: await loadAdmin() });
+        const live = await loadAdmin();
+        dispatch({ type: "admin", live: unsaved ? { ...live, db: { ...live.db, settings: unsaved } } : live });
       } catch (e) {
         if (e instanceof ApiError && e.status === 401) dispatch({ type: "set", patch: { adminSignedIn: false } });
       } finally {
@@ -38,7 +44,11 @@ export function useAdminSync() {
 
   useEffect(() => {
     if (!LIVE || !signedIn) return;
-    reload = load;
+    // A load that is already under way may have read the data before the change: wait for it, then load again.
+    reload = async () => {
+      await busy.current;
+      await load();
+    };
     void load();
     const tick = () => document.visibilityState === "visible" && void load();
     const t = setInterval(tick, 30_000);
@@ -104,13 +114,23 @@ export function useAdminActions() {
     };
     /** Settings: change a copy, show it right away, and save it. */
     const settings = (fn: (s: DB["settings"]) => void) => {
-      const cur = settingsRef.current;
+      const cur = unsaved ?? settingsRef.current;
       if (!cur) return;
       const next = structuredClone(cur);
       fn(next);
       const live = state.adminLive;
       if (live) dispatch({ type: "admin", live: { ...live, db: { ...live.db, settings: next } } });
-      void call(() => adminApi.saveSettings(next));
+      unsaved = next;
+      const settled = () => void (unsaved === next && (unsaved = null));
+      saving = saving.then(async () => {
+        await call(() =>
+          adminApi.saveSettings(next).catch((e) => {
+            settled(); // refused: the reload shows what is really saved
+            throw e;
+          }),
+        );
+        settled();
+      });
     };
 
     if (!LIVE) {

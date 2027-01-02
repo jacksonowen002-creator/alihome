@@ -8,7 +8,8 @@ import { AdminHead, Who, downloadCsv, matches, useAdminSearch } from "@/componen
 import type { AdminProvider, ProviderStatus } from "@/lib/data/types";
 import { fmtShort } from "@/lib/data/view";
 import { useAdminActions, useAdminDb, useAdminReady } from "@/lib/admin-store";
-import { APP_PREFIX, loadApplicationDocuments } from "@/lib/api/admin";
+import { APP_PREFIX, loadApplicationDocument } from "@/lib/api/admin";
+import { ApiError } from "@/lib/api/client";
 import { LIVE } from "@/lib/mode";
 
 const BADGE: Record<ProviderStatus, [string, string]> = {
@@ -19,6 +20,56 @@ const BADGE: Record<ProviderStatus, [string, string]> = {
 };
 type Tab = "all" | ProviderStatus;
 
+type OpenDoc = { name: string; application: string; kind: "nin" | "address" };
+
+/** One ID document. Opens at once and shows that it is loading, so nobody has to click again on a slow connection. */
+function DocumentViewer({ doc, onClose }: { doc: OpenDoc; onClose: () => void }) {
+  const [file, setFile] = useState<{ src: string; pdf: boolean } | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const { application, kind } = doc;
+
+  useEffect(() => {
+    let alive = true;
+    let src = "";
+    loadApplicationDocument(application, kind).then(
+      (blob) => {
+        if (!alive) return;
+        src = URL.createObjectURL(blob);
+        setFile({ src, pdf: blob.type.startsWith("application/pdf") });
+      },
+      (e) => alive && setError(e instanceof ApiError ? e.message : "Couldn't open the document. Try again."),
+    );
+    return () => {
+      alive = false;
+      if (src) URL.revokeObjectURL(src);
+    };
+  }, [application, kind, attempt]);
+
+  return (
+    <>
+      <div className="m-scrim" onClick={onClose} aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-label={doc.name} className="wcard fade-in" style={{ position: "fixed", left: "50%", top: "50%", transform: "translate(-50%,-50%)", width: "min(860px, 92vw)", height: "min(640px, 86vh)", padding: 16, zIndex: 41, display: "flex", flexDirection: "column", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{doc.name}</b>
+          <button type="button" className="cbtn" autoFocus style={{ width: 32, height: 32 }} aria-label="Close" onClick={onClose}><Ic n="close" s={16} c="#0B1F3A" /></button>
+        </div>
+        {file?.pdf ? (
+          <iframe title={doc.name} src={file.src} style={{ flex: 1, border: "1px solid #E6EBF1", borderRadius: 12 }} />
+        ) : file ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={file.src} alt={doc.name} style={{ flex: 1, minHeight: 0, objectFit: "contain", background: "#F7F9FB", borderRadius: 12 }} />
+        ) : (
+          <div role="status" style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 14, background: "#F7F9FB", borderRadius: 12 }}>
+            <p className="p">{error || "Opening the document…"}</p>
+            {error ? <button type="button" className="btn o" style={{ height: 44 }} onClick={() => { setError(""); setAttempt((n) => n + 1); }}>Try again</button> : null}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
 /** Admin providers & verification (frame A02) on the shared provider directory. */
 export function AdminProviders() {
   const params = useSearchParams();
@@ -26,7 +77,7 @@ export function AdminProviders() {
   const db = useAdminDb();
   const ready = useAdminReady();
   const { setProviderStatus, decideApplication, toast } = useAdminActions();
-  const [doc, setDoc] = useState<{ name: string; src: string } | null>(null);
+  const [doc, setDoc] = useState<OpenDoc | null>(null);
   const app = db.application;
 
   const appRow: AdminProvider | null =
@@ -177,16 +228,9 @@ export function AdminProviders() {
                   <button
                     type="button"
                     aria-label={`View ${d.name}`}
-                    onClick={async () => {
+                    onClick={() => {
                       if (!LIVE || !current.id.startsWith(APP_PREFIX)) return toast(`Opening ${d.file.split(" · ")[0]} in the secure viewer on the live system`);
-                      try {
-                        const files = await loadApplicationDocuments(current.id.slice(APP_PREFIX.length));
-                        const src = d.kind === "id" ? files.nin : files.address;
-                        if (src) setDoc({ name: `${d.name} · ${current.name}`, src });
-                        else toast("This document wasn't uploaded");
-                      } catch {
-                        toast("Couldn't open the document. Try again.");
-                      }
+                      setDoc({ name: `${d.name} · ${current.name}`, application: current.id.slice(APP_PREFIX.length), kind: d.kind === "id" ? "nin" : "address" });
                     }}
                   >
                     <Ic n="eye" s={18} c="#6B7A90" />
@@ -202,23 +246,7 @@ export function AdminProviders() {
         ) : null}
       </div>
 
-      {doc ? (
-        <>
-          <div className="m-scrim" onClick={() => setDoc(null)} aria-hidden="true" />
-          <div role="dialog" aria-modal="true" aria-label={doc.name} className="wcard fade-in" style={{ position: "fixed", left: "50%", top: "50%", transform: "translate(-50%,-50%)", width: "min(860px, 92vw)", height: "min(640px, 86vh)", padding: 16, zIndex: 41, display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <b style={{ font: "700 15px/20px Plus Jakarta Sans" }}>{doc.name}</b>
-              <button type="button" className="cbtn" style={{ width: 32, height: 32 }} aria-label="Close" onClick={() => setDoc(null)}><Ic n="close" s={16} c="#0B1F3A" /></button>
-            </div>
-            {doc.src.startsWith("data:application/pdf") ? (
-              <iframe title={doc.name} src={doc.src} style={{ flex: 1, border: "1px solid #E6EBF1", borderRadius: 12 }} />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={doc.src} alt={doc.name} style={{ flex: 1, minHeight: 0, objectFit: "contain", background: "#F7F9FB", borderRadius: 12 }} />
-            )}
-          </div>
-        </>
-      ) : null}
+      {doc ? <DocumentViewer key={`${doc.application}-${doc.kind}`} doc={doc} onClose={() => setDoc(null)} /> : null}
       {confirm ? (
         <>
           <div className="m-scrim" onClick={() => setConfirm(null)} aria-hidden="true" />

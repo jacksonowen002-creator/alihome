@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies, headers } from "next/headers";
 import { DeviceProvider } from "@/components/device";
 import { MessageBanner } from "@/components/design/message-banner";
+import { PixelPages } from "@/components/pixel-pages";
 import { ServiceWorkerRegister } from "@/components/sw-register";
 import { WhoProvider } from "@/components/who";
 import { HINT_COOKIE } from "@/lib/session-hint";
@@ -71,6 +72,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
             <DeviceProvider initialMobile={isMobile}>{children}<MessageBanner /></DeviceProvider>
           </WhoProvider>
           <ServiceWorkerRegister />
+          <PixelPages />
         </StoreProvider>
       </body>
     </html>

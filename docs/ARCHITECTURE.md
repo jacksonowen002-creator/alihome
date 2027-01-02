@@ -112,7 +112,7 @@ so the client IP can't be spoofed with `X-Forwarded-For`.
 
 | Data | Where | Lifetime | Invalidation |
 | --- | --- | --- | --- |
-| Public catalog (categories, later listings, areas) | Redis + HTTP `s-maxage` (Vercel CDN) | 5 min (CDN), 1 min browser, stale-while-revalidate | Admin change deletes the key |
+| Public catalog (categories, listings, site settings) | Redis; browsers ask every time (`Cache-Control: no-cache`) | 5 min | Admin change deletes the key, so it shows on the next page load |
 | Conversation membership | Redis | 1 hour | Never changes once created |
 | Pages that are the same for everyone | Next.js static/ISR on Vercel | per page | Revalidate on admin change |
 | Anything personal (bookings, chat, wallet) | **not cached** (`Cache-Control: no-store`) | — | — |

@@ -84,7 +84,7 @@ export async function authRoutes(app: FastifyInstance, deps: Deps, auth: AuthSer
     const s = await auth.verifyOtp(body.phone ? { ...body, phone: body.phone, email: undefined } : { ...body, email: body.email!, phone: undefined }, req.headers["user-agent"]);
     // The cookie of the account that was opened: the main log in can open a provider account.
     setRefresh(reply, s.user.role, s.refreshToken, s.refreshTokenExpiresAt);
-    return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt, canSwitch: s.canSwitch });
+    return noStore(reply).send({ user: s.user, accessToken: s.accessToken, accessTokenExpiresAt: s.accessTokenExpiresAt, canSwitch: s.canSwitch, created: s.created });
   });
 
   // `?role=provider` uses the provider app's cookie; the default is the customer's.

@@ -8,6 +8,7 @@
  */
 
 import { LIVE } from "@/lib/mode";
+import { signedUp } from "@/lib/pixels";
 
 export { LIVE };
 
@@ -72,7 +73,15 @@ async function raw(method: string, path: string, body?: unknown, token?: string)
   } catch {
     throw new ApiError(0, "offline", "Can't reach Alihome. Check your connection and try again.");
   }
-  const text = await res.text();
+  let text: string;
+  try {
+    // A file (an ID document) rather than JSON.
+    if (res.ok && /^(image\/|application\/pdf)/.test(res.headers.get("content-type") ?? "")) return await res.blob();
+    text = await res.text();
+  } catch {
+    // The connection dropped halfway through the answer.
+    throw new ApiError(0, "offline", "Can't reach Alihome. Check your connection and try again.");
+  }
   let data: unknown = null;
   try {
     data = text ? JSON.parse(text) : null;
@@ -185,7 +194,8 @@ export async function requestCode(target: Target, role: Role) {
  * account was opened; its session is kept under that role.
  */
 export async function verifyCode(target: Target, role: Role, code: string, name?: string, account?: "any" | "customer" | "provider") {
-  const body = (await raw("POST", "/v1/auth/otp/verify", { ...target, role, code, ...(name ? { name } : {}), ...(account ? { account } : {}) })) as SessionBody;
+  const body = (await raw("POST", "/v1/auth/otp/verify", { ...target, role, code, ...(name ? { name } : {}), ...(account ? { account } : {}) })) as SessionBody & { created?: boolean };
+  if (body.created) signedUp();
   const opened = account ? body.user.role : role;
   const s = keep(opened, body);
   emit(opened, s.user);

@@ -8,7 +8,8 @@ import { parse } from "../../lib/http.js";
 
 export const CATEGORIES_KEY = "catalog:categories";
 export const LISTINGS_KEY = "catalog:listings";
-const PUBLIC = "public, max-age=60, s-maxage=300, stale-while-revalidate=600";
+/** Browsers ask every time, so an approved, edited or hidden service shows at once; the server answers from its own cache. */
+const PUBLIC = "no-cache";
 
 /**
  * Public, cacheable data. Two layers: the shared cache (Redis) in front of the database, and HTTP

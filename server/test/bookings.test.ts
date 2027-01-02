@@ -182,12 +182,12 @@ describe("addresses and listings", () => {
     expect((await s.call("POST", "/v1/me/addresses", { token: eve.token, body: { id: addressId, label: "Mine now", line: "Somewhere in Lagos", short: "Lagos", area: "Lekki" } })).status).toBe(404);
   });
 
-  it("lists only live services, cached for the CDN", async () => {
+  it("lists only live services, always fresh for the browser", async () => {
     await listing(emeka.user.id, "draft-service", false);
     const r = await s.call("GET", "/v1/catalog/listings");
     expect(r.body.listings.map((l: { slug: string }) => l.slug)).toEqual(["deep-home-cleaning"]);
     expect(r.body.listings[0].provider).toEqual({ id: emeka.user.id, name: "Emeka Nwosu", avatarUrl: null });
-    expect(r.headers.get("cache-control")).toContain("s-maxage");
+    expect(r.headers.get("cache-control")).toBe("no-cache");
     expect((await s.call("GET", "/v1/catalog/listings/draft-service")).status).toBe(404);
   });
 });

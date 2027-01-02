@@ -21,7 +21,8 @@ export const STATES = [
 export const LAGOS_AREAS = ["Lekki", "Ikoyi", "Victoria Island", "Ikeja", "Yaba", "Surulere"];
 
 export type ServiceType = "home" | "deep" | "office";
-export type Area = "Lekki" | "Ikoyi" | "Victoria Island" | "Ikeja" | "Yaba" | "Surulere" | "Ajah";
+/** Areas are added on the admin desk (Locations), so any name is possible. */
+export type Area = string;
 
 export type Provider = {
   id: string;

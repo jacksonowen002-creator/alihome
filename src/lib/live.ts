@@ -24,6 +24,12 @@ export function useAreas(stateName?: string): string[] {
   return st?.areas.length ? st.areas : LAGOS_AREAS;
 }
 
+/** Every area of the live states: where a provider can offer a service. `picked` ones stay on the list even if the admin removed them. */
+export function useServiceAreas(picked: string[] = []): string[] {
+  const states = useStates();
+  return [...new Set([...states.filter((s) => s.live).flatMap((s) => s.areas), ...picked])];
+}
+
 export function useCategories(): { name: string; icon: IconName; live: boolean }[] {
   const cats = useStore().state.db.settings.categories.map((c) => ({ name: c.name, icon: c.icon as IconName, live: c.live }));
   return [...cats, CATALOG_CATEGORIES.at(-1)!];
@@ -61,12 +67,13 @@ export function useOwnProviders(): Set<string> {
 /** Provider counts for the services filters. Live mode: counted from the bookable services. */
 export function useProviderCounts(): { total: number; areas: [Area, number][] } {
   const off = useUnavailableProviders();
+  const states = useStates();
   return useMemo(() => {
     if (!LIVE) return { total: 42, areas: AREA_COUNTS };
     const shown = CATALOG_LISTINGS.filter((l) => !l.hidden && !off.has(l.providerId));
     const per = (a: Area) => new Set(shown.filter((l) => l.areas.includes(a)).map((l) => l.providerId)).size;
-    return { total: new Set(shown.map((l) => l.providerId)).size, areas: AREA_COUNTS.map(([a]) => [a, per(a)]) };
-  }, [off]);
+    return { total: new Set(shown.map((l) => l.providerId)).size, areas: [...new Set(states.filter((s) => s.live).flatMap((s) => s.areas))].map((a) => [a, per(a)]) };
+  }, [off, states]);
 }
 
 export function useBlocked(): boolean {

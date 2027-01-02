@@ -39,7 +39,7 @@ const ops: Record<string, Op> = {
     who: "public",
     summary: "Check the code and sign in",
     notes:
-      "Returns `accessToken` (paste it into **Authorize** above) and sets the refresh cookie. New customers must send `name`. The site's main log in sends role `customer` with `account: \"any\"`: a phone or email that only has a provider account opens that account (`user.role` says which was opened), and one with both answers 409 `choose_account` without using up the code, to be sent again with `account` set to `provider` or `customer`.",
+      "Returns `accessToken` (paste it into **Authorize** above) and sets the refresh cookie. New customers must send `name`; `created` is true when this made their account. The site's main log in sends role `customer` with `account: \"any\"`: a phone or email that only has a provider account opens that account (`user.role` says which was opened), and one with both answers 409 `choose_account` without using up the code, to be sent again with `account` set to `provider` or `customer`.",
     body: obj({ role, email: str({ format: "email" }), phone: str(), code: str({ pattern: "^\\d{6}$" }), name: str({ minLength: 2, maxLength: 80 }), account: str({ enum: ["any", "customer", "provider"] }) }, ["code"]),
   },
   "POST /v1/auth/refresh": { tag: "Sign-in", who: "public", summary: "New access token from the refresh cookie", notes: "Needs header `x-requested-with: alihome`. Customer, provider and admin sessions use separate cookies. Admin sessions end 12 hours after signing in.", query: roleQuery },
@@ -275,7 +275,7 @@ const ops: Record<string, Op> = {
     notes: "`blocked` customers can't make new requests or payments (current jobs continue). `suspended` providers are hidden from search and signed out.",
     body: obj({ status: str({ enum: ["active", "blocked", "suspended"] }), note: str({ maxLength: 300 }) }, ["status"]),
   },
-  "GET /v1/admin/applications/{id}/documents": { tag: "Admin desk", who: "admin", summary: "An application's ID and proof of address" },
+  "GET /v1/admin/applications/{id}/documents/{kind}": { tag: "Admin desk", who: "admin", summary: "An application's ID (`nin`) or proof of address (`address`) as a file: a PDF as sent, a photo resized for the screen" },
   "POST /v1/admin/applications/{id}/decision": {
     tag: "Admin desk",
     who: "admin",
@@ -330,6 +330,7 @@ const ops: Record<string, Op> = {
   "POST /v1/admin/team": { tag: "Admin desk", who: "admin", ok: 201, summary: "Add an admin (signs in with that email)", body: obj({ name: str(), email: str({ format: "email" }) }, ["name", "email"]) },
   "DELETE /v1/admin/team/{id}": { tag: "Admin desk", who: "admin", summary: "Remove an admin; their session ends at once" },
   "POST /v1/admin/announcements": { tag: "Admin desk", who: "admin", ok: 201, summary: "Put a message in every customer's or provider's notifications (5 a day)", body: obj({ to: str({ enum: ["customers", "providers"] }), title: str({ maxLength: 80 }), body: str({ maxLength: 300 }), href: str({ example: "/services" }) }, ["to", "title", "body", "href"]) },
+  "GET /v1/admin/settings": { tag: "Admin desk", who: "admin", summary: "States and areas, categories and home banners as saved (null: nothing saved yet)" },
   "PUT /v1/admin/settings": {
     tag: "Admin desk",
     who: "admin",

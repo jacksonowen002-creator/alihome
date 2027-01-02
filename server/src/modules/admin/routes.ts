@@ -74,7 +74,8 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
     { config: { rateLimit: { max: 120, timeWindow: "1 hour", keyGenerator: (req: FastifyRequest) => `applied:${clientIp(req, deps.config.CLIENT_IP_HEADER)}` } } },
     async (req, reply) => noStore(reply).send({ application: await admin.applicationStatus(parse(id, req.params).id) }),
   );
-  app.get("/v1/catalog/settings", async (_req, reply) => reply.header("cache-control", "public, max-age=60, s-maxage=300, stale-while-revalidate=600").send({ settings: await admin.getSettings() }));
+  // no-cache: what the desk switches on or off shows on the next page load (the server keeps its own copy, so this stays cheap).
+  app.get("/v1/catalog/settings", async (_req, reply) => reply.header("cache-control", "no-cache").send({ settings: await admin.getSettings() }));
 
   app.get("/v1/admin/overview", async (req, reply) => {
     me(req);
@@ -96,12 +97,13 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
     return noStore(reply).send({ ok: true });
   });
   // Opening someone's ID is recorded, like any other action.
-  app.get("/v1/admin/applications/:id/documents", async (req, reply) => {
+  /** One document as a file. Photos are made screen-sized first: applicants send several MB, which a slow connection can't open. */
+  app.get("/v1/admin/applications/:id/documents/:kind", async (req, reply) => {
     const a = me(req);
-    const appId = parse(id, req.params).id;
-    const documents = await admin.applicationDocuments(appId);
+    const { id: appId, kind } = parse(id.extend({ kind: z.enum(["nin", "address"]) }), req.params);
+    const { type, body } = await admin.applicationDocument(appId, kind);
     await admin.record(deps.db, a, "application.view", appId, `${await admin.adminName(a)} opened an applicant's ID documents`);
-    return noStore(reply).send({ documents });
+    return noStore(reply).type(type).send(body);
   });
   app.post("/v1/admin/applications/:id/decision", async (req, reply) => {
     const { approve, note } = parse(z.object({ approve: z.boolean(), note: z.string().trim().max(300).optional() }), req.body);
@@ -279,5 +281,10 @@ export async function adminRoutes(app: FastifyInstance, deps: Deps, s: { admin: 
   });
 
   // Site settings
+  // The desk edits this copy, so it never comes from a cache: an edit made on an old copy would undo the one before it.
+  app.get("/v1/admin/settings", async (req, reply) => {
+    me(req);
+    return noStore(reply).send({ settings: await admin.savedSettings() });
+  });
   app.put("/v1/admin/settings", { bodyLimit: 16 * 1024 * 1024 }, async (req, reply) => noStore(reply).send({ settings: await admin.saveSettings(me(req), parse(settingsBody, req.body)) }));
 }

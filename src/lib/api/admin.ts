@@ -50,7 +50,8 @@ export async function loadAdmin(): Promise<AdminLive> {
     api<{ withdrawals: WithdrawalDTO[] }>("admin", "GET", "/v1/admin/withdrawals"),
     api<{ complaints: ComplaintDTO[] }>("admin", "GET", "/v1/admin/complaints"),
     api<{ listings: LiveListing[] }>(null, "GET", "/v1/catalog/listings").catch(() => null),
-    api<{ settings: Settings | null }>(null, "GET", "/v1/catalog/settings").catch(() => null),
+    // Not optional: with the defaults in its place, the next change would overwrite everything saved.
+    api<{ settings: Settings | null }>("admin", "GET", "/v1/admin/settings"),
     api<{ refunds: RefundIssue[] }>("admin", "GET", "/v1/admin/refunds"),
   ]);
   const overview: AdminOverview = { ...base, refunds, providerIds: {} };
@@ -132,7 +133,7 @@ export async function loadAdmin(): Promise<AdminLive> {
     favorites: [],
     application: null,
     provider: { ...seed.provider, wallet: [], bank: [], monthEarned: 0 },
-    settings: settings?.settings ?? seed.settings,
+    settings: settings.settings ?? seed.settings,
     admin: { providers: admin, withdrawals: ws, blocked: customers.filter((c) => c.status !== "active").map((c) => c.id), history: overview.months.slice(0, -1), log: overview.log.map((l) => ({ at: l.at, text: l.text })) },
   };
   return { db, overview };
@@ -144,10 +145,8 @@ export async function loadBookingMessages(bookingId: string): Promise<Message[]>
   return messages.map((m) => ({ ...m, kind: m.kind === "system" ? "text" : m.kind }));
 }
 
-export async function loadApplicationDocuments(id: string) {
-  const { documents } = await api<{ documents: { nin?: string; address?: string } }>("admin", "GET", `/v1/admin/applications/${id}/documents`);
-  return documents;
-}
+/** One ID document as a file. */
+export const loadApplicationDocument = (id: string, kind: "nin" | "address") => api<Blob>("admin", "GET", `/v1/admin/applications/${id}/documents/${kind}`);
 
 /** Admin changes. Each resolves when the server has saved it (callers reload the desk afterwards). */
 export const adminApi = {
