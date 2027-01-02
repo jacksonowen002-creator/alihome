@@ -1,6 +1,6 @@
 /**
- * Meta (Facebook/Instagram) and TikTok ad pixels: which ads bring visits, sign-ups and paid bookings.
- * Three events only, sent by this file. Names, phones, emails, addresses and messages are never passed to them, and
+ * Meta (Facebook/Instagram) and TikTok ad pixels: which ads bring visits, service views, sign-ups,
+ * cleaning requests and paid bookings. Five events only, sent by this file. Names, phones, emails, addresses and messages are never passed to them, and
  * Meta's own automatic collection (button texts, form fields) is switched off.
  * The ids are public. They are set where the live site is built (deploy/web.Dockerfile), so tests, local work and
  * copies of the site never count as real visitors.
@@ -95,6 +95,22 @@ export function signedUp() {
   send((w) => {
     meta(w)?.("track", "CompleteRegistration");
     tiktok(w)?.track("CompleteRegistration");
+  });
+}
+
+/** Someone opened a service's page. */
+export function viewedService(s: { slug: string; title: string }) {
+  send((w) => {
+    meta(w)?.("track", "ViewContent", { content_name: s.title, content_ids: [s.slug] });
+    tiktok(w)?.track("ViewContent", { content_type: "product", content_id: s.slug, content_name: s.title });
+  });
+}
+
+/** A customer sent a request to a provider. What they wrote, their address and photos stay here. */
+export function requested(bookingId: string, slug: string) {
+  send((w) => {
+    meta(w)?.("track", "Lead", { content_ids: [slug] }, { eventID: bookingId });
+    tiktok(w)?.track("Lead", { content_type: "product", content_id: slug }, { event_id: bookingId });
   });
 }
 

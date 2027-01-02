@@ -7,6 +7,7 @@ import { Photo } from "@/components/design/photo";
 import { Adaptive } from "@/components/device";
 import { MServiceDetail } from "@/components/mobile/customer/public";
 import { DetailActions, Gallery, ListingStats, ProviderRating, ReviewList } from "@/components/site/service-detail";
+import { ServiceViewed } from "@/components/service-viewed";
 import { PreviousWork } from "@/components/site/previous-work";
 import { JsonLd, WebPage } from "@/components/site/web-page";
 import { SITE, getProvider, getPublicListing, listings, reviews } from "@/lib/catalog";
@@ -81,6 +82,7 @@ export default async function Page({ params }: Props) {
           ],
         }}
       />
+      <ServiceViewed slug={l.slug} title={l.title} />
       <CatalogSeed all={all} listing={live}>
       <Adaptive
         mobile={<MServiceDetail slug={l.slug} />}

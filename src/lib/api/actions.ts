@@ -7,6 +7,7 @@
  */
 import { ME } from "@/lib/data/seed";
 import type { Address, Audience, Complaint, DB, DisputeWant, Message, ProviderService, Review, Work } from "@/lib/data/types";
+import { requested } from "@/lib/pixels";
 import { ApiError, api, dropSession, sessionUser, setSessionUser, signOut, uploadPhotos, type ApiUser, type Role, type Target } from "./client";
 import { apiProviderId, apiThreadId } from "./sync";
 
@@ -82,6 +83,7 @@ export function createLiveActions({ dispatch, toast, db, sync }: Deps) {
     /* customer */
     requestQuote: async (q: { slug: string; description: string; photos: string[]; addressId: string; area: string; date: string }) => {
       const r = await call(async () => api<{ booking: { id: string } }>("customer", "POST", "/v1/bookings", { listingSlug: q.slug, description: q.description, photos: await uploadPhotos("customer", q.photos), addressId: q.addressId, date: q.date }));
+      if (r) requested(r.booking.id, q.slug);
       return r?.booking.id ?? null;
     },
     sendMessage: (tId: string, from: Message["from"], body: { text?: string; src?: string }) => {
